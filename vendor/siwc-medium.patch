@@ -1,0 +1,22 @@
+diff --git a/packages/local/src/types.ts b/packages/local/src/types.ts
+--- a/packages/local/src/types.ts
++++ b/packages/local/src/types.ts
+@@ -76,6 +76,7 @@
+   model: string;
+   input: string | ResponseInputMessage[];
+   instructions?: string;
++  reasoningEffort?: 'medium';
+   signal?: AbortSignal;
+   onDelta?: (delta: string) => void;
+ }
+diff --git a/packages/local/src/responses.ts b/packages/local/src/responses.ts
+--- a/packages/local/src/responses.ts
++++ b/packages/local/src/responses.ts
+@@ -42,6 +42,7 @@
+       model: options.model,
+       input: input.map((message) => ({ role: message.role, content: message.content })),
+       ...(options.instructions !== undefined ? { instructions: options.instructions } : {}),
++      ...(options.reasoningEffort ? { reasoning: { effort: options.reasoningEffort } } : {}),
+       store: false,
+       stream: true,
+     }, { signal: requestSignal, headers: { accept: "text/event-stream" } }).withResponse();

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+release/
+*.sqlite*
+*.log
+resources/engine/stockfish.exe
+
