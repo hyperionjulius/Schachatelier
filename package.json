@@ -1,32 +1,39 @@
 {
   "name": "schachatelier",
-  "productName": "Schachatelier",
-  "version": "0.5.1",
-  "description": "Privates Schachtraining mit Stockfish und lokalem Tutor",
-  "type": "module",
   "private": true,
-  "main": "src/main/index.mjs",
+  "version": "1.0.0",
+  "type": "module",
   "scripts": {
-    "build": "vite build",
-    "start": "electron .",
-    "test": "node --test test/*.test.mjs",
-    "package": "node scripts/package.mjs"
+    "dev": "vite",
+    "server": "node server/index.mjs",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "lint": "oxlint src",
+    "test": "vitest run tests/sync.test.ts tests/smoke.test.tsx && node --test tests/server.test.mjs",
+    "test:ui": "vitest run tests/sync.test.ts tests/smoke.test.tsx",
+    "test:server": "node --test tests/server.test.mjs",
+    "validate": "node scripts/validate-courses.mjs && node scripts/validate-endgames.mjs",
+    "data:puzzles": "node scripts/fetch-puzzles.mjs",
+    "data:openings": "node scripts/build-openings.mjs",
+    "pack": "node scripts/pack.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/dm-sans": "5.2.8",
-    "@fontsource-variable/manrope": "5.2.8",
-    "@siwc/local": "file:vendor/siwc-local-0.1.0.tgz",
-    "chess.js": "1.4.0",
-    "chessops": "0.15.2",
-    "fzstd": "0.1.1",
-    "lucide-react": "0.468.0",
-    "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "@lichess-org/chessground": "^10.5.0",
+    "chess.js": "^1.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "stockfish": "^19.0.2",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@electron/packager": "20.3.1",
-    "electron": "45.7.0",
-    "playwright": "1.66.0",
-    "vite": "8.4.2"
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "jsdom": "^31.2.0",
+    "oxlint": "^1.94.0",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }

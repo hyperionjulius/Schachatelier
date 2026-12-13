@@ -1,0 +1,310 @@
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import Icon from './components/Icon';
+import { drawer, useDrawerState } from './lib/drawer';
+import { Toasts } from './components/ui';
+import { goBack, match, navigate, useRoute } from './lib/router';
+import { streak, todayKey, useStore } from './lib/store';
+import { applyAppearance } from './lib/appearance';
+import Home from './pages/Home';
+import Puzzles from './pages/Puzzles';
+import PuzzleTrainer from './pages/PuzzleTrainer';
+import Storm from './pages/Storm';
+import Openings from './pages/Openings';
+import CourseDetail from './pages/CourseDetail';
+import LineTrainer from './pages/LineTrainer';
+import Explorer from './pages/Explorer';
+import RepertoireEditor from './pages/RepertoireEditor';
+import Play from './pages/Play';
+import Game from './pages/Game';
+import Review from './pages/Review';
+import Mistakes from './pages/Mistakes';
+import Analysis from './pages/Analysis';
+import Endgames, { EndgamePlay } from './pages/Endgames';
+import Coordinates from './pages/Coordinates';
+import Profile, { Games, PathPage } from './pages/Profile';
+import Settings from './pages/Settings';
+import Onboarding from './pages/Onboarding';
+import LocalGame from './pages/LocalGame';
+import ChessClock from './pages/ChessClock';
+import ImportGames from './pages/ImportGames';
+import Blindfold from './pages/Blindfold';
+
+const NAV = [
+  { to: '/', icon: 'home', label: 'Start', match: (p: string) => p === '/' || p === '/path' },
+  { to: '/puzzles', icon: 'puzzle', label: 'Aufgaben', match: (p: string) => p.startsWith('/puzzles') || p === '/storm' || p === '/mistakes' || p === '/coordinates' },
+  { to: '/openings', icon: 'book', label: 'Eröffnungen', match: (p: string) => p.startsWith('/opening') || p === '/explorer' || p.startsWith('/repertoire') },
+  { to: '/play', icon: 'bot', label: 'Spielen', match: (p: string) => p.startsWith('/play') || p.startsWith('/review') || p === '/games' || p === '/import' || p === '/local' || p === '/clock' },
+  { to: '/analysis', icon: 'chart', label: 'Analyse', match: (p: string) => p === '/analysis' },
+  { to: '/blindfold', icon: 'eye', label: 'Blindschach', match: (p: string) => p === '/blindfold' },
+  { to: '/endgames', icon: 'crown', label: 'Endspiele', match: (p: string) => p.startsWith('/endgames') },
+  { to: '/profile', icon: 'user', label: 'Profil', match: (p: string) => p === '/profile' },
+];
+
+/** Hauptpunkte der unteren Leiste auf dem Handy, der Rest steckt unter „Mehr“ */
+const BOTTOM = NAV.filter((n) => ['/', '/puzzles', '/openings', '/play'].includes(n.to));
+
+const MORE = [
+  { to: '/analysis', icon: 'chart', label: 'Analyse' },
+  { to: '/blindfold', icon: 'eye', label: 'Blindschach' },
+  { to: '/endgames', icon: 'crown', label: 'Endspiele' },
+  { to: '/storm', icon: 'zap', label: 'Sturm' },
+  { to: '/games', icon: 'grid', label: 'Partien' },
+  { to: '/import', icon: 'download', label: 'Importieren' },
+  { to: '/local', icon: 'users', label: 'Zu zweit' },
+  { to: '/clock', icon: 'clock', label: 'Schachuhr' },
+  { to: '/explorer', icon: 'tree', label: 'Eröffnungsbaum' },
+  { to: '/coordinates', icon: 'target', label: 'Koordinaten' },
+  { to: '/path', icon: 'cap', label: 'Lernpfad' },
+  { to: '/profile', icon: 'user', label: 'Profil' },
+  { to: '/settings', icon: 'settings', label: 'Einstellungen' },
+];
+
+/**
+ * Hauptseiten bleiben fertig gerendert im Dokument und werden nur aus- und eingeblendet (siehe .tab-hidden).
+ * Feste Elemente (einmal erzeugt): React überspringt die Seiten, wenn sich nur die App-Hülle ändert.
+ */
+const TABS: Record<string, ReactNode> = {
+  '/': <Home />,
+  '/puzzles': <Puzzles />,
+  '/openings': <Openings />,
+  '/play': <Play />,
+  '/profile': <Profile />,
+};
+
+/** Brett-Seiten: ohne untere Leiste, damit Brett und Steuerung den ganzen Platz bekommen */
+const FOCUS = (p: string) =>
+  !!match('/play/:bot', p) || !!match('/review/:id', p) || !!match('/endgames/:id', p) ||
+  ['/storm', '/clock', '/local', '/puzzles/train', '/mistakes', '/openings-train', '/analysis', '/coordinates', '/blindfold'].includes(p);
+
+/** Seitenwechsel aus der App-Hülle – die Scrollposition regelt App selbst (Hauptseiten merken sie sich) */
+const go = (to: string) => navigate(to, { keepScroll: true });
+
+/** Echter Link (Mittelklick/neuer Tab am PC geht weiter), normaler Klick wechselt ohne Neuladen */
+function link(to: string) {
+  return {
+    href: to,
+    onClick: (e: MouseEvent) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+      e.preventDefault();
+      go(to);
+    },
+  };
+}
+
+/** Titel und übergeordnete Seite für die Kopfzeile auf dem Handy */
+function pageMeta(path: string): { title: string; parent: string } {
+  const rules: [RegExp, string, string][] = [
+    [/^\/puzzles\/train/, 'Aufgaben', '/puzzles'],
+    [/^\/storm$/, 'Aufgaben-Sturm', '/puzzles'],
+    [/^\/mistakes$/, 'Meine Partiefehler', '/puzzles'],
+    [/^\/coordinates$/, 'Koordinaten', '/puzzles'],
+    [/^\/openings\//, 'Eröffnungskurs', '/openings'],
+    [/^\/openings-train/, 'Eröffnungstraining', '/openings'],
+    [/^\/explorer$/, 'Eröffnungsbaum', '/openings'],
+    [/^\/repertoire\//, 'Repertoire', '/openings'],
+    [/^\/play\//, 'Partie', '/play'],
+    [/^\/review\//, 'Partieanalyse', '/games'],
+    [/^\/games$/, 'Meine Partien', '/play'],
+    [/^\/import$/, 'Partien importieren', '/games'],
+    [/^\/local$/, 'Zu zweit spielen', '/play'],
+    [/^\/clock$/, 'Schachuhr', '/play'],
+    [/^\/analysis$/, 'Analysebrett', '/'],
+    [/^\/blindfold$/, 'Blindschach', '/'],
+    [/^\/endgames$/, 'Endspiele', '/'],
+    [/^\/endgames\//, 'Endspiel', '/endgames'],
+    [/^\/path$/, 'Lernpfad', '/'],
+    [/^\/settings$/, 'Einstellungen', '/'],
+  ];
+  for (const [re, title, parent] of rules) if (re.test(path)) return { title, parent };
+  return { title: 'Schachatelier', parent: '/' };
+}
+
+function route(path: string): ReactNode {
+  let p: Record<string, string> | null;
+  if (TABS[path]) return TABS[path];
+  if (path === '/puzzles/train') return <PuzzleTrainer />;
+  if (path === '/storm') return <Storm />;
+  if (path === '/mistakes') return <Mistakes />;
+  if (path === '/coordinates') return <Coordinates />;
+  if (path === '/openings-train') return <LineTrainer />;
+  if ((p = match('/openings/:id', path))) return <CourseDetail id={p.id} />;
+  if (path === '/explorer') return <Explorer />;
+  if ((p = match('/repertoire/:id', path))) return <RepertoireEditor id={p.id} />;
+  if ((p = match('/play/:bot', path))) return <Game botId={p.bot} />;
+  if ((p = match('/review/:id', path))) return <Review id={p.id} />;
+  if (path === '/games') return <Games />;
+  if (path === '/import') return <ImportGames />;
+  if (path === '/local') return <LocalGame />;
+  if (path === '/clock') return <ChessClock />;
+  if (path === '/analysis') return <Analysis />;
+  if (path === '/blindfold') return <Blindfold />;
+  if (path === '/endgames') return <Endgames />;
+  if ((p = match('/endgames/:id', path))) return <EndgamePlay id={p.id} />;
+  if (path === '/path') return <PathPage />;
+  if (path === '/settings') return <Settings />;
+  if (path === '/onboarding') return <Onboarding />;
+  return (
+    <div className="page empty">
+      <div className="big">🤔</div>
+      <p>Diese Seite gibt es nicht.</p>
+    </div>
+  );
+}
+
+export default function App() {
+  const { path, url } = useRoute();
+  const onboarded = useStore((s) => s.profile.onboarded);
+  const boardTheme = useStore((s) => s.settings.boardTheme);
+  const pieceSet = useStore((s) => s.settings.pieceSet);
+  const days = useStore((s) => s.days);
+  const goal = useStore((s) => s.settings.dailyGoal);
+  const xp = days[todayKey()]?.xp ?? 0;
+  const st = streak(days);
+  const [sheet, setSheet] = useState(false);
+  const drawerState = useDrawerState();
+  const isTab = !!TABS[path];
+  // Besuchte Hauptseiten bleiben erhalten; nach dem Start werden alle im Leerlauf vorbereitet
+  const [mounted, setMounted] = useState<Set<string>>(() => new Set(isTab ? [path] : []));
+  const scrollPos = useRef<Record<string, number>>({});
+  const current = useRef(path);
+
+  useEffect(() => applyAppearance(boardTheme, pieceSet), [boardTheme, pieceSet]);
+
+  useEffect(() => {
+    if (!onboarded && path !== '/onboarding') navigate('/onboarding');
+  }, [onboarded, path]);
+
+  // Menü schließen, sobald sich die Seite ändert
+  useEffect(() => setSheet(false), [url]);
+
+  useEffect(() => {
+    if (isTab && !mounted.has(path)) setMounted((m) => new Set(m).add(path));
+  }, [isTab, path, mounted]);
+
+  // Nach dem Start im Leerlauf eine Hauptseite nach der anderen vorbereiten
+  useEffect(() => {
+    const missing = Object.keys(TABS).find((t) => !mounted.has(t));
+    if (!missing) return;
+    const idle = typeof window.requestIdleCallback === 'function';
+    const id = idle ? window.requestIdleCallback(() => setMounted((m) => new Set(m).add(missing)), { timeout: 3000 }) : window.setTimeout(() => setMounted((m) => new Set(m).add(missing)), 700);
+    return () => (idle ? window.cancelIdleCallback(id) : clearTimeout(id));
+  }, [mounted]);
+
+  // Scrollposition je Hauptseite merken
+  useEffect(() => {
+    const onScroll = () => {
+      scrollPos.current[current.current] = window.scrollY;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  useLayoutEffect(() => {
+    if (current.current === path) return;
+    current.current = path;
+    window.scrollTo(0, isTab ? (scrollPos.current[path] ?? 0) : 0);
+  }, [path, isTab]);
+
+  const bare = path === '/onboarding';
+  const focus = FOCUS(path);
+  const meta = pageMeta(path);
+  const topbar = !bare && !isTab;
+
+  return (
+    <div className={`app ${focus ? 'focus-mode' : ''} ${topbar ? 'has-topbar' : ''}`}>
+      {!bare && (
+        <aside className="sidebar">
+          <a className="brand" {...link('/')}>
+            <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" />
+            <span>
+              Schach<b>atelier</b>
+            </span>
+          </a>
+          {NAV.map((n) => (
+            <a key={n.to} {...link(n.to)} className={`nav-item ${n.match(path) ? 'active' : ''}`}>
+              <Icon name={n.icon} />
+              {n.label}
+            </a>
+          ))}
+          <div className="nav-spacer" />
+          <div className="sidebar-card">
+            <div className="spread">
+              <span className="muted">Tagesziel</span>
+              <b>
+                {xp}/{goal}
+              </b>
+            </div>
+            <div className="progress" style={{ margin: '8px 0', height: 6 }}>
+              <div style={{ width: `${Math.min(100, (xp / goal) * 100)}%` }} />
+            </div>
+            <div className="tiny muted">
+              <span className="flame">🔥</span> {st} {st === 1 ? 'Tag' : 'Tage'} in Folge
+            </div>
+          </div>
+          <a {...link('/settings')} className={`nav-item ${path === '/settings' ? 'active' : ''}`}>
+            <Icon name="settings" />
+            Einstellungen
+          </a>
+        </aside>
+      )}
+      <main className="main" style={bare ? { marginLeft: 0 } : undefined}>
+        {topbar && (
+          <header className="topbar">
+            <button className="topbar-btn" onClick={() => goBack(meta.parent)} aria-label="Zurück">
+              <Icon name="left" />
+            </button>
+            <span className="topbar-title">{meta.title}</span>
+            {drawerState ? (
+              <button className={`topbar-btn ${drawerState === 2 ? 'on' : ''}`} onClick={drawer.toggle} aria-label="Optionen">
+                <Icon name="settings" />
+              </button>
+            ) : (
+              <span className="topbar-xp" title="Tagesziel">
+                <span className="flame">🔥</span>
+                {st}
+              </span>
+            )}
+          </header>
+        )}
+        {Object.keys(TABS).map((t) =>
+          mounted.has(t) || t === path ? (
+            <div key={t} className={path === t ? undefined : 'tab-hidden'} inert={path !== t}>
+              {TABS[t]}
+            </div>
+          ) : null,
+        )}
+        {!isTab && <div key={url}>{route(path)}</div>}
+      </main>
+      {!bare && sheet && (
+        <>
+          <div className="sheet-back" onClick={() => setSheet(false)} />
+          <div className="sheet">
+            <div className="grabber" />
+            <div className="sheet-grid">
+              {MORE.map((m) => (
+                <button key={m.to} className={path === m.to ? 'active' : ''} onClick={() => go(m.to)}>
+                  <Icon name={m.icon} />
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+      {!bare && !focus && (
+        <nav className="bottom-nav">
+          {BOTTOM.map((n) => (
+            <button key={n.to} className={`nav-item ${n.match(path) && !sheet ? 'active' : ''}`} onClick={() => go(n.to)} aria-current={n.match(path) ? 'page' : undefined}>
+              <Icon name={n.icon} />
+              {n.label}
+            </button>
+          ))}
+          <button className={`nav-item ${sheet || (MORE.some((m) => m.to === path) && !BOTTOM.some((n) => n.match(path))) ? 'active' : ''}`} onClick={() => setSheet((v) => !v)}>
+            <Icon name="menu" />
+            Mehr
+          </button>
+        </nav>
+      )}
+      <Toasts />
+    </div>
+  );
+}

@@ -1,0 +1,12 @@
+node_modules
+dist
+release
+data
+data-raw
+.git
+resources
+tests
+*.sqlite*
+*.log
+*.tar.gz
+.env

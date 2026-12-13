@@ -1,0 +1,16 @@
+services:
+  schachatelier:
+    build: .
+    container_name: schachatelier
+    restart: unless-stopped
+    ports:
+      - "${PORT:-4848}:4848"
+    volumes:
+      - ./data:/data
+    environment:
+      PORT: "4848"
+      DATA_DIR: "/data"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      OPENAI_BASE_URL: "${OPENAI_BASE_URL:-}"
+      OPENAI_MODEL: "${OPENAI_MODEL:-}"
+      APP_SECRET: "${APP_SECRET:-}"
