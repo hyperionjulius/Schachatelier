@@ -6,7 +6,7 @@ Selbstgehosteter Schachtrainer für Docker & Homeserver – kombiniert die Web/P
 
 - **Spielen & Bots:** 13 Persönlichkeits-Bots (250–3200 Elo) + adaptiver Coach Theo, 2-Spieler lokal, Schachuhr, Live-MoveFeedback („Dein letzter Zug“ mit „Stellung selbst lösen“, „Warum?“, „Tiefer prüfen“ und Zugfolgen-Vorschau).
 - **KI- & Voice-Tutor:** Deterministischer lokaler Stockfish-Tutor (offline, 0 €) + optionaler Cloud-AI-Tutor (`OPENAI_API_KEY` / OpenAI-kompatibler Endpoint) mit Anti-Halluzinations-Prüfung gegen Stockfish-Varianten, Kurz/Ausführlich-Modus und Browser-Voice-Tutor (Web Speech API, Deutsch).
-- **Eröffnungen & Explorer:** 14 integrierte Kurse (inkl. Italienische Partie mit 8 Varianten inkl. Evans-Gambit & Ponziani-Eröffnung mit 3 Linien), Repertoire-Editor, SM-2-Line-Trainer, 3.865-Varianten-Offline-ECO-Explorer **plus Lichess Masters Explorer** (mit 7-Tage-SQLite-Cache).
+- **Eröffnungen & Explorer:** 14 integrierte Kurse mit 68 Linien (inkl. Italienische Partie mit 8 Varianten inkl. Evans-Gambit und Möller-Angriff, Ponziani-Eröffnung mit 3 Linien, klassisches Sizilianisch im Najdorf-Kurs), Repertoire-Editor, SM-2-Line-Trainer, 3.865-Varianten-Offline-ECO-Explorer **plus Lichess Masters Explorer** (mit 7-Tage-SQLite-Cache).
 - **Taktik & Endspiele:** 30.854 Offline-Lichess-Aufgaben (26 Rating-Bänder), 60+ Motive, Puzzle Storm, Koordinatentrainer, 11 Endspiel-Lektionen, Partiefehler-SRS.
 - **Blindschach & Visualisierung (`/blindfold`):** Verdecktes Spiel gegen Stockfish, DE/EN-SAN-Eingabe, gesprochene Züge, „Kurz zeigen“ (3,5 s), Felder-Abfrage und interaktive Stellungsrekonstruktion.
 - **Analyse & Partie-Review:** Varianten-Analysebrett (Stockfish 19 WASM, MultiPV 3), Chess.com-ähnliches Game Review, PGN/Lichess/Chess.com-Import.
@@ -22,6 +22,23 @@ docker compose up -d --build
 
 Danach erreichbar unter `http://<homeserver-ip>:4848`.
 Alle Daten (SQLite-Datenbank, Sync-Stände, Backups, Caches) liegen persistent in `./data` (`/data` im Container).
+
+### Deploy per Paket (ohne Git auf dem Server)
+
+```bash
+# auf dem PC
+npm run pack                                   # erzeugt schachatelier.tar.gz
+scp schachatelier.tar.gz cs@192.168.178.103:/tmp/
+
+# auf dem Server
+sudo mkdir -p /opt/docker/schachatelier && cd /opt/docker/schachatelier
+sudo tar -xzf /tmp/schachatelier.tar.gz
+sudo docker compose up -d --build
+```
+
+Updates: dieselben Schritte wiederholen – `data/` bleibt erhalten.
+
+**Umstieg von SelfChess:** Vorher `sudo docker compose down` im SelfChess-Ordner (gibt Port 4848 frei). Danach übernimmt `sudo sh selfchess-uebernehmen.sh` den Server-Stand (`state.json` und Backups) aus `/opt/docker/selfchess/data`. Browser unter derselben Adresse behalten ihren lokalen Stand ohnehin (gleicher Speicherschlüssel).
 
 > **Sicherheitshinweis:** Wie bei SelfChess ist der Container für den Einsatz im Heimnetzwerk (LAN / VPN / Tailscale) oder hinter einem passwortgeschützten Reverse Proxy (z. B. Caddy, Traefik, Nginx Proxy Manager) gedacht.
 
@@ -44,7 +61,7 @@ npm run dev      # Vite Dev Server mit Proxy für /api und /sync
 
 ```bash
 npm run lint       # oxlint
-npm run validate   # validiert alle 67 Eröffnungslinien und 11 Endspiele
+npm run validate   # validiert alle 68 Eröffnungslinien und 11 Endspiele
 npm test           # Vitest UI/Sync-Tests + Node-24-Server/SQLite-Tests
 npm run build      # TypeScript (tsc -b) + Vite Production Build
 ```

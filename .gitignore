@@ -1,10 +1,11 @@
 node_modules/
 dist/
 release/
-data/
+# Nur der Datenordner im Hauptverzeichnis (SQLite, Sync, Backups) – nicht src/data oder public/data
+/data/
+/data-raw/
 .env
 *.sqlite*
 *.log
+/schachatelier.tar.gz
 resources/engine/stockfish.exe
-
-
