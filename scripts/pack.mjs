@@ -12,7 +12,6 @@ const FILES = [
   'tsconfig.json', 'tsconfig.app.json', 'tsconfig.node.json',
   'src', 'public', 'server', 'README.md', 'THIRD_PARTY.md',
 ];
-const EXTRA = { 'scripts/selfchess-uebernehmen.sh': 'selfchess-uebernehmen.sh' };
 // Ohne diese Dateien baut das Image nicht bzw. der Explorer bleibt leer
 const REQUIRED = ['src/data/courses.ts', 'src/data/endgames.ts', 'public/data/openings.json', 'server/index.mjs'];
 const TEXT = /\.(ts|tsx|js|mjs|cjs|json|css|html|md|svg|yml|yaml|sh|webmanifest|txt)$|^(Dockerfile|\.dockerignore|\.env\.example)$/;
@@ -26,7 +25,6 @@ if (missing.length) {
 const stage = mkdtempSync(path.join(os.tmpdir(), 'schachatelier-pack-'));
 try {
   for (const f of FILES) cpSync(f, path.join(stage, f), { recursive: true });
-  for (const [from, to] of Object.entries(EXTRA)) cpSync(from, path.join(stage, to));
 
   // Windows-Zeilenenden entfernen: sonst landet z. B. "4848\r" aus der .env im Container
   const walk = (dir) => {

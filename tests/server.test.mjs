@@ -431,3 +431,39 @@ describe('Schachatelier Server', () => {
     assert.equal(travRes2.status, 403);
   });
 });
+
+describe('Umstieg von SelfChess', () => {
+  it('übernimmt state.json und Backups aus dem Datenordner einmalig, ohne Vorhandenes zu überschreiben', async () => {
+    const dataDir = makeTempDir('schachatelier-legacy-');
+    const distDir = makeTempDir('schachatelier-dist-');
+    writeFileSync(path.join(distDir, 'index.html'), '<!doctype html>');
+    const state = JSON.stringify({ updatedAt: 5, device: 'pc', state: { profile: { name: 'Alt' } } });
+    writeFileSync(path.join(dataDir, 'state.json'), state);
+    writeFileSync(path.join(dataDir, 'backup-3.json'), '{"updatedAt":4,"device":"pc","state":{}}');
+    writeFileSync(path.join(dataDir, 'backup-1.json'), '{kaputt');
+    writeFileSync(path.join(dataDir, 'notes.json'), '{}');
+    const logs = [];
+
+    let app = await startEphemeralServer({ dataDir, distDir, env: {}, log: (m) => logs.push(m) });
+    try {
+      assert.equal(await (await fetch(`${app.baseUrl}/sync/state.json`)).text(), state);
+      assert.equal((await fetch(`${app.baseUrl}/sync/backup-3.json`)).status, 200);
+      assert.equal((await fetch(`${app.baseUrl}/sync/backup-1.json`)).status, 404);
+      assert.ok(logs.some((m) => m.includes('state.json')));
+      assert.ok(existsSync(path.join(dataDir, 'state.json')), 'Originaldatei bleibt als Sicherung liegen');
+
+      // Neuer Stand vom Gerät …
+      const newer = JSON.stringify({ updatedAt: 9, device: 'handy', state: {} });
+      await fetch(`${app.baseUrl}/sync/state.json`, { method: 'PUT', body: newer });
+      await app.close();
+
+      // … wird beim nächsten Start nicht von der alten Datei überschrieben
+      app = await startEphemeralServer({ dataDir, distDir, env: {} });
+      assert.equal(await (await fetch(`${app.baseUrl}/sync/state.json`)).text(), newer);
+    } finally {
+      await app.close();
+      rmSync(dataDir, { recursive: true, force: true });
+      rmSync(distDir, { recursive: true, force: true });
+    }
+  });
+});

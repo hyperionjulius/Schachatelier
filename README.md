@@ -30,15 +30,16 @@ Alle Daten (SQLite-Datenbank, Sync-Stände, Backups, Caches) liegen persistent i
 npm run pack                                   # erzeugt schachatelier.tar.gz
 scp schachatelier.tar.gz cs@192.168.178.103:/tmp/
 
-# auf dem Server
-sudo mkdir -p /opt/docker/schachatelier && cd /opt/docker/schachatelier
-sudo tar -xzf /tmp/schachatelier.tar.gz
-sudo docker compose up -d --build
+# auf dem Server (im bisherigen SelfChess-Ordner)
+cd /opt/docker/selfchess
+sudo docker compose down                       # alten Container stoppen, gibt Port 4848 frei
+sudo tar -xzf /tmp/schachatelier.tar.gz        # ersetzt die App-Dateien, data/ bleibt
+sudo docker compose up -d --build --remove-orphans
 ```
 
 Updates: dieselben Schritte wiederholen – `data/` bleibt erhalten.
 
-**Umstieg von SelfChess:** Vorher `sudo docker compose down` im SelfChess-Ordner (gibt Port 4848 frei). Danach übernimmt `sudo sh selfchess-uebernehmen.sh` den Server-Stand (`state.json` und Backups) aus `/opt/docker/selfchess/data`. Browser unter derselben Adresse behalten ihren lokalen Stand ohnehin (gleicher Speicherschlüssel).
+**Umstieg von SelfChess:** Beim ersten Start übernimmt der Server den alten Sync-Stand aus `data/` (`state.json`, `backup-*.json`) automatisch in die SQLite-Datenbank. Die Originaldateien bleiben als Sicherung liegen, Vorhandenes wird nie überschrieben. Browser unter derselben Adresse behalten ihren lokalen Stand ohnehin (gleicher Speicherschlüssel).
 
 > **Sicherheitshinweis:** Wie bei SelfChess ist der Container für den Einsatz im Heimnetzwerk (LAN / VPN / Tailscale) oder hinter einem passwortgeschützten Reverse Proxy (z. B. Caddy, Traefik, Nginx Proxy Manager) gedacht.
 

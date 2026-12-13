@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -115,8 +115,38 @@ function serveStaticFile(req, res, filePath, cacheControl) {
   res.end(buf);
 }
 
-export function createAppServer({ dataDir = path.resolve('data'), distDir = path.resolve('dist'), env = process.env, fetchImpl = globalThis.fetch } = {}) {
+/**
+ * Übernimmt Sync-Dateien, die SelfChess als einzelne JSON-Dateien im Datenordner abgelegt hat
+ * (state.json, backup-0.json …), einmalig in SQLite. Vorhandene Einträge werden nie überschrieben,
+ * die Originaldateien bleiben als Sicherung liegen.
+ */
+export function importLegacySyncFiles(db, dataDir, log = () => {}) {
+  let names = [];
+  try {
+    names = readdirSync(dataDir).filter((n) => SYNC_FILE_RE.test(n));
+  } catch {
+    return [];
+  }
+  const imported = [];
+  for (const name of names) {
+    const key = `sync:${name}`;
+    if (db.getKv(key) !== null) continue;
+    try {
+      const raw = readFileSync(path.join(dataDir, name), 'utf8');
+      JSON.parse(raw);
+      db.setKv(key, raw);
+      imported.push(name);
+    } catch (error) {
+      log(`SelfChess-Datei ${name} übersprungen: ${error.message}`);
+    }
+  }
+  if (imported.length) log(`SelfChess-Stand übernommen: ${imported.join(', ')}`);
+  return imported;
+}
+
+export function createAppServer({ dataDir = path.resolve('data'), distDir = path.resolve('dist'), env = process.env, fetchImpl = globalThis.fetch, log = () => {} } = {}) {
   const db = openDatabase(dataDir, env);
+  importLegacySyncFiles(db, path.resolve(dataDir), log);
   const lichess = createLichessClient({ db, fetchImpl });
   const resolvedDist = path.resolve(distDir);
 
@@ -415,7 +445,7 @@ if (isDirectRun) {
   const port = Number(process.env.PORT) || 4848;
   const dataDir = process.env.DATA_DIR || path.resolve('data');
   const distDir = process.env.DIST_DIR || path.resolve('dist');
-  const app = createAppServer({ dataDir, distDir, env: process.env });
+  const app = createAppServer({ dataDir, distDir, env: process.env, log: (msg) => console.log(msg) });
 
   app.server.listen(port, '0.0.0.0', () => {
     console.log(`Schachatelier server listening on http://0.0.0.0:${port} (data: ${dataDir})`);
