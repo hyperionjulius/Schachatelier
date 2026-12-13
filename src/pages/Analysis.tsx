@@ -6,13 +6,25 @@ import Icon from '../components/Icon';
 import Drawer from '../components/Drawer';
 import TutorDrawer from '../components/TutorDrawer';
 import { drawer } from '../lib/drawer';
-import { EvalBar, Modal, Toggle, toast } from '../components/ui';
+import { EvalBar, Modal, Seg, Toggle, toast } from '../components/ui';
 import { formatEval, getEngine, type EngineLine } from '../lib/engine';
 import { identifyOpening } from '../lib/openings';
 import { useStore } from '../lib/store';
 import { navigate, useRoute } from '../lib/router';
 import { buildPgn, formatSan, moveToUci, playUci, START_FEN, turnColor, uciLineToSan, type Color } from '../lib/chess';
 import { moveSound } from '../lib/sound';
+
+type DeskFocus = 'balanced' | 'chat' | 'moves';
+
+function readDeskFocus(): DeskFocus {
+  try {
+    const v = localStorage.getItem('atelier-desk-focus');
+    if (v === 'balanced' || v === 'chat' || v === 'moves') return v;
+  } catch {
+    // ignore storage errors
+  }
+  return 'balanced';
+}
 
 interface Node {
   id: number;
@@ -99,6 +111,15 @@ export default function Analysis() {
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [tutorOpen, setTutorOpen] = useState(false);
+  const [deskFocus, setDeskFocus] = useState<DeskFocus>(readDeskFocus);
+  const setFocus = (v: DeskFocus) => {
+    setDeskFocus(v);
+    try {
+      localStorage.setItem('atelier-desk-focus', v);
+    } catch {
+      // ignore storage errors
+    }
+  };
   const curRef = useRef(cur);
   curRef.current = cur;
 
@@ -254,18 +275,63 @@ export default function Analysis() {
     return out;
   };
 
+  const tutorLines = useMemo(
+    () =>
+      lines.map((l) => ({
+        uci: l.pv.slice(0, 8),
+        san: uciLineToSan(fen, l.pv, 8),
+        scoreText: formatEval(l),
+        cp: l.cp,
+        mate: l.mate,
+      })),
+    [lines, fen],
+  );
+
   return (
-    <div className="page page-wide">
-      <div className="board-layout">
-        <div className="board-col">
-          <div className="board-row">
-            {engineOn && <EvalBar line={best ?? (chess.isCheckmate() ? { mate: 0 } : undefined)} orientation={orientation} />}
-            <div className={`board-size ${engineOn ? '' : 'no-eval'}`}>
-              <Board onNavigate={(d) => go(d)} fen={fen} orientation={orientation} movable="both" lastMove={lastMove} check={chess.inCheck()} onMove={onMove} shapes={engineOn ? shapes : []} />
+    <div className="page-studio">
+      <div className="desk" data-focus={deskFocus}>
+        <div className="desk-tutor">
+          <TutorDrawer
+            mode="docked"
+            open={true}
+            onClose={() => {}}
+            fen={fen}
+            lines={tutorLines}
+            opening={opening || undefined}
+            sessionKey="analysis"
+            onPreviewLine={(uci) => uci[0] && play(uci[0])}
+          />
+        </div>
+
+        <div className="desk-stage">
+          <div className="desk-stage-inner">
+            <div className="desk-stage-bar">
+              <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <span className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {opening || 'Analysebrett'}
+                </span>
+              </div>
+              <Seg<DeskFocus>
+                value={deskFocus}
+                options={[
+                  { v: 'balanced', l: 'Ausgewogen' },
+                  { v: 'chat', l: 'Tutor' },
+                  { v: 'moves', l: 'Züge' },
+                ]}
+                onChange={setFocus}
+              />
+            </div>
+
+            <div className="board-row">
+              {engineOn && <EvalBar line={best ?? (chess.isCheckmate() ? { mate: 0 } : undefined)} orientation={orientation} />}
+              <div className={`board-size ${engineOn ? '' : 'no-eval'}`}>
+                <Board onNavigate={(d) => go(d)} fen={fen} orientation={orientation} movable="both" lastMove={lastMove} check={chess.inCheck()} onMove={onMove} shapes={engineOn ? shapes : []} />
+              </div>
             </div>
           </div>
         </div>
-        <div className="side-panel">
+
+        <div className="desk-moves">
           <div className="card">
             <div className="spread">
               <h3>Analysebrett</h3>
@@ -348,7 +414,7 @@ export default function Analysis() {
           </Drawer>
 
           <div className="board-controls">
-            <button className="btn" onClick={() => setTutorOpen(true)}>
+            <button className="btn only-narrow" onClick={() => setTutorOpen(true)}>
               <Icon name="bulb" /> KI-Tutor
             </button>
             <button className="btn" onClick={() => go('first')} aria-label="Zum Anfang"><Icon name="first" /></button>
@@ -377,16 +443,11 @@ export default function Analysis() {
         </Modal>
       )}
       <TutorDrawer
+        mode="drawer"
         open={tutorOpen}
         onClose={() => setTutorOpen(false)}
         fen={fen}
-        lines={lines.map((l) => ({
-          uci: l.pv.slice(0, 8),
-          san: uciLineToSan(fen, l.pv, 8),
-          scoreText: formatEval(l),
-          cp: l.cp,
-          mate: l.mate,
-        }))}
+        lines={tutorLines}
         opening={opening || undefined}
         sessionKey="analysis"
         onPreviewLine={(uci) => uci[0] && play(uci[0])}

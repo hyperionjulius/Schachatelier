@@ -40,6 +40,28 @@ const NAV = [
   { to: '/profile', icon: 'user', label: 'Profil', match: (p: string) => p === '/profile' },
 ];
 
+/** Hauptnavigation in der Desktop-AppBar */
+const PRIMARY_NAV = [
+  { to: '/', icon: 'home', label: 'Start', match: (p: string) => p === '/' },
+  { to: '/play', icon: 'bot', label: 'Spielen', match: (p: string) => p.startsWith('/play') || p.startsWith('/review') },
+  { to: '/puzzles', icon: 'puzzle', label: 'Aufgaben', match: (p: string) => p.startsWith('/puzzles') || p === '/storm' || p === '/mistakes' },
+  { to: '/openings', icon: 'book', label: 'Eröffnungen', match: (p: string) => p.startsWith('/opening') || p.startsWith('/repertoire') },
+  { to: '/analysis', icon: 'chart', label: 'Analyse', match: (p: string) => p === '/analysis' },
+];
+
+/** Weitere Bereiche im „Mehr“-Popover der Desktop-AppBar */
+const DESKTOP_MORE = [
+  { to: '/blindfold', icon: 'eye', label: 'Blindschach', match: (p: string) => p === '/blindfold' },
+  { to: '/endgames', icon: 'crown', label: 'Endspiele', match: (p: string) => p.startsWith('/endgames') },
+  { to: '/games', icon: 'grid', label: 'Partien', match: (p: string) => p === '/games' },
+  { to: '/import', icon: 'download', label: 'Importieren', match: (p: string) => p === '/import' },
+  { to: '/local', icon: 'users', label: 'Zu zweit', match: (p: string) => p === '/local' },
+  { to: '/clock', icon: 'clock', label: 'Schachuhr', match: (p: string) => p === '/clock' },
+  { to: '/explorer', icon: 'tree', label: 'Eröffnungsbaum', match: (p: string) => p === '/explorer' },
+  { to: '/coordinates', icon: 'target', label: 'Koordinaten', match: (p: string) => p === '/coordinates' },
+  { to: '/path', icon: 'cap', label: 'Lernpfad', match: (p: string) => p === '/path' },
+];
+
 /** Hauptpunkte der unteren Leiste auf dem Handy, der Rest steckt unter „Mehr“ */
 const BOTTOM = NAV.filter((n) => ['/', '/puzzles', '/openings', '/play'].includes(n.to));
 
@@ -161,6 +183,8 @@ export default function App() {
   const xp = days[todayKey()]?.xp ?? 0;
   const st = streak(days);
   const [sheet, setSheet] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
   const drawerState = useDrawerState();
   const isTab = !!TABS[path];
   // Besuchte Hauptseiten bleiben erhalten; nach dem Start werden alle im Leerlauf vorbereitet
@@ -174,8 +198,28 @@ export default function App() {
     if (!onboarded && path !== '/onboarding') navigate('/onboarding');
   }, [onboarded, path]);
 
-  // Menü schließen, sobald sich die Seite ändert
-  useEffect(() => setSheet(false), [url]);
+  // Menüs schließen, sobald sich die Seite ändert
+  useEffect(() => {
+    setSheet(false);
+    setMoreOpen(false);
+  }, [url]);
+
+  // „Mehr“-Popover bei Klick außerhalb oder Escape schließen
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onDown = (e: globalThis.MouseEvent) => {
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) setMoreOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [moreOpen]);
 
   useEffect(() => {
     if (isTab && !mounted.has(path)) setMounted((m) => new Set(m).add(path));
@@ -208,45 +252,87 @@ export default function App() {
   const focus = FOCUS(path);
   const meta = pageMeta(path);
   const topbar = !bare && !isTab;
+  const moreActive = DESKTOP_MORE.some((m) => m.match(path));
 
   return (
     <div className={`app ${focus ? 'focus-mode' : ''} ${topbar ? 'has-topbar' : ''}`}>
       {!bare && (
-        <aside className="sidebar">
+        <header className="appbar">
           <a className="brand" {...link('/')}>
             <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" />
             <span>
               Schach<b>atelier</b>
             </span>
           </a>
-          {NAV.map((n) => (
-            <a key={n.to} {...link(n.to)} className={`nav-item ${n.match(path) ? 'active' : ''}`}>
-              <Icon name={n.icon} />
-              {n.label}
+          <nav className="appbar-nav" aria-label="Hauptnavigation">
+            {PRIMARY_NAV.map((n) => (
+              <a
+                key={n.to}
+                {...link(n.to)}
+                className={`appbar-link ${n.match(path) ? 'active' : ''}`}
+                aria-current={n.match(path) ? 'page' : undefined}
+              >
+                <Icon name={n.icon} />
+                {n.label}
+              </a>
+            ))}
+            <div className="appbar-more-wrap" ref={moreRef}>
+              <button
+                type="button"
+                className={`appbar-link ${moreOpen || moreActive ? 'active' : ''}`}
+                onClick={() => setMoreOpen((v) => !v)}
+                aria-expanded={moreOpen}
+                aria-haspopup="menu"
+              >
+                Mehr ▾
+              </button>
+              {moreOpen && (
+                <div className="appbar-more-menu" role="menu">
+                  {DESKTOP_MORE.map((m) => (
+                    <a
+                      key={m.to}
+                      {...link(m.to)}
+                      role="menuitem"
+                      className={`appbar-more-item ${m.match(path) ? 'active' : ''}`}
+                      onClick={(e) => {
+                        setMoreOpen(false);
+                        link(m.to).onClick(e);
+                      }}
+                    >
+                      <Icon name={m.icon} />
+                      {m.label}
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          </nav>
+          <div className="appbar-right">
+            <a
+              {...link('/profile')}
+              className={`appbar-goal ${path === '/profile' ? 'active' : ''}`}
+              aria-label="Profil und Tagesziel"
+              title={`Tagesziel: ${xp}/${goal} XP · ${st} ${st === 1 ? 'Tag' : 'Tage'} in Folge`}
+            >
+              <span>
+                {xp}/{goal} XP
+              </span>
+              <span aria-hidden>·</span>
+              <span className="flame">🔥</span>
+              <span>{st}</span>
             </a>
-          ))}
-          <div className="nav-spacer" />
-          <div className="sidebar-card">
-            <div className="spread">
-              <span className="muted">Tagesziel</span>
-              <b>
-                {xp}/{goal}
-              </b>
-            </div>
-            <div className="progress" style={{ margin: '8px 0', height: 6 }}>
-              <div style={{ width: `${Math.min(100, (xp / goal) * 100)}%` }} />
-            </div>
-            <div className="tiny muted">
-              <span className="flame">🔥</span> {st} {st === 1 ? 'Tag' : 'Tage'} in Folge
-            </div>
+            <a
+              {...link('/settings')}
+              className={`appbar-icon-btn ${path === '/settings' ? 'active' : ''}`}
+              aria-label="Einstellungen"
+              title="Einstellungen"
+            >
+              <Icon name="settings" />
+            </a>
           </div>
-          <a {...link('/settings')} className={`nav-item ${path === '/settings' ? 'active' : ''}`}>
-            <Icon name="settings" />
-            Einstellungen
-          </a>
-        </aside>
+        </header>
       )}
-      <main className="main" style={bare ? { marginLeft: 0 } : undefined}>
+      <main className="main">
         {topbar && (
           <header className="topbar">
             <button className="topbar-btn" onClick={() => goBack(meta.parent)} aria-label="Zurück">

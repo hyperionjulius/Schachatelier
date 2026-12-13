@@ -4,7 +4,7 @@ import type { Key } from '@lichess-org/chessground/types';
 import Board, { type DrawShape } from '../components/Board';
 import Icon from '../components/Icon';
 import MoveStrip from '../components/MoveStrip';
-import { Captured, Confetti, EvalBar, Modal } from '../components/ui';
+import { Captured, Confetti, EvalBar, Modal, Seg } from '../components/ui';
 import MoveFeedbackCard from '../components/MoveFeedbackCard';
 import TutorDrawer from '../components/TutorDrawer';
 import { Avatar } from './Play';
@@ -20,6 +20,18 @@ import { formatSan, gameOverReason, opposite, parseUci, START_FEN, turnColor, ty
 import { moveSound, playSound } from '../lib/sound';
 import { checkAchievements } from '../lib/achievements';
 import type { GameRecord } from '../lib/types';
+
+type DeskFocus = 'balanced' | 'chat' | 'moves';
+
+function readDeskFocus(): DeskFocus {
+  try {
+    const v = localStorage.getItem('atelier-desk-focus');
+    if (v === 'balanced' || v === 'chat' || v === 'moves') return v;
+  } catch {
+    // ignore storage errors
+  }
+  return 'balanced';
+}
 
 interface Eval {
   cp: number;
@@ -111,6 +123,15 @@ export default function Game({ botId }: { botId: string }) {
   const [deeperLoading, setDeeperLoading] = useState(false);
   const [tutorOpen, setTutorOpen] = useState(false);
   const [tutorPrompt, setTutorPrompt] = useState<string | null>(null);
+  const [deskFocus, setDeskFocus] = useState<DeskFocus>(readDeskFocus);
+  const setFocus = (v: DeskFocus) => {
+    setDeskFocus(v);
+    try {
+      localStorage.setItem('atelier-desk-focus', v);
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [confirmResign, setConfirmResign] = useState(false);
   const [eloChange, setEloChange] = useState<{ before: number; after: number } | null>(null);
   const [gameId] = useState(() => resume?.id ?? `g${Date.now()}`);
@@ -484,39 +505,90 @@ export default function Game({ botId }: { botId: string }) {
   );
 
   return (
-    <div className="page page-wide">
+    <div className="page-studio">
       <Confetti run={confetti} />
-      <div className="board-layout">
-        <div className="board-col">
-          <Strip color={botColor} isBot />
-          <div className="board-row">
-            {showEval && assist && <EvalBar line={currentEval ? { cp: currentEval.cp } : undefined} orientation={myColor} />}
-            <div className={`board-size ${showEval && assist ? '' : 'no-eval'}`}>
-              <Board
-                fen={shownFen}
-                orientation={myColor}
-                movable={over || viewPly !== null || coach?.blocking ? null : myColor}
-                lastMove={shownLast}
-                check={new Chess(shownFen).inCheck()}
-                onMove={onMove}
-                onNavigate={(d) => setViewPly(d === 'prev' ? Math.max(0, shownPly - 1) : shownPly + 1 >= fens.length - 1 ? null : shownPly + 1)}
-                premovable={!assist}
-                shapes={[...hintShapes, ...coachShapes]}
-              />
-            </div>
-          </div>
-          <Strip color={myColor} isBot={false} />
-          <MoveStrip
-            className="only-mobile"
-            startFen={startFen}
-            sans={sans}
-            shown={shownPly}
-            onSelect={(i) => setViewPly(i >= fens.length - 1 ? null : Math.max(0, i))}
+      <div className="desk" data-focus={deskFocus}>
+        <div className="desk-tutor">
+          <TutorDrawer
+            mode="docked"
+            open={true}
+            onClose={() => {}}
+            fen={shownFen}
+            lines={tutorLines}
+            opening={opening || undefined}
+            moveComparison={moveFeedback}
+            sessionKey={gameId}
+            onPreviewLine={previewLine}
+            initialQuestion={tutorOpen ? null : tutorPrompt}
+            onConsumeInitialQuestion={() => setTutorPrompt(null)}
           />
         </div>
 
-        <div className="side-panel">
+        <div className="desk-stage">
+          <div className="desk-stage-inner">
+            <div className="desk-stage-bar">
+              <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <span className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {opening || bot.name}
+                </span>
+              </div>
+              <Seg<DeskFocus>
+                value={deskFocus}
+                options={[
+                  { v: 'balanced', l: 'Ausgewogen' },
+                  { v: 'chat', l: 'Tutor' },
+                  { v: 'moves', l: 'Züge' },
+                ]}
+                onChange={setFocus}
+              />
+            </div>
 
+            <Strip color={botColor} isBot />
+            <div className="board-row">
+              {showEval && assist && <EvalBar line={currentEval ? { cp: currentEval.cp } : undefined} orientation={myColor} />}
+              <div className={`board-size ${showEval && assist ? '' : 'no-eval'}`}>
+                <Board
+                  fen={shownFen}
+                  orientation={myColor}
+                  movable={over || viewPly !== null || coach?.blocking ? null : myColor}
+                  lastMove={shownLast}
+                  check={new Chess(shownFen).inCheck()}
+                  onMove={onMove}
+                  onNavigate={(d) => setViewPly(d === 'prev' ? Math.max(0, shownPly - 1) : shownPly + 1 >= fens.length - 1 ? null : shownPly + 1)}
+                  premovable={!assist}
+                  shapes={[...hintShapes, ...coachShapes]}
+                />
+              </div>
+            </div>
+            <Strip color={myColor} isBot={false} />
+            <MoveStrip
+              className="only-mobile"
+              startFen={startFen}
+              sans={sans}
+              shown={shownPly}
+              onSelect={(i) => setViewPly(i >= fens.length - 1 ? null : Math.max(0, i))}
+            />
+
+            {assist && (moveFeedback || feedbackLoading) && (
+              <div className="desk-feedback-slot">
+                <MoveFeedbackCard
+                  feedback={moveFeedback}
+                  loading={feedbackLoading}
+                  deeperLoading={deeperLoading}
+                  onRetryPosition={takeback}
+                  onAskWhy={(fb) => {
+                    setTutorPrompt(`Warum war ${fb.playedSan} ${fb.label.toLowerCase()} und was spricht für ${fb.bestSan || 'die Alternative'}?`);
+                    if (window.innerWidth < 1180) setTutorOpen(true);
+                  }}
+                  onDeeper={() => void checkDeeper()}
+                  onPreviewLine={(uci) => previewLine(uci)}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="desk-moves">
           {coach && coach.title && (
             <div className={`feedback ${coach.kind === 'blunder' ? 'bad' : coach.kind === 'deviation' ? 'warn' : 'info'} fade-in`} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
               <div className="row">
@@ -537,21 +609,6 @@ export default function Game({ botId }: { botId: string }) {
                 </div>
               )}
             </div>
-          )}
-
-          {assist && (moveFeedback || feedbackLoading) && (
-            <MoveFeedbackCard
-              feedback={moveFeedback}
-              loading={feedbackLoading}
-              deeperLoading={deeperLoading}
-              onRetryPosition={takeback}
-              onAskWhy={(fb) => {
-                setTutorPrompt(`Warum war ${fb.playedSan} ${fb.label.toLowerCase()} und was spricht für ${fb.bestSan || 'die Alternative'}?`);
-                setTutorOpen(true);
-              }}
-              onDeeper={() => void checkDeeper()}
-              onPreviewLine={(uci) => previewLine(uci)}
-            />
           )}
 
           <div className="card only-desktop fill" style={{ padding: 12 }}>
@@ -619,7 +676,7 @@ export default function Game({ botId }: { botId: string }) {
                   </button>
                 </>
               )}
-              <button className="btn" onClick={() => setTutorOpen(true)}>
+              <button className="btn only-narrow" onClick={() => setTutorOpen(true)}>
                 <Icon name="bulb" /> KI-Tutor
               </button>
               <button className="btn" onClick={() => void offerDraw()}>
@@ -642,7 +699,6 @@ export default function Game({ botId }: { botId: string }) {
               </button>
             </div>
           )}
-
         </div>
       </div>
 
@@ -696,6 +752,7 @@ export default function Game({ botId }: { botId: string }) {
         </Modal>
       )}
       <TutorDrawer
+        mode="drawer"
         open={tutorOpen}
         onClose={() => setTutorOpen(false)}
         fen={shownFen}
@@ -704,7 +761,7 @@ export default function Game({ botId }: { botId: string }) {
         moveComparison={moveFeedback}
         sessionKey={gameId}
         onPreviewLine={previewLine}
-        initialQuestion={tutorPrompt}
+        initialQuestion={tutorOpen ? tutorPrompt : null}
         onConsumeInitialQuestion={() => setTutorPrompt(null)}
       />
     </div>

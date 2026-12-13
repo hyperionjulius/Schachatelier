@@ -13,6 +13,7 @@ import {
 import { useVoiceTutor } from '../lib/useVoiceTutor';
 
 export interface TutorDrawerProps {
+  mode?: 'drawer' | 'docked';
   open: boolean;
   onClose: () => void;
   fen: string;
@@ -32,6 +33,7 @@ const QUICK_CHIPS = [
 ];
 
 export default function TutorDrawer({
+  mode = 'drawer',
   open,
   onClose,
   fen,
@@ -43,6 +45,8 @@ export default function TutorDrawer({
   initialQuestion,
   onConsumeInitialQuestion,
 }: TutorDrawerProps) {
+  const isDocked = mode === 'docked';
+  const isActive = isDocked || open;
   const [status, setStatus] = useState<TutorStatus>({
     available: true,
     mode: 'local',
@@ -68,7 +72,7 @@ export default function TutorDrawer({
 
   // Load status once on open
   useEffect(() => {
-    if (!open) return;
+    if (!isActive) return;
     let alive = true;
     void getTutorStatus().then((st) => {
       if (alive) setStatus(st);
@@ -76,11 +80,11 @@ export default function TutorDrawer({
     return () => {
       alive = false;
     };
-  }, [open]);
+  }, [isActive]);
 
   // Load history when sessionKey changes
   useEffect(() => {
-    if (!open) return;
+    if (!isActive) return;
     let alive = true;
     void getTutorHistory(sessionKey).then((hist) => {
       if (alive && hist.length > 0 && messagesRef.current.length === 0) {
@@ -90,24 +94,24 @@ export default function TutorDrawer({
     return () => {
       alive = false;
     };
-  }, [open, sessionKey]);
+  }, [isActive, sessionKey]);
 
-  // Close on Escape
+  // Close on Escape (drawer mode only)
   useEffect(() => {
-    if (!open) return;
+    if (isDocked || !open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [isDocked, open, onClose]);
 
   // Scroll to bottom when messages update
   useEffect(() => {
-    if (!open) return;
+    if (!isActive) return;
     const node = listRef.current;
     if (node) node.scrollTop = node.scrollHeight;
-  }, [messages, loading, open]);
+  }, [messages, loading, isActive]);
 
   const voiceSpeakRef = useRef<(text: string) => void>(() => {});
 
@@ -183,22 +187,22 @@ export default function TutorDrawer({
 
   // Stop voice when drawer closes
   useEffect(() => {
-    if (!open) {
+    if (!isActive) {
       stopVoice();
       cutVoice();
     }
-  }, [open, stopVoice, cutVoice]);
+  }, [isActive, stopVoice, cutVoice]);
 
-  // Consume initialQuestion when opened
+  // Consume initialQuestion when active
   useEffect(() => {
-    if (!open || !initialQuestion) return;
+    if (!isActive || !initialQuestion) return;
     const q = initialQuestion;
     const timer = window.setTimeout(() => {
       onConsumeInitialQuestion?.();
       void sendQuestion(q, false);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [open, initialQuestion, onConsumeInitialQuestion, sendQuestion]);
+  }, [isActive, initialQuestion, onConsumeInitialQuestion, sendQuestion]);
 
   const handleReset = async () => {
     voice.cut();
@@ -206,57 +210,59 @@ export default function TutorDrawer({
     await clearTutorHistory(sessionKey);
   };
 
-  if (!open) return null;
+  if (!isActive) return null;
 
-  return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 85,
-        background: 'rgba(5, 6, 9, 0.5)',
-        display: 'flex',
-        justifyContent: 'flex-end',
-      }}
-      onClick={onClose}
+  const content = (
+    <aside
+      aria-label="KI-Schachtutor"
+      onClick={isDocked ? undefined : (e) => e.stopPropagation()}
+      style={
+        isDocked
+          ? {
+              height: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              minHeight: 0,
+              overflow: 'hidden',
+              background: 'var(--panel)',
+            }
+          : {
+              width: 'min(440px, 100vw)',
+              height: '100%',
+              background: 'var(--panel)',
+              borderLeft: '1px solid var(--line-2)',
+              boxShadow: 'var(--shadow)',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+            }
+      }
     >
-      <aside
-        aria-label="KI-Schachtutor"
-        onClick={(e) => e.stopPropagation()}
+      {/* Header */}
+      <div
         style={{
-          width: 'min(440px, 100vw)',
-          height: '100%',
-          background: 'var(--panel)',
-          borderLeft: '1px solid var(--line-2)',
-          boxShadow: 'var(--shadow)',
+          padding: '14px 16px',
+          borderBottom: '1px solid var(--line)',
+          background: 'var(--panel-2)',
           display: 'flex',
           flexDirection: 'column',
-          overflow: 'hidden',
+          gap: 10,
         }}
       >
-        {/* Header */}
-        <div
-          style={{
-            padding: '14px 16px',
-            borderBottom: '1px solid var(--line)',
-            background: 'var(--bg-2)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 10,
-          }}
-        >
-          <div className="spread">
-            <div className="row" style={{ gap: 8 }}>
-              <Icon name="sparkle" size={18} style={{ color: 'var(--accent)' }} />
-              <h3 style={{ fontSize: 16 }}>Schach-Tutor</h3>
-              <span className={`badge ${status.mode === 'cloud' ? 'blue' : 'green'}`}>
-                {status.label}
-              </span>
-            </div>
+        <div className="spread">
+          <div className="row" style={{ gap: 8 }}>
+            <Icon name="sparkle" size={18} style={{ color: 'var(--accent)' }} />
+            <h3 style={{ fontSize: 16 }}>Schach-Tutor</h3>
+            <span className={`badge ${status.mode === 'cloud' ? 'blue' : 'green'}`}>
+              {status.label}
+            </span>
+          </div>
+          {!isDocked && (
             <button className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Schließen">
               <Icon name="x" size={18} />
             </button>
-          </div>
+          )}
+        </div>
 
           <div className="spread" style={{ gap: 8, flexWrap: 'wrap' }}>
             <div className="seg">
@@ -348,7 +354,7 @@ export default function TutorDrawer({
           }}
         >
           {messages.length === 0 && !loading && (
-            <div className="card" style={{ background: 'var(--bg-2)', padding: 14 }}>
+            <div className="card" style={{ background: 'var(--panel-2)', border: '1px solid var(--line)', padding: 14 }}>
               <div style={{ fontWeight: 650, marginBottom: 4 }}>Frag deinen Schach-Tutor</div>
               <p className="small muted">
                 Ich analysiere die aktuelle Stellung mit Stockfish{opening ? ` (${opening})` : ''} und erkläre dir Pläne, Drohungen und bessere Alternativen.
@@ -364,8 +370,8 @@ export default function TutorDrawer({
                 style={{
                   alignSelf: isUser ? 'flex-end' : 'flex-start',
                   maxWidth: '90%',
-                  background: isUser ? 'rgba(78, 161, 243, 0.16)' : 'var(--panel-2)',
-                  border: `1px solid ${isUser ? 'rgba(78, 161, 243, 0.35)' : 'var(--line)'}`,
+                  background: isUser ? 'var(--accent-soft)' : 'var(--panel-2)',
+                  border: `1px solid ${isUser ? 'var(--accent-border)' : 'var(--line)'}`,
                   borderRadius: 12,
                   padding: '10px 12px',
                   display: 'flex',
@@ -434,7 +440,7 @@ export default function TutorDrawer({
           style={{
             padding: '10px 14px 14px',
             borderTop: '1px solid var(--line)',
-            background: 'var(--bg-2)',
+            background: 'var(--panel-2)',
             display: 'flex',
             flexDirection: 'column',
             gap: 10,
@@ -477,6 +483,23 @@ export default function TutorDrawer({
           </form>
         </div>
       </aside>
+  );
+
+  if (isDocked) return content;
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 85,
+        background: 'rgba(5, 6, 9, 0.5)',
+        display: 'flex',
+        justifyContent: 'flex-end',
+      }}
+      onClick={onClose}
+    >
+      {content}
     </div>
   );
 }

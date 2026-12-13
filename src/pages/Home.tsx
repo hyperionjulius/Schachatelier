@@ -15,7 +15,6 @@ import type { Puzzle } from '../lib/types';
 import { botById } from '../lib/bots';
 import { Avatar, ResumeCard } from './Play';
 import { opponentAvatar } from './Profile';
-import { useIsMobile } from '../lib/useMedia';
 
 function greeting() {
   const h = new Date().getHours();
@@ -32,12 +31,10 @@ interface Task {
   sub: string;
   link: string;
   minutes: number;
-  color: string;
 }
 
 export default function Home() {
   const s = useStore();
-  const mobile = useIsMobile();
   const [daily, setDaily] = useState<Puzzle | null>(null);
   useEffect(() => {
     void dailyPuzzle(s.puzzleRating.r).then(setDaily);
@@ -58,22 +55,62 @@ export default function Home() {
 
   const tasks = useMemo<Task[]>(() => {
     const out: Task[] = [];
-    if (dueLines) out.push({ icon: '🔁', title: `${dueLines} Eröffnungslinien wiederholen`, sub: 'Verteilte Wiederholung – genau jetzt ist der richtige Zeitpunkt.', link: '/openings-train?course=all&mode=review', minutes: Math.max(2, Math.round(dueLines * 1.2)), color: 'var(--gold)' });
+    if (dueLines)
+      out.push({
+        icon: 'repeat',
+        title: `${dueLines} Eröffnungslinien wiederholen`,
+        sub: 'Verteilte Wiederholung – genau jetzt ist der richtige Zeitpunkt.',
+        link: '/openings-train?course=all&mode=review',
+        minutes: Math.max(2, Math.round(dueLines * 1.2)),
+      });
     const nextMilestoneTheme = level.milestones.find((m) => m.id.startsWith('theme-') && !isDone(m, s));
     const themeTarget = weak && weak.rate < 0.6 ? weak.theme : nextMilestoneTheme ? nextMilestoneTheme.id.split('-')[1] : weak?.theme;
     if (themeTarget && THEMES[themeTarget])
-      out.push({ icon: THEMES[themeTarget].icon, title: `Gezieltes Training: ${THEMES[themeTarget].name}`, sub: weak?.theme === themeTarget ? `Deine aktuelle Schwachstelle (${Math.round(weak.rate * 100)}% gelöst).` : 'Nächster Meilenstein in deinem Lernpfad.', link: `/puzzles/train?mode=theme&theme=${themeTarget}`, minutes: 8, color: 'var(--red)' });
-    else out.push({ icon: '🧩', title: '10 Aufgaben auf deinem Niveau', sub: `Taktikwertung ${Math.round(s.puzzleRating.r)} – die Schwierigkeit passt sich an.`, link: '/puzzles/train', minutes: 8, color: 'var(--accent)' });
+      out.push({
+        icon: 'target',
+        title: `Gezieltes Training: ${THEMES[themeTarget].name}`,
+        sub: weak?.theme === themeTarget ? `Deine aktuelle Schwachstelle (${Math.round(weak.rate * 100)}% gelöst).` : 'Nächster Meilenstein in deinem Lernpfad.',
+        link: `/puzzles/train?mode=theme&theme=${themeTarget}`,
+        minutes: 8,
+      });
+    else
+      out.push({
+        icon: 'puzzle',
+        title: '10 Aufgaben auf deinem Niveau',
+        sub: `Taktikwertung ${Math.round(s.puzzleRating.r)} – die Schwierigkeit passt sich an.`,
+        link: '/puzzles/train',
+        minutes: 8,
+      });
     // nächste neue Linie
     const rec = recommendedLevel(s.puzzleRating.r);
     const started = courses.filter((c) => courseProgress(c, s.lines).learned > 0 && courseProgress(c, s.lines).learned < c.lines.length);
     const candidate = started[0] ?? courses.find((c) => !c.custom && c.level === rec && courseProgress(c, s.lines).learned < c.lines.length);
     if (candidate) {
       const line = candidate.lines.find((l) => !s.lines[`${candidate.id}/${l.id}`]?.learned);
-      if (line) out.push({ icon: candidate.emoji, title: `Neue Linie: ${line.name}`, sub: `${candidate.name} · mit Erklärungen zu jedem Zug`, link: `/openings-train?course=${candidate.id}&mode=learn&line=${line.id}`, minutes: 4, color: 'var(--blue)' });
+      if (line)
+        out.push({
+          icon: 'book',
+          title: `Neue Linie: ${line.name}`,
+          sub: `${candidate.name} · mit Erklärungen zu jedem Zug`,
+          link: `/openings-train?course=${candidate.id}&mode=learn&line=${line.id}`,
+          minutes: 4,
+        });
     }
-    if (dueMistakes) out.push({ icon: '🪞', title: `${dueMistakes} eigene Partiefehler`, sub: 'Stellungen aus deinen Partien, in denen du danebengegriffen hast.', link: '/mistakes', minutes: 4, color: 'var(--orange)' });
-    out.push({ icon: '🎯', title: 'Partie gegen Coach Theo', sub: `Spielt auf deinem Niveau (~${Math.round(s.playElo.r)}) – mit Lernmodus.`, link: '/play/coach?color=random&tc=none&assist=1', minutes: 15, color: 'var(--purple)' });
+    if (dueMistakes)
+      out.push({
+        icon: 'refresh',
+        title: `${dueMistakes} eigene Partiefehler`,
+        sub: 'Stellungen aus deinen Partien, in denen du danebengegriffen hast.',
+        link: '/mistakes',
+        minutes: 4,
+      });
+    out.push({
+      icon: 'bot',
+      title: 'Partie gegen Coach Theo',
+      sub: `Spielt auf deinem Niveau (~${Math.round(s.playElo.r)}) – mit Lernmodus.`,
+      link: '/play/coach?color=random&tc=none&assist=1',
+      minutes: 15,
+    });
     return out.slice(0, 5);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dueLines, dueMistakes, weak?.theme, lvl.index, s.puzzleRating.r]);
@@ -95,37 +132,64 @@ export default function Home() {
       <ResumeCard />
       <div className="hero home-hero">
         <div className="hero-text">
-          <div className="small muted">{new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
-          <h1 style={{ fontSize: 30, marginTop: 4 }}>
+          <div className="tiny muted" style={{ letterSpacing: '0.02em' }}>
+            {new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}
+          </div>
+          <h1 style={{ fontSize: 28, marginTop: 4 }}>
             {greeting()}
-            {s.profile.name ? `, ${s.profile.name}` : ''}!
+            {s.profile.name ? `, ${s.profile.name}` : ''}.
           </h1>
-          <p className="muted" style={{ marginTop: 6, maxWidth: 520 }}>
-            Du bist auf der Stufe <b style={{ color: 'var(--text)' }}>{level.icon} {level.name}</b>. {lvl.total - lvl.done > 0 ? `Noch ${lvl.total - lvl.done} Meilensteine bis zur nächsten Stufe.` : 'Alle Meilensteine geschafft!'}
+          <p className="small muted" style={{ marginTop: 6, maxWidth: 500 }}>
+            Stufe <b style={{ color: 'var(--text)' }}>{level.name}</b> ·{' '}
+            {lvl.total - lvl.done > 0 ? `noch ${lvl.total - lvl.done} Meilensteine bis zur nächsten Stufe.` : 'alle Meilensteine erreicht.'}
           </p>
-          <div className="row wrap hero-actions" style={{ marginTop: 16 }}>
-            <button className="btn btn-primary btn-lg" onClick={() => navigate(tasks[0]?.link ?? '/puzzles/train')}>
-              <Icon name="play" /> Training starten
+          <div className="row wrap hero-actions" style={{ marginTop: 16, gap: 8 }}>
+            <button className="btn btn-primary" onClick={() => navigate(tasks[0]?.link ?? '/puzzles/train')}>
+              <Icon name="play" size={15} /> Training starten
             </button>
-            <button className="btn btn-lg" onClick={() => navigate('/play')}>
-              <Icon name="bot" /> Spielen
+            <button className="btn" onClick={() => navigate('/play')}>
+              <Icon name="bot" size={15} /> Spielen
+            </button>
+            <button className="btn btn-ghost" onClick={() => navigate('/analysis')}>
+              <Icon name="search" size={15} /> Analysebrett
             </button>
           </div>
         </div>
-        <div className="hero-stats">
-          <div style={{ textAlign: 'center' }}>
-            <Ring value={today.xp / s.settings.dailyGoal} size={mobile ? 70 : 92} stroke={mobile ? 7 : 9}>
-              <div style={{ fontSize: 22, fontWeight: 800 }}>{today.xp}</div>
-              <div className="tiny dim">/ {s.settings.dailyGoal} XP</div>
+        <div className="hero-stats" style={{ gap: 24, alignItems: 'center' }}>
+          <div className="row" style={{ gap: 12 }}>
+            <Ring value={today.xp / s.settings.dailyGoal} size={68} stroke={5} color="var(--accent)">
+              <div style={{ fontSize: 15, fontWeight: 700, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>{today.xp}</div>
+              <div className="tiny dim" style={{ fontSize: 10, fontVariantNumeric: 'tabular-nums' }}>
+                /{s.settings.dailyGoal}
+              </div>
             </Ring>
-            <div className="tiny muted" style={{ marginTop: 6 }}>
-              Tagesziel
+            <div>
+              <div className="tiny dim">Tagesziel</div>
+              <div className="small" style={{ fontWeight: 650, fontVariantNumeric: 'tabular-nums' }}>
+                {today.xp}/{s.settings.dailyGoal} XP
+              </div>
             </div>
           </div>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: mobile ? 34 : 50, lineHeight: 1, filter: st ? 'none' : 'grayscale(1)', opacity: st ? 1 : 0.4 }}>🔥</div>
-            <div style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>{st}</div>
-            <div className="tiny muted">{st === 1 ? 'Tag in Folge' : 'Tage in Folge'}</div>
+          <div style={{ width: 1, height: 36, background: 'var(--line)' }} aria-hidden />
+          <div className="row" style={{ gap: 10 }}>
+            <div
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 10,
+                background: 'var(--panel-2)',
+                border: '1px solid var(--line-2)',
+                display: 'grid',
+                placeItems: 'center',
+                color: st ? 'var(--gold)' : 'var(--text-3)',
+              }}
+            >
+              <Icon name="flame" size={18} />
+            </div>
+            <div>
+              <div style={{ fontSize: 20, fontWeight: 750, lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{st}</div>
+              <div className="tiny muted">{st === 1 ? 'Tag in Folge' : 'Tage in Folge'}</div>
+            </div>
           </div>
         </div>
       </div>
@@ -177,8 +241,20 @@ export default function Home() {
             <div className="col" style={{ gap: 8 }}>
               {tasks.map((t, i) => (
                 <div key={i} className="line-item" onClick={() => navigate(t.link)}>
-                  <div className="status" style={{ background: 'var(--panel-3)', fontSize: 18, width: 40, height: 40, borderRadius: 12, boxShadow: `inset 0 0 0 2px ${t.color}` }}>
-                    {t.icon}
+                  <div
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 10,
+                      background: 'var(--panel-2)',
+                      border: '1px solid var(--line-2)',
+                      display: 'grid',
+                      placeItems: 'center',
+                      color: 'var(--accent)',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Icon name={t.icon} size={17} />
                   </div>
                   <div className="grow">
                     <div style={{ fontWeight: 650 }}>{t.title}</div>
@@ -187,7 +263,7 @@ export default function Home() {
                   <span className="tiny dim plan-min" style={{ whiteSpace: 'nowrap' }}>
                     {t.minutes} Min
                   </span>
-                  <Icon name="right" size={18} className="dim" />
+                  <Icon name="right" size={16} className="dim" />
                 </div>
               ))}
             </div>
@@ -245,7 +321,10 @@ export default function Home() {
           {daily && (
             <div className="card tile" onClick={() => navigate('/puzzles/train?mode=daily')}>
               <div className="spread" style={{ marginBottom: 10 }}>
-                <h3>☀️ Tagesaufgabe</h3>
+                <div className="row" style={{ gap: 8 }}>
+                  <Icon name="sparkle" size={16} style={{ color: 'var(--gold)' }} />
+                  <h3>Tagesaufgabe</h3>
+                </div>
                 <span className="badge gray">{daily.rating}</span>
               </div>
               <MiniBoard fen={daily.fen} orientation={daily.fen.split(' ')[1] === 'w' ? 'black' : 'white'} />
@@ -268,10 +347,42 @@ export default function Home() {
                   style={{
                     aspectRatio: '1',
                     borderRadius: 3,
-                    background: d.xp === 0 ? 'var(--panel-3)' : d.xp < 40 ? 'rgba(129,195,90,.35)' : d.xp < s.settings.dailyGoal ? 'rgba(129,195,90,.65)' : 'var(--accent)',
+                    background:
+                      d.xp === 0
+                        ? 'var(--panel-2)'
+                        : d.xp < 40
+                          ? 'rgba(163, 230, 193, 0.22)'
+                          : d.xp < s.settings.dailyGoal
+                            ? 'rgba(163, 230, 193, 0.52)'
+                            : 'var(--accent)',
                   }}
                 />
               ))}
+            </div>
+          </div>
+
+          <div className="card tile" onClick={() => navigate('/blindfold')}>
+            <div className="row" style={{ gap: 12 }}>
+              <div
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 10,
+                  background: 'var(--panel-2)',
+                  border: '1px solid var(--line-2)',
+                  display: 'grid',
+                  placeItems: 'center',
+                  color: 'var(--accent)',
+                  flexShrink: 0,
+                }}
+              >
+                <Icon name="eye" size={17} />
+              </div>
+              <div className="grow">
+                <div style={{ fontWeight: 650 }}>Blindschach</div>
+                <div className="tiny muted">Visualisierung &amp; Brettgedächtnis trainieren</div>
+              </div>
+              <Icon name="right" size={16} className="dim" />
             </div>
           </div>
 
@@ -285,6 +396,9 @@ export default function Home() {
               </div>
               {recent.map((g) => {
                 const won = g.result !== '1/2-1/2' && (g.result === '1-0') === (g.userColor === 'white');
+                const isDraw = g.result === '1/2-1/2';
+                const dotColor = won ? 'var(--accent)' : isDraw ? 'var(--text-3)' : 'var(--red)';
+                const resultLabel = won ? 'Sieg' : isDraw ? 'Remis' : 'Niederlage';
                 const b = !g.source || g.source === 'bot' ? botById(g.botId, g.botElo) : opponentAvatar(g);
                 return (
                   <div key={g.id} className="engine-line" style={{ alignItems: 'center' }} onClick={() => navigate(`/review/${g.id}`)}>
@@ -295,7 +409,19 @@ export default function Home() {
                       </div>
                       <div className="tiny dim">{userAccuracy(g) !== undefined ? `Genauigkeit ${userAccuracy(g)}%` : 'Noch nicht analysiert'}</div>
                     </div>
-                    <span className={`badge ${won ? 'green' : g.result === '1/2-1/2' ? 'gray' : 'red'}`}>{won ? 'Sieg' : g.result === '1/2-1/2' ? 'Remis' : 'Niederlage'}</span>
+                    <span className="row tiny muted" style={{ gap: 6, whiteSpace: 'nowrap' }} title={resultLabel}>
+                      <span
+                        aria-hidden
+                        style={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: '50%',
+                          background: dotColor,
+                          display: 'inline-block',
+                        }}
+                      />
+                      {resultLabel}
+                    </span>
                   </div>
                 );
               })}
