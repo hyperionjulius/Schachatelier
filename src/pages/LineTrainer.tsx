@@ -58,7 +58,8 @@ export default function LineTrainer() {
   const [qi, setQi] = useState(0);
   const item = queue[qi];
   const parsed = useMemo(() => (item ? parseCoursePgn(item.line.pgn) : null), [item]);
-  const side = item?.course.side ?? 'white';
+  const sideParam = query.get('side');
+  const side: 'white' | 'black' = sideParam === 'black' || sideParam === 'white' ? sideParam : (item?.course.side ?? 'white');
 
   const [ply, setPly] = useState(0); // Anzahl gespielter Züge
   const [mistakes, setMistakes] = useState<number[]>([]);

@@ -142,7 +142,12 @@ export default function Game({ botId }: { botId: string }) {
       return START_FEN;
     }
   });
-  const [myColor] = useState<Color>(() => (resume ? resume.userColor : course ? course.side : query.get('color') === 'black' ? 'black' : 'white'));
+  const [myColor] = useState<Color>(() => {
+    if (resume) return resume.userColor;
+    const c = query.get('color');
+    if (c === 'black' || c === 'white') return c;
+    return course ? course.side : 'white';
+  });
   const courseLines = useMemo(() => course?.lines.map((l) => lineSans(l.pgn)) ?? null, [course]);
 
   const game = useRef<Chess>(null as unknown as Chess);

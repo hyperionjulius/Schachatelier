@@ -270,12 +270,13 @@ export default function App() {
     <div className={`app ${focus ? 'focus-mode' : ''} ${topbar ? 'has-topbar' : ''}`}>
       <header className="appbar">
         <a className="brand" {...link('/')} aria-label="Schachatelier Startseite">
-          <svg viewBox="0 0 28 28" width="26" height="26" aria-hidden>
-            <rect x="1.5" y="1.5" width="25" height="25" rx="6" fill="#101416" stroke="#313d42" strokeWidth="1.5" />
-            <rect x="6" y="6" width="8" height="8" rx="1.5" fill="#a3e6c1" />
-            <rect x="14" y="14" width="8" height="8" rx="1.5" fill="#a3e6c1" fillOpacity="0.45" />
-            <rect x="14" y="6" width="8" height="8" rx="1.5" fill="#252e32" />
-            <rect x="6" y="14" width="8" height="8" rx="1.5" fill="#252e32" />
+          <svg viewBox="0 0 64 64" width="28" height="28" aria-hidden>
+            <rect x="2" y="2" width="60" height="60" rx="15" fill="#161b1d" stroke="#313d42" strokeWidth="3" />
+            <g transform="translate(8 7) scale(1.1)" fill="none" stroke="#101416" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6">
+              <path fill="#a3e6c1" d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" />
+              <path fill="#a3e6c1" d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" />
+              <path fill="#101416" d="M9.5 25.5a.5.5 0 1 1-1 0 .5.5 0 1 1 1 0m5.433-9.75a.5 1.5 30 1 1-.866-.5.5 1.5 30 1 1 .866.5" />
+            </g>
           </svg>
           <span>
             Schach<b>atelier</b>
