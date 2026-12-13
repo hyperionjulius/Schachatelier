@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import Icon from '../components/Icon';
-import { LineChart } from '../components/ui';
+import MiniBoard from '../components/MiniBoard';
 import { isTrackedTheme, useStore } from '../lib/store';
 import { CORE_THEMES, THEMES } from '../lib/themes';
-import { loadIndex } from '../lib/puzzles';
+import { dailyPuzzle, loadIndex } from '../lib/puzzles';
 import { navigate } from '../lib/router';
 import { isDue } from '../lib/srs';
+import type { Puzzle } from '../lib/types';
 
 export function themeStrengths(stats: Record<string, { att: number; win: number }>, min = 4) {
   return Object.entries(stats)
@@ -14,167 +15,412 @@ export function themeStrengths(stats: Record<string, { att: number; win: number 
     .sort((a, b) => a.rate - b.rate);
 }
 
+const EXCLUDED_THEMES = new Set([
+  'short',
+  'long',
+  'veryLong',
+  'oneMove',
+  'master',
+  'masterVsMaster',
+  'superGM',
+  'collinearMove',
+  'equality',
+]);
+
 export default function Puzzles() {
   const rating = useStore((s) => s.puzzleRating);
-  const history = useStore((s) => s.ratingHistory);
   const log = useStore((s) => s.puzzleLog);
   const retry = useStore((s) => s.retry);
   const mistakes = useStore((s) => s.mistakes);
   const stats = useStore((s) => s.themeStats);
   const storm = useStore((s) => s.storm);
+
   const [index, setIndex] = useState<{ themes: Record<string, number> } | null>(null);
+  const [daily, setDaily] = useState<Puzzle | null>(null);
   const [filter, setFilter] = useState<'alle' | 'motiv' | 'matt' | 'phase'>('alle');
+  const [query, setQuery] = useState('');
+  const [now] = useState(() => Date.now());
 
   useEffect(() => {
     void loadIndex().then(setIndex);
   }, []);
 
-  const weak = themeStrengths(stats).slice(0, 3);
-  const dueMistakes = mistakes.filter((m) => isDue(m.card)).length;
-  const today = log.filter((p) => Date.now() - p.t < 86_400_000);
+  useEffect(() => {
+    void dailyPuzzle(rating.r).then(setDaily);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const weak = useMemo(() => themeStrengths(stats).slice(0, 4), [stats]);
+  const dueMistakes = useMemo(() => mistakes.filter((m) => isDue(m.card)).length, [mistakes]);
+  const today = useMemo(() => log.filter((p) => now - p.t < 86_400_000), [log, now]);
+  const todaySolved = useMemo(() => today.filter((p) => p.win).length, [today]);
   const winRate = log.length ? Math.round((log.filter((p) => p.win).length / log.length) * 100) : 0;
 
   const themeList = useMemo(() => {
-    const keys = Object.keys(THEMES).filter((t) => (index?.themes[t] ?? 0) >= 20 && !['short', 'long', 'veryLong', 'oneMove', 'master', 'masterVsMaster', 'superGM', 'collinearMove', 'equality'].includes(t));
+    const q = query.trim().toLowerCase();
+    const keys = Object.keys(THEMES).filter((t) => (index?.themes[t] ?? 0) >= 20 && !EXCLUDED_THEMES.has(t));
     return keys
       .filter((t) => filter === 'alle' || THEMES[t].group === filter)
+      .filter((t) => {
+        if (!q) return true;
+        const info = THEMES[t];
+        return info.name.toLowerCase().includes(q) || info.desc.toLowerCase().includes(q) || t.toLowerCase().includes(q);
+      })
       .sort((a, b) => (CORE_THEMES.indexOf(a) + 1 || 99) - (CORE_THEMES.indexOf(b) + 1 || 99));
-  }, [index, filter]);
+  }, [index, filter, query]);
+
+  const dailyOrientation: 'white' | 'black' = daily && daily.fen.split(' ')[1] === 'w' ? 'black' : 'white';
 
   return (
     <div className="page">
-      <div className="page-header">
-        <div>
-          <h1>Aufgaben</h1>
-          <p>Über 30.000 echte Stellungen aus der Lichess-Datenbank – immer passend zu deinem Niveau.</p>
+      {/* Studio Header & Quick-Launch Bar */}
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 14,
+          paddingBottom: 18,
+          borderBottom: '1px solid var(--line)',
+          marginBottom: 18,
+        }}
+      >
+        <div className="spread wrap" style={{ gap: 12, alignItems: 'flex-end' }}>
+          <div>
+            <h1 style={{ margin: 0 }}>Training &amp; Taktik</h1>
+            <p className="small muted" style={{ margin: '4px 0 0' }}>
+              Adaptive Lichess-Aufgaben, Fehlerwiederholung und Spezialtraining an einem Ort.
+            </p>
+          </div>
+          <button type="button" className="btn btn-primary" onClick={() => navigate('/puzzles/train')}>
+            <Icon name="play" size={15} /> Taktik starten
+          </button>
+        </div>
+
+        <div className="row wrap" style={{ gap: 8 }}>
+          <button type="button" className="btn btn-sm" onClick={() => navigate('/puzzles/train?mode=daily')}>
+            <Icon name="sparkle" size={14} /> Tagesaufgabe
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => navigate('/mistakes')}>
+            <Icon name="refresh" size={14} /> Partiefehler
+            {dueMistakes > 0 && (
+              <span className="badge gold" style={{ marginLeft: 4 }}>
+                {dueMistakes}
+              </span>
+            )}
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => navigate('/storm')}>
+            <Icon name="zap" size={14} /> Aufgaben-Sturm
+            {storm.best > 0 && (
+              <span className="tiny dim" style={{ marginLeft: 4, fontVariantNumeric: 'tabular-nums' }}>
+                ({storm.best})
+              </span>
+            )}
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => navigate('/coordinates')}>
+            <Icon name="grid" size={14} /> Koordinaten
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => navigate('/endgames')}>
+            <Icon name="crown" size={14} /> Endspiele
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => navigate('/blindfold')}>
+            <Icon name="eye" size={14} /> Blindschach
+          </button>
         </div>
       </div>
 
-      <div className="split split-hero">
-        <div className="hero" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div className="row">
-            <div className="tile icon-box" style={{ background: 'rgba(129,195,90,.18)', color: 'var(--accent)', padding: 0, border: 0 }}>
-              <Icon name="puzzle" size={24} />
+      {/* Flush KPI Strip */}
+      <div className="kpi-strip" style={{ borderRadius: 10, overflow: 'hidden', marginBottom: 20 }}>
+        <div>
+          <div className="tiny muted">Taktikwertung</div>
+          <div style={{ fontSize: 24, fontWeight: 750, lineHeight: 1.2, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
+            {Math.round(rating.r)}
+            <span className="tiny dim" style={{ fontWeight: 500, marginLeft: 6 }}>
+              ±{Math.round(rating.rd)}
+            </span>
+          </div>
+        </div>
+        <div>
+          <div className="tiny muted">Trefferquote</div>
+          <div style={{ fontSize: 24, fontWeight: 750, lineHeight: 1.2, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
+            {winRate}%
+            <span className="tiny dim" style={{ fontWeight: 500, marginLeft: 6 }}>
+              {log.length} gesamt
+            </span>
+          </div>
+        </div>
+        <div>
+          <div className="tiny muted">Heute gelöst</div>
+          <div style={{ fontSize: 24, fontWeight: 750, lineHeight: 1.2, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
+            {todaySolved}
+            <span className="tiny dim" style={{ fontWeight: 500, marginLeft: 6 }}>
+              / {today.length} versucht
+            </span>
+          </div>
+        </div>
+        <div>
+          <div className="tiny muted">Fällige Partiefehler</div>
+          <div style={{ fontSize: 24, fontWeight: 750, lineHeight: 1.2, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
+            {dueMistakes}
+            <span className="tiny dim" style={{ fontWeight: 500, marginLeft: 6 }}>
+              {mistakes.length} gesammelt
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* 2-Column Flush Studio Layout */}
+      <div className="split split-side" style={{ gap: 20 }}>
+        {/* Linke Spalte: Tagesaufgabe, Wiederholungs-Queue, Baustellen */}
+        <div className="col" style={{ gap: 16 }}>
+          {/* Tagesaufgabe */}
+          <div
+            style={{
+              background: 'var(--panel)',
+              border: '1px solid var(--line)',
+              borderRadius: 10,
+              overflow: 'hidden',
+            }}
+          >
+            <div className="spread" style={{ padding: '12px 14px', borderBottom: '1px solid var(--line)' }}>
+              <div className="row" style={{ gap: 8 }}>
+                <Icon name="sparkle" size={15} style={{ color: 'var(--text-2)' }} />
+                <h2 style={{ fontSize: 15, margin: 0 }}>Tagesaufgabe</h2>
+              </div>
+              {daily && (
+                <span className="tiny muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                  Wertung {daily.rating}
+                </span>
+              )}
             </div>
-            <div>
-              <div className="small muted">Deine Taktikwertung</div>
-              <div style={{ fontSize: 40, fontWeight: 800, lineHeight: 1, fontFamily: 'var(--font-display)' }}>
-                {Math.round(rating.r)}
-                <span className="small dim" style={{ fontSize: 14, marginLeft: 8, fontWeight: 500 }}>
-                  ±{Math.round(rating.rd)}
+            <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {daily ? (
+                <>
+                  <MiniBoard fen={daily.fen} orientation={dailyOrientation} />
+                  <div className="spread" style={{ gap: 8 }}>
+                    <span className="small muted">{dailyOrientation === 'white' ? 'Weiß' : 'Schwarz'} am Zug</span>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate('/puzzles/train?mode=daily')}>
+                      Jetzt lösen <Icon name="right" size={14} />
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="small muted" style={{ padding: '20px 0', textAlign: 'center' }}>
+                  Tagesaufgabe wird geladen…
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Wiederholungs-Queue */}
+          {retry.length > 0 && (
+            <div
+              style={{
+                background: 'var(--panel)',
+                border: '1px solid var(--line)',
+                borderRadius: 10,
+                overflow: 'hidden',
+              }}
+            >
+              <div className="spread" style={{ padding: '12px 14px', borderBottom: '1px solid var(--line)' }}>
+                <div className="row" style={{ gap: 8 }}>
+                  <Icon name="repeat" size={15} style={{ color: 'var(--text-2)' }} />
+                  <h2 style={{ fontSize: 15, margin: 0 }}>Wiederholungs-Queue</h2>
+                </div>
+                <span className="badge gold" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {retry.length}
                 </span>
               </div>
+              <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <p className="small muted" style={{ margin: 0, lineHeight: 1.45 }}>
+                  {retry.length === 1
+                    ? '1 verpatzte Aufgabe wartet auf einen zweiten Versuch.'
+                    : `${retry.length} verpatzte Aufgaben warten auf einen zweiten Versuch.`}
+                </p>
+                <button type="button" className="btn btn-sm" onClick={() => navigate('/puzzles/train?mode=retry')}>
+                  <Icon name="repeat" size={14} /> Jetzt wiederholen
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Baustellen */}
+          {weak.length > 0 && (
+            <div
+              style={{
+                background: 'var(--panel)',
+                border: '1px solid var(--line)',
+                borderRadius: 10,
+                overflow: 'hidden',
+              }}
+            >
+              <div className="spread" style={{ padding: '12px 14px', borderBottom: '1px solid var(--line)' }}>
+                <div className="row" style={{ gap: 8 }}>
+                  <Icon name="target" size={15} style={{ color: 'var(--text-2)' }} />
+                  <h2 style={{ fontSize: 15, margin: 0 }}>Baustellen</h2>
+                </div>
+                <span className="tiny dim">niedrigste Quote</span>
+              </div>
+              <div>
+                {weak.map((w, idx) => (
+                  <div
+                    key={w.theme}
+                    style={{
+                      padding: '10px 14px',
+                      borderTop: idx > 0 ? '1px solid var(--line)' : undefined,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div className="small" style={{ fontWeight: 650 }}>
+                        {THEMES[w.theme].name}
+                      </div>
+                      <div className="tiny dim" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {w.att} Versuche · {Math.round(w.rate * 100)}%
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => navigate(`/puzzles/train?mode=theme&theme=${w.theme}`)}
+                    >
+                      Üben
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Rechte Spalte: Flush Searchable Theme Table */}
+        <div
+          style={{
+            background: 'var(--panel)',
+            border: '1px solid var(--line)',
+            borderRadius: 10,
+            overflow: 'hidden',
+            minWidth: 0,
+          }}
+        >
+          <div
+            style={{
+              padding: '12px 16px',
+              borderBottom: '1px solid var(--line)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div className="spread wrap" style={{ gap: 10 }}>
+              <div className="row" style={{ gap: 8 }}>
+                <h2 style={{ fontSize: 15, margin: 0 }}>Nach Motiv trainieren</h2>
+                <span className="tiny dim" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {themeList.length} Motive
+                </span>
+              </div>
+              <div className="seg">
+                {(['alle', 'motiv', 'matt', 'phase'] as const).map((f) => (
+                  <button key={f} type="button" className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>
+                    {{ alle: 'Alle', motiv: 'Motive', matt: 'Mattbilder', phase: 'Phasen' }[f]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ position: 'relative' }}>
+              <Icon
+                name="search"
+                size={14}
+                style={{
+                  position: 'absolute',
+                  left: 11,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: 'var(--text-2)',
+                  pointerEvents: 'none',
+                }}
+              />
+              <input
+                type="search"
+                className="input"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Motiv suchen…"
+                aria-label="Motiv suchen"
+                style={{ paddingLeft: 32, height: 36, fontSize: 13 }}
+              />
             </div>
           </div>
-          <p className="muted small">Die Aufgaben passen sich automatisch an: Löst du sicher, wird es schwerer – patzt du, wird es leichter.</p>
-          <div className="row wrap">
-            <button className="btn btn-primary btn-lg" onClick={() => navigate('/puzzles/train')}>
-              <Icon name="play" /> Training starten
-            </button>
-            <button className="btn btn-lg" onClick={() => navigate('/puzzles/train?mode=daily')}>
-              <Icon name="sparkle" size={16} /> Tagesaufgabe
-            </button>
-          </div>
-          <div className="row wrap small muted" style={{ gap: 18 }}>
-            <span>
-              Heute: <b style={{ color: 'var(--text)' }}>{today.length}</b>
-            </span>
-            <span>
-              Gesamt: <b style={{ color: 'var(--text)' }}>{log.length}</b>
-            </span>
-            <span>
-              Erfolgsquote: <b style={{ color: 'var(--text)' }}>{winRate}%</b>
-            </span>
-          </div>
-        </div>
-        <div className="card">
-          <div className="spread" style={{ marginBottom: 8 }}>
-            <h3>Wertungsverlauf</h3>
-            <span className="tiny dim">letzte {Math.min(history.length, 60)} Tage</span>
-          </div>
-          <LineChart data={history.slice(-60).map((h) => h.r)} height={150} labels={history.length ? [new Date(history[Math.max(0, history.length - 60)].t).toLocaleDateString('de-DE'), 'heute'] : undefined} />
-        </div>
-      </div>
 
-      <div className="grid grid-4 section">
-        <div className="tile" onClick={() => navigate('/storm')}>
-          <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
-            <Icon name="zap" size={18} />
-          </div>
-          <h3>Aufgaben-Sturm</h3>
-          <p className="small muted">3 Minuten, so viele Aufgaben wie möglich. Rekord: {storm.best}</p>
-        </div>
-        <div className="tile" onClick={() => navigate('/puzzles/train?mode=retry')}>
-          <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
-            <Icon name="repeat" size={18} />
-          </div>
-          <h3>Wiederholen</h3>
-          <p className="small muted">{retry.length ? `${retry.length} verpatzte Aufgaben warten.` : 'Aktuell nichts zu wiederholen.'}</p>
-        </div>
-        <div className="tile" onClick={() => navigate('/mistakes')}>
-          <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
-            <Icon name="refresh" size={18} />
-          </div>
-          <h3>Meine Partiefehler</h3>
-          <p className="small muted">{mistakes.length ? `${dueMistakes} fällig · ${mistakes.length} gesammelt` : 'Fehler aus deinen Partien werden hier zu Aufgaben.'}</p>
-        </div>
-        <div className="tile" onClick={() => navigate('/coordinates')}>
-          <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
-            <Icon name="grid" size={18} />
-          </div>
-          <h3>Koordinaten</h3>
-          <p className="small muted">Felder blitzschnell erkennen – die Basis für Notation und Rechnen.</p>
-        </div>
-      </div>
+          {themeList.length === 0 ? (
+            <div className="small muted" style={{ padding: '28px 16px', textAlign: 'center' }}>
+              {index ? 'Kein passendes Motiv gefunden.' : 'Motive werden geladen…'}
+            </div>
+          ) : (
+            <div>
+              {themeList.map((t, idx) => {
+                const s = stats[t];
+                const rate = s && s.att ? Math.round((s.win / s.att) * 100) : null;
+                const count = index?.themes[t];
+                return (
+                  <div
+                    key={t}
+                    style={{
+                      padding: '10px 16px',
+                      borderTop: idx > 0 ? '1px solid var(--line)' : undefined,
+                      display: 'grid',
+                      gridTemplateColumns: 'minmax(0, 1fr) auto auto',
+                      alignItems: 'center',
+                      gap: 12,
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div className="row" style={{ gap: 8, alignItems: 'baseline' }}>
+                        <span className="small" style={{ fontWeight: 650 }}>
+                          {THEMES[t].name}
+                        </span>
+                        {count !== undefined && (
+                          <span className="tiny dim" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                            {count.toLocaleString('de-DE')}
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className="tiny muted"
+                        style={{
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          marginTop: 2,
+                        }}
+                      >
+                        {THEMES[t].desc}
+                      </div>
+                    </div>
 
-      {weak.length > 0 && (
-        <div className="section">
-          <div className="section-title">
-            <h2>Deine Baustellen</h2>
-            <span className="small dim">aus deinen bisherigen Ergebnissen</span>
-          </div>
-          <div className="grid grid-3">
-            {weak.map((w) => (
-              <div key={w.theme} className="tile" onClick={() => navigate(`/puzzles/train?mode=theme&theme=${w.theme}`)}>
-                <div className="spread">
-                  <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
-                    <Icon name="target" size={18} />
+                    <div style={{ minWidth: 48, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                      {rate !== null ? (
+                        <span className={`badge ${rate >= 70 ? 'green' : rate >= 50 ? 'gold' : 'red'}`}>{rate}%</span>
+                      ) : (
+                        <span className="tiny dim">—</span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => navigate(`/puzzles/train?mode=theme&theme=${t}`)}
+                    >
+                      Üben
+                    </button>
                   </div>
-                  <span className="badge red">{Math.round(w.rate * 100)}%</span>
-                </div>
-                <h3>{THEMES[w.theme].name}</h3>
-                <p className="small muted">{w.att} Versuche. Gezieltes Training bringt hier am meisten.</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className="section">
-        <div className="section-title">
-          <h2>Nach Thema trainieren</h2>
-          <div className="seg">
-            {(['alle', 'motiv', 'matt', 'phase'] as const).map((f) => (
-              <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>
-                {{ alle: 'Alle', motiv: 'Motive', matt: 'Mattbilder', phase: 'Partiephasen' }[f]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="grid grid-auto-sm">
-          {themeList.map((t) => {
-            const s = stats[t];
-            const rate = s && s.att ? s.win / s.att : null;
-            return (
-              <div key={t} className="tile" onClick={() => navigate(`/puzzles/train?mode=theme&theme=${t}`)} title={THEMES[t].desc}>
-                <div className="spread" style={{ gap: 8 }}>
-                  <div style={{ fontWeight: 650 }}>{THEMES[t].name}</div>
-                  {rate !== null && <span className={`badge ${rate >= 0.7 ? 'green' : rate >= 0.5 ? 'gold' : 'red'}`}>{Math.round(rate * 100)}%</span>}
-                </div>
-                <div className="tiny dim">{index?.themes[t]?.toLocaleString('de-DE')} Aufgaben</div>
-              </div>
-            );
-          })}
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     </div>
