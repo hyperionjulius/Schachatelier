@@ -4,7 +4,6 @@ import type { Key } from '@lichess-org/chessground/types';
 import Board, { type DrawShape } from '../components/Board';
 import Icon from '../components/Icon';
 import MiniBoard from '../components/MiniBoard';
-import { Confetti } from '../components/ui';
 import { ENDGAMES, type EndgameLesson } from '../data/endgames';
 import { useStore } from '../lib/store';
 import { navigate } from '../lib/router';
@@ -51,10 +50,8 @@ export default function Endgames() {
                     </div>
                     <div className="col grow" style={{ gap: 4 }}>
                       <div className="spread">
-                        <h3>
-                          {e.icon} {e.name}
-                        </h3>
-                        {r?.solved && <span title="Gemeistert">✅</span>}
+                        <h3>{e.name}</h3>
+                        {r?.solved && <span className="badge green">Gemeistert</span>}
                       </div>
                       <span className="badge gray" style={{ alignSelf: 'flex-start' }}>
                         {LEVEL_NAMES[e.level]}
@@ -93,7 +90,6 @@ export function EndgamePlay({ id }: { id: string }) {
   const [thinking, setThinking] = useState(false);
   const [hint, setHint] = useState<DrawShape[]>([]);
   const [tipIdx, setTipIdx] = useState(0);
-  const [confetti, setConfetti] = useState(0);
   const seq = useRef(0);
   const userColor = lesson ? turnColor(lesson.fen) : 'white';
   const uc = userColor === 'white' ? 'w' : 'b';
@@ -106,7 +102,6 @@ export function EndgamePlay({ id }: { id: string }) {
       if (lesson) useStore.getState().endgameResult(lesson.id, won);
       if (won) {
         playSound('victory');
-        setConfetti((c) => c + 1);
         checkAchievements();
       } else playSound('defeat');
     },
@@ -225,7 +220,6 @@ export function EndgamePlay({ id }: { id: string }) {
 
   return (
     <div className="page page-wide">
-      <Confetti run={confetti} />
       <div className="board-layout">
         <div className="board-col">
           <div className="board-size no-eval">
@@ -237,9 +231,7 @@ export function EndgamePlay({ id }: { id: string }) {
             <button className="btn btn-ghost btn-sm only-desktop" onClick={() => navigate('/endgames')} style={{ marginBottom: 6 }}>
               <Icon name="left" /> Endspiele
             </button>
-            <h2>
-              {lesson.icon} {lesson.name}
-            </h2>
+            <h2>{lesson.name}</h2>
             <p className="small muted" style={{ marginTop: 6 }}>
               {lesson.desc}
             </p>

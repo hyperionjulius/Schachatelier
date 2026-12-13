@@ -221,7 +221,7 @@ export async function askTutor({
   const maxChars = style === 'detailed' ? 600 : 240;
 
   const systemPrompt = [
-    'Du bist ein präziser deutscher Schachtrainer im Schachatelier.',
+    'Du bist ein präziser deutscher Schachtrainer in SelfChess.',
     'Begründe deine Antwort AUSSCHLIESSLICH mit den gelieferten Stockfish-Varianten und dem optionalen Zugvergleich.',
     'Erfinde niemals Züge, die nicht in den gelieferten Engine-Daten stehen.',
     style === 'detailed'

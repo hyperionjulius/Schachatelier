@@ -3,7 +3,7 @@ import Board from '../components/Board';
 import MoveStrip from '../components/MoveStrip';
 import Icon from '../components/Icon';
 import { usePuzzle } from '../components/usePuzzle';
-import { Confetti, Seg } from '../components/ui';
+import { Seg } from '../components/ui';
 import { dailyPuzzle, pickPuzzle } from '../lib/puzzles';
 import { useStore } from '../lib/store';
 import { THEMES, themeName } from '../lib/themes';
@@ -34,7 +34,6 @@ export default function PuzzleTrainer() {
   const [session, setSession] = useState<SessionEntry[]>([]);
   const [result, setResult] = useState<{ win: boolean; diff: number } | null>(null);
   const [loading, setLoading] = useState(true);
-  const [confetti, setConfetti] = useState(0);
   const [empty, setEmpty] = useState(false);
   const puzzleRef = useRef<Puzzle | null>(null);
   puzzleRef.current = puzzle;
@@ -76,13 +75,9 @@ export default function PuzzleTrainer() {
       const diff = res.after - res.before;
       setResult({ win, diff });
       setSession((s) => [...s, { id: puzzle.id, win, rating: puzzle.rating, diff }]);
-      if (win && !usedHint) {
-        const streak = [...session, { win: true }].reverse().findIndex((e) => !e.win);
-        if (streak === -1 && session.length + 1 >= 5 && (session.length + 1) % 5 === 0) setConfetti((c) => c + 1);
-      }
       checkAchievements();
     },
-    [puzzle, rated, mode, session],
+    [puzzle, rated, mode],
   );
 
   const pz = usePuzzle(puzzle, { onResult });
@@ -126,7 +121,9 @@ export default function PuzzleTrainer() {
     return (
       <div className="page">
         <div className="card empty">
-          <div className="big">🎉</div>
+          <div className="big" style={{ color: 'var(--accent)' }}>
+            <Icon name="check" size={32} />
+          </div>
           <h2>{mode === 'retry' ? 'Keine Fehler mehr offen!' : 'Keine passenden Aufgaben gefunden'}</h2>
           <p className="muted" style={{ margin: '8px 0 18px' }}>
             {mode === 'retry' ? 'Alle verpatzten Aufgaben sind nachgeholt. Stark!' : 'Probiere ein anderes Thema.'}
@@ -161,12 +158,12 @@ export default function PuzzleTrainer() {
         : pz.status === 'wrong'
           ? { cls: 'bad', icon: '✕', title: 'Das ist nicht der Zug', text: 'Versuch etwas anderes – oder lass dir die Lösung zeigen.' }
           : pz.status === 'viewing'
-            ? { cls: 'warn', icon: '👁', title: 'Lösung wird gezeigt', text: 'Schau genau hin, warum dieser Weg funktioniert.' }
+            ? { cls: 'warn', icon: <Icon name="eye" size={16} />, title: 'Lösung wird gezeigt', text: 'Schau genau hin, warum dieser Weg funktioniert.' }
             : {
                 cls: pz.failed ? 'warn' : 'good',
                 icon: pz.failed ? '!' : '✓',
                 title: pz.failed ? 'Aufgabe beendet' : ['Gelöst!', 'Stark gespielt!', 'Genau so!', 'Perfekt!'][session.length % 4],
-                text: pz.failed ? 'Sie landet in deinem Wiederholungsstapel.' : streakNow >= 3 ? `${streakNow} in Folge gelöst 🔥` : 'Weiter geht’s mit der nächsten Aufgabe.',
+                text: pz.failed ? 'Sie landet in deinem Wiederholungsstapel.' : streakNow >= 3 ? `${streakNow} in Folge gelöst` : 'Weiter geht’s mit der nächsten Aufgabe.',
               };
   const playerIcon =
     pz.status === 'playing' ? { background: pz.userColor === 'white' ? '#fff' : '#111', color: pz.userColor === 'white' ? '#111' : '#fff', border: '1px solid var(--line-2)' } : undefined;
@@ -174,7 +171,6 @@ export default function PuzzleTrainer() {
 
   return (
     <div className="page page-wide">
-      <Confetti run={confetti} />
       <div className="board-layout">
         <div className="board-col">
           <div className="board-size no-eval">
@@ -263,11 +259,7 @@ export default function PuzzleTrainer() {
                 </div>
               </div>
             )}
-            {theme && THEMES[theme] && (
-              <p className="small muted">
-                {THEMES[theme].icon} {THEMES[theme].desc}
-              </p>
-            )}
+            {theme && THEMES[theme] && <p className="small muted">{THEMES[theme].desc}</p>}
 
             {done && puzzle && (
               <div className="card">
@@ -282,7 +274,7 @@ export default function PuzzleTrainer() {
                     .filter((t) => THEMES[t] && !['short', 'long', 'veryLong', 'oneMove'].includes(t))
                     .map((t) => (
                       <button key={t} className="chip" onClick={() => navigate(`/puzzles/train?mode=theme&theme=${t}`)}>
-                        {THEMES[t].icon} {THEMES[t].name}
+                        {THEMES[t].name}
                       </button>
                     ))}
                 </div>

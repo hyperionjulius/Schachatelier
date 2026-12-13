@@ -67,7 +67,6 @@ export function CourseCard({ c }: { c: Course }) {
         </div>
         <div className="col grow" style={{ gap: 6 }}>
           <div className="row" style={{ gap: 6 }}>
-            <span style={{ fontSize: 18 }}>{c.emoji}</span>
             <h3 style={{ fontSize: 15.5 }}>{c.name}</h3>
           </div>
           <div className="row wrap" style={{ gap: 5 }}>
@@ -129,7 +128,7 @@ export default function Openings() {
         <div className="hero span-2" style={{ gridColumn: 'span 2', display: 'flex', gap: 22, alignItems: 'center', flexWrap: 'wrap' }}>
           <div className="grow" style={{ minWidth: 240 }}>
             <div className="small muted">Wiederholung heute</div>
-            <h2 style={{ fontSize: 26, margin: '4px 0 6px' }}>{totalDue ? `${totalDue} Linien sind fällig` : 'Alles wiederholt ✨'}</h2>
+            <h2 style={{ fontSize: 26, margin: '4px 0 6px' }}>{totalDue ? `${totalDue} Linien sind fällig` : 'Alles auf aktuellem Stand'}</h2>
             <p className="small muted">
               Verteilte Wiederholung sorgt dafür, dass du Varianten genau dann übst, kurz bevor du sie vergessen würdest. Wenige Minuten am Tag reichen.
             </p>
@@ -210,7 +209,9 @@ export default function Openings() {
           </div>
         ) : (
           <div className="card empty">
-            <div className="big">✍️</div>
+            <div className="big" style={{ color: 'var(--text-3)' }}>
+              <Icon name="book" size={32} />
+            </div>
             <p>Baue dir dein eigenes Repertoire: Züge auf dem Brett spielen, Kommentare ergänzen – und dann genauso trainieren wie die fertigen Kurse.</p>
           </div>
         )}

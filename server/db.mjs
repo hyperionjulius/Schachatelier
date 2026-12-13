@@ -61,7 +61,9 @@ export function openDatabase(dataDir, env = process.env) {
   const resolvedDir = path.resolve(dataDir);
   mkdirSync(resolvedDir, { recursive: true });
 
-  const dbPath = path.join(resolvedDir, 'schachatelier.sqlite');
+  const primaryDbPath = path.join(resolvedDir, 'selfchess.sqlite');
+  const legacyDbPath = path.join(resolvedDir, 'schachatelier.sqlite');
+  const dbPath = !existsSync(primaryDbPath) && existsSync(legacyDbPath) ? legacyDbPath : primaryDbPath;
   const db = new DatabaseSync(dbPath);
   const encryptionKey = resolveEncryptionKey(resolvedDir, env);
 
@@ -224,7 +226,7 @@ export function openDatabase(dataDir, env = process.env) {
     async createBackupBuffer() {
       const tmpFile = path.join(
         os.tmpdir(),
-        `schachatelier-backup-${process.pid}-${Date.now()}-${randomBytes(4).toString('hex')}.sqlite`,
+        `selfchess-backup-${process.pid}-${Date.now()}-${randomBytes(4).toString('hex')}.sqlite`,
       );
       try {
         await backup(db, tmpFile);

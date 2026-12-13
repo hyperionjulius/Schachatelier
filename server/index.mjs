@@ -353,7 +353,7 @@ export function createAppServer({ dataDir = path.resolve('data'), distDir = path
         const buf = await db.createBackupBuffer();
         res.writeHead(200, {
           'Content-Type': 'application/x-sqlite3',
-          'Content-Disposition': 'attachment; filename="schachatelier-backup.sqlite"',
+          'Content-Disposition': 'attachment; filename="selfchess-backup.sqlite"',
           'Content-Length': buf.length,
           'Cache-Control': 'no-store',
         });
@@ -448,7 +448,7 @@ if (isDirectRun) {
   const app = createAppServer({ dataDir, distDir, env: process.env, log: (msg) => console.log(msg) });
 
   app.server.listen(port, '0.0.0.0', () => {
-    console.log(`Schachatelier server listening on http://0.0.0.0:${port} (data: ${dataDir})`);
+    console.log(`SelfChess server listening on http://0.0.0.0:${port} (data: ${dataDir})`);
   });
 
   let shuttingDown = false;

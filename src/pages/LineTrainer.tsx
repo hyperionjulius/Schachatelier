@@ -3,7 +3,6 @@ import { Chess } from 'chess.js';
 import type { Key } from '@lichess-org/chessground/types';
 import Board, { type DrawShape } from '../components/Board';
 import Icon from '../components/Icon';
-import { Confetti } from '../components/ui';
 import { allCourses, findCourse, identifyOpening } from '../lib/openings';
 import { parseCoursePgn } from '../lib/coursePgn';
 import { lineKey, useStore } from '../lib/store';
@@ -68,7 +67,6 @@ export default function LineTrainer() {
   const [done, setDone] = useState(false);
   const [results, setResults] = useState<{ name: string; mistakes: number }[]>([]);
   const [opening, setOpening] = useState<string>('');
-  const [confetti, setConfetti] = useState(0);
   const timer = useRef<number | undefined>(undefined);
 
   const moves = useMemo(() => parsed?.moves ?? [], [parsed]);
@@ -102,7 +100,6 @@ export default function LineTrainer() {
     setResults((r) => [...r, { name: item.line.name, mistakes: unique.length }]);
     if (!unique.length) {
       playSound('success');
-      setConfetti((c) => c + 1);
     } else playSound('notify');
     checkAchievements();
   }, [finished, parsed, done, item, mistakes, mode]);
@@ -168,7 +165,9 @@ export default function LineTrainer() {
     return (
       <div className="page">
         <div className="card empty">
-          <div className="big">✨</div>
+          <div className="big" style={{ color: 'var(--accent)' }}>
+            <Icon name="check" size={32} />
+          </div>
           <h2>{mode === 'learn' ? 'Alle Linien gelernt!' : 'Nichts zu wiederholen'}</h2>
           <p className="muted" style={{ margin: '8px 0 18px' }}>
             {mode === 'learn' ? 'Du kennst jede Linie dieses Kurses. Wiederhole sie regelmäßig, damit sie sitzen.' : 'Lerne zuerst ein paar Linien – dann erscheinen sie hier zur Wiederholung.'}
@@ -198,7 +197,6 @@ export default function LineTrainer() {
 
   return (
     <div className="page page-wide">
-      <Confetti run={confetti} />
       <div className="board-layout">
         <div className="board-col">
           <div className="board-size">
@@ -222,12 +220,17 @@ export default function LineTrainer() {
             </div>
             <h2 style={{ marginTop: 8 }}>{item.line.name}</h2>
             <div className="small muted">
-              {item.course.emoji} {item.course.name} · du spielst {sideName}
+              {item.course.name} · du spielst {sideName}
             </div>
             <div className="progress" style={{ marginTop: 12 }}>
               <div style={{ width: `${(ply / moves.length) * 100}%`, background: item.course.color }} />
             </div>
-            {opening && <div className="tiny dim" style={{ marginTop: 8 }}>📖 {opening}</div>}
+            {opening && (
+              <div className="row tiny dim" style={{ marginTop: 8, gap: 6 }}>
+                <Icon name="book" size={13} />
+                <span>{opening}</span>
+              </div>
+            )}
           </div>
 
           {commentNow ? (

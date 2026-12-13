@@ -1,6 +1,6 @@
-# Schachatelier
+# SelfChess
 
-Selbstgehosteter Schachtrainer für Docker & Homeserver – kombiniert die Web/PWA-Plattform von **SelfChess** mit den Trainings-, KI-Tutor-, Voice-, MoveFeedback- und Blindschach-Features von **Schachatelier**.
+Selbstgehosteter Schachtrainer für Docker & Homeserver – kombiniert die Web/PWA-Plattform mit KI-Tutor-, Voice-, MoveFeedback-, Eröffnungs- und Blindschach-Studio.
 
 ## Features
 
@@ -10,7 +10,7 @@ Selbstgehosteter Schachtrainer für Docker & Homeserver – kombiniert die Web/P
 - **Taktik & Endspiele:** 30.854 Offline-Lichess-Aufgaben (26 Rating-Bänder), 60+ Motive, Puzzle Storm, Koordinatentrainer, 11 Endspiel-Lektionen, Partiefehler-SRS.
 - **Blindschach & Visualisierung (`/blindfold`):** Verdecktes Spiel gegen Stockfish, DE/EN-SAN-Eingabe, gesprochene Züge, „Kurz zeigen“ (3,5 s), Felder-Abfrage und interaktive Stellungsrekonstruktion.
 - **Analyse & Partie-Review:** Varianten-Analysebrett (Stockfish 19 WASM, MultiPV 3), Chess.com-ähnliches Game Review, PGN/Lichess/Chess.com-Import.
-- **Homeserver-Sync & SQLite:** Node-24-Backend mit SQLite (`/data/schachatelier.sqlite`), automatischem Geräte-Sync (`/sync/*`), 7-Tage-rollierenden Backups, Online-SQLite-Backup-Download (`/api/backup/download`) und AES-256-GCM-Verschlüsselung für optionale Tokens.
+- **Homeserver-Sync & SQLite:** Node-24-Backend mit SQLite (`/data/selfchess.sqlite`, abwärtskompatibel zu bestehenden `schachatelier.sqlite`-Datenbanken), automatischem Geräte-Sync (`/sync/*`), 7-Tage-rollierenden Backups, Online-SQLite-Backup-Download (`/api/backup/download`) und AES-256-GCM-Verschlüsselung für optionale Tokens.
 
 ## Schnellstart mit Docker (Homeserver)
 
@@ -27,13 +27,13 @@ Alle Daten (SQLite-Datenbank, Sync-Stände, Backups, Caches) liegen persistent i
 
 ```bash
 # auf dem PC
-npm run pack                                   # erzeugt schachatelier.tar.gz
-scp schachatelier.tar.gz cs@192.168.178.103:/tmp/
+npm run pack                                   # erzeugt selfchess.tar.gz
+scp selfchess.tar.gz cs@192.168.178.103:/tmp/
 
 # auf dem Server (im bisherigen SelfChess-Ordner)
 cd /opt/docker/selfchess
 sudo docker compose down                       # alten Container stoppen, gibt Port 4848 frei
-sudo tar -xzf /tmp/schachatelier.tar.gz        # ersetzt die App-Dateien, data/ bleibt
+sudo tar -xzf /tmp/selfchess.tar.gz            # ersetzt die App-Dateien, data/ bleibt
 sudo docker compose up -d --build --remove-orphans
 ```
 

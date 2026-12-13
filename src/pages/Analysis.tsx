@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Chess } from 'chess.js';
+import { Chess, type Move } from 'chess.js';
 import type { Key } from '@lichess-org/chessground/types';
 import Board, { type DrawShape } from '../components/Board';
 import Icon from '../components/Icon';
 import Drawer from '../components/Drawer';
 import TutorDrawer from '../components/TutorDrawer';
 import { drawer } from '../lib/drawer';
-import { EvalBar, Modal, Seg, Toggle, toast } from '../components/ui';
+import { EvalBar, Modal, Toggle, toast } from '../components/ui';
 import { formatEval, getEngine, type EngineLine } from '../lib/engine';
 import { identifyOpening } from '../lib/openings';
 import { useStore } from '../lib/store';
 import { navigate, useRoute } from '../lib/router';
-import { buildPgn, formatSan, moveToUci, playUci, START_FEN, turnColor, uciLineToSan, type Color } from '../lib/chess';
+import { buildPgn, formatSan, moveToUci, parseUci, playUci, START_FEN, turnColor, uciLineToSan, type Color } from '../lib/chess';
 import { moveSound } from '../lib/sound';
 
 type DeskFocus = 'balanced' | 'chat' | 'moves';
@@ -26,6 +26,38 @@ function readDeskFocus(): DeskFocus {
   return 'balanced';
 }
 
+function FocusSvg({ expanded, size = 14 }: { expanded: boolean; size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      {expanded ? (
+        <>
+          <path d="M4 14h6v6" />
+          <path d="M20 10h-6V4" />
+          <path d="M14 10 21 3" />
+          <path d="M3 21l7-7" />
+        </>
+      ) : (
+        <>
+          <path d="M15 3h6v6" />
+          <path d="M9 21H3v-6" />
+          <path d="M21 3l-7 7" />
+          <path d="M3 21l7-7" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 interface Node {
   id: number;
   san: string;
@@ -34,6 +66,14 @@ interface Node {
   ply: number;
   children: Node[];
   parent: Node | null;
+}
+
+interface PreviewState {
+  fens: string[];
+  sans: string[];
+  lastMoves: ([string, string] | null)[];
+  idx: number;
+  label: string;
 }
 
 let nextId = 1;
@@ -111,6 +151,8 @@ export default function Analysis() {
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [tutorOpen, setTutorOpen] = useState(false);
+  const [hoverUci, setHoverUci] = useState<string | null>(null);
+  const [preview, setPreview] = useState<PreviewState | null>(null);
   const [deskFocus, setDeskFocus] = useState<DeskFocus>(readDeskFocus);
   const setFocus = (v: DeskFocus) => {
     setDeskFocus(v);
@@ -127,6 +169,7 @@ export default function Analysis() {
   const chess = useMemo(() => new Chess(fen), [fen]);
 
   useEffect(() => {
+    setHoverUci(null);
     if (!engineOn) {
       setLines([]);
       return;
@@ -151,6 +194,7 @@ export default function Analysis() {
     const n = addMove(curRef.current, uci);
     if (!n) return;
     moveSound(n.san);
+    setPreview(null);
     setCur(n);
     setVersion((v) => v + 1);
   }, []);
@@ -159,6 +203,7 @@ export default function Analysis() {
 
   const go = useCallback((dir: 'prev' | 'next' | 'first' | 'last') => {
     const c = curRef.current;
+    setPreview(null);
     if (dir === 'prev' && c.parent) setCur(c.parent);
     else if (dir === 'next' && c.children[0]) {
       moveSound(c.children[0].san);
@@ -174,9 +219,58 @@ export default function Analysis() {
     }
   }, []);
 
+  const startPreview = useCallback(
+    (uciMoves: string[], label: string) => {
+      if (!uciMoves.length) return;
+      try {
+        const baseFen = curRef.current.fen;
+        const temp = new Chess(baseFen);
+        const pFens: string[] = [baseFen];
+        const pSans: string[] = [''];
+        const pLast: ([string, string] | null)[] = [null];
+        for (const u of uciMoves.slice(0, 12)) {
+          const parsed = parseUci(u);
+          let m: Move;
+          try {
+            m = temp.move(parsed);
+          } catch {
+            break;
+          }
+          pFens.push(temp.fen());
+          pSans.push(formatSan(m.san, notation));
+          pLast.push([m.from, m.to]);
+        }
+        if (pFens.length <= 1) return;
+        setPreview({
+          fens: pFens,
+          sans: pSans,
+          lastMoves: pLast,
+          idx: 1,
+          label,
+        });
+      } catch {
+        // ignore invalid FEN
+      }
+    },
+    [notation],
+  );
+
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).tagName === 'TEXTAREA' || (e.target as HTMLElement).tagName === 'INPUT') return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'TEXTAREA' || tag === 'INPUT') return;
+      if (preview) {
+        if (e.key === 'Escape') {
+          setPreview(null);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setPreview((p) => (p ? { ...p, idx: Math.max(0, p.idx - 1) } : null));
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setPreview((p) => (p ? { ...p, idx: Math.min(p.fens.length - 1, p.idx + 1) } : null));
+        }
+        return;
+      }
       if (e.key === 'ArrowLeft') go('prev');
       else if (e.key === 'ArrowRight') go('next');
       else if (e.key === 'ArrowUp') go('first');
@@ -185,11 +279,12 @@ export default function Analysis() {
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [go]);
+  }, [go, preview]);
 
   const deleteFrom = (n: Node) => {
     if (!n.parent) return;
     n.parent.children = n.parent.children.filter((c) => c !== n);
+    setPreview(null);
     setCur(n.parent);
     setVersion((v) => v + 1);
   };
@@ -221,28 +316,57 @@ export default function Analysis() {
         setRoot(r);
         setCur(r);
       }
+      setPreview(null);
       setImportOpen(false);
       setImportText('');
     } catch {
-      toast({ icon: '⚠️', title: 'Konnte nicht gelesen werden', text: 'Bitte gültiges PGN oder FEN einfügen.' });
+      toast({ icon: '!', title: 'Konnte nicht gelesen werden', text: 'Bitte gültiges PGN oder FEN einfügen.' });
     }
   };
 
   const copy = (text: string, what: string) => {
     void navigator.clipboard?.writeText(text);
-    toast({ icon: '📋', title: `${what} kopiert` });
+    toast({ icon: '✓', title: `${what} kopiert` });
   };
 
   const best = lines[0];
-  const shapes: DrawShape[] = lines.slice(0, 2).flatMap((l, i) =>
-    l.pv[0] ? [{ orig: l.pv[0].slice(0, 2) as Key, dest: l.pv[0].slice(2, 4) as Key, brush: i === 0 ? 'paleBlue' : 'paleGrey' }] : [],
-  );
-  const lastMove = cur.uci ? [cur.uci.slice(0, 2), cur.uci.slice(2, 4)] : null;
+  const baseShapes: DrawShape[] = engineOn
+    ? lines.slice(0, 2).flatMap((l, i) =>
+        l.pv[0] ? [{ orig: l.pv[0].slice(0, 2) as Key, dest: l.pv[0].slice(2, 4) as Key, brush: i === 0 ? 'paleBlue' : 'paleGrey' }] : [],
+      )
+    : [];
+  const hoverShape: DrawShape[] =
+    hoverUci && hoverUci.length >= 4
+      ? [{ orig: hoverUci.slice(0, 2) as Key, dest: hoverUci.slice(2, 4) as Key, brush: 'paleGreen' }]
+      : [];
+  const shapes: DrawShape[] = preview ? [] : [...baseShapes, ...hoverShape];
+
+  const boardFen = preview ? preview.fens[preview.idx] : fen;
+  const boardChess = useMemo(() => (preview ? new Chess(boardFen) : chess), [preview, boardFen, chess]);
+  const lastMove = preview
+    ? preview.lastMoves[preview.idx]
+    : cur.uci
+      ? [cur.uci.slice(0, 2), cur.uci.slice(2, 4)]
+      : null;
+
   const fmt = (s: string) => formatSan(s, notation);
   const endText = chess.isCheckmate() ? 'Schachmatt' : chess.isStalemate() ? 'Patt' : chess.isDraw() ? 'Remis' : '';
+  const positionLabel = cur.san ? `Nach ${fmt(cur.san)}` : 'Startstellung';
 
   const moveSpan = (n: Node, showNum: boolean): ReactNode => (
-    <span key={n.id} className={`mv-inline ${n === cur ? 'active' : ''}`} onClick={() => setCur(n)} onContextMenu={(e) => { e.preventDefault(); deleteFrom(n); }} title="Rechtsklick: Zug löschen">
+    <span
+      key={n.id}
+      className={`mv-inline ${!preview && n === cur ? 'active' : ''}`}
+      onClick={() => {
+        setPreview(null);
+        setCur(n);
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        deleteFrom(n);
+      }}
+      title="Rechtsklick: Zug löschen"
+    >
       {(n.ply % 2 === 1 || showNum) && <span className="dim">{Math.ceil(n.ply / 2)}{n.ply % 2 === 1 ? '.' : '…'}</span>}
       {fmt(n.san)}
     </span>
@@ -299,83 +423,159 @@ export default function Analysis() {
             lines={tutorLines}
             opening={opening || undefined}
             sessionKey="analysis"
-            onPreviewLine={(uci) => uci[0] && play(uci[0])}
+            focused={deskFocus === 'chat'}
+            onToggleFocus={() => setFocus(deskFocus === 'chat' ? 'balanced' : 'chat')}
+            hasMove={cur.ply > 0}
+            positionLabel={positionLabel}
+            onPreviewLine={(uci, label) => startPreview(uci, label || 'Tutor-Variante')}
           />
         </div>
 
         <div className="desk-stage">
           <div className="desk-stage-inner">
-            <div className="desk-stage-bar">
-              <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                <span className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {opening || 'Analysebrett'}
-                </span>
+            {preview && (
+              <div className="return-line">
+                <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                  <span className="small" style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    Variante am Brett: {preview.label}
+                  </span>
+                  <span className="tiny muted" style={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
+                    {preview.idx}/{preview.fens.length - 1}
+                    {preview.sans[preview.idx] ? ` · ${preview.sans[preview.idx]}` : ''}
+                  </span>
+                </div>
+                <div className="row" style={{ gap: 4, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={preview.idx <= 0}
+                    onClick={() => setPreview((p) => (p ? { ...p, idx: Math.max(0, p.idx - 1) } : null))}
+                    aria-label="Vorheriger Variantenzug"
+                  >
+                    <Icon name="left" size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={preview.idx >= preview.fens.length - 1}
+                    onClick={() => setPreview((p) => (p ? { ...p, idx: Math.min(p.fens.length - 1, p.idx + 1) } : null))}
+                    aria-label="Nächster Variantenzug"
+                  >
+                    <Icon name="right" size={14} />
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={() => setPreview(null)}>
+                    Zurück zur Stellung (Esc)
+                  </button>
+                </div>
               </div>
-              <Seg<DeskFocus>
-                value={deskFocus}
-                options={[
-                  { v: 'balanced', l: 'Ausgewogen' },
-                  { v: 'chat', l: 'Tutor' },
-                  { v: 'moves', l: 'Züge' },
-                ]}
-                onChange={setFocus}
-              />
-            </div>
+            )}
 
             <div className="board-row">
               {engineOn && <EvalBar line={best ?? (chess.isCheckmate() ? { mate: 0 } : undefined)} orientation={orientation} />}
               <div className={`board-size ${engineOn ? '' : 'no-eval'}`}>
-                <Board onNavigate={(d) => go(d)} fen={fen} orientation={orientation} movable="both" lastMove={lastMove} check={chess.inCheck()} onMove={onMove} shapes={engineOn ? shapes : []} />
+                <Board
+                  onNavigate={(d) => {
+                    if (preview) {
+                      setPreview((p) =>
+                        p
+                          ? {
+                              ...p,
+                              idx: d === 'prev' ? Math.max(0, p.idx - 1) : Math.min(p.fens.length - 1, p.idx + 1),
+                            }
+                          : null,
+                      );
+                      return;
+                    }
+                    go(d);
+                  }}
+                  fen={boardFen}
+                  orientation={orientation}
+                  movable={preview ? null : 'both'}
+                  lastMove={lastMove}
+                  check={boardChess.inCheck()}
+                  onMove={onMove}
+                  shapes={shapes}
+                />
               </div>
             </div>
           </div>
         </div>
 
         <div className="desk-moves">
-          <div className="card">
-            <div className="spread">
-              <h3>Analysebrett</h3>
-              <div className="row" style={{ gap: 8 }}>
-                <span className="small muted">Stockfish 19</span>
-                <Toggle on={engineOn} onChange={setEngineOn} />
-              </div>
+          <div className="side-heading">
+            <div className="col" style={{ gap: 2, minWidth: 0 }}>
+              <h3 style={{ fontSize: 15, margin: 0 }}>Analysebrett</h3>
+              {opening && (
+                <span className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {opening}
+                </span>
+              )}
             </div>
-            {opening && <div className="tiny dim" style={{ marginTop: 6 }}>📖 {opening}</div>}
-            {engineOn && (
-              <div style={{ marginTop: 10 }}>
-                {endText ? (
-                  <div className="small muted">{endText}</div>
-                ) : (
-                  <>
-                    <div className="spread tiny dim" style={{ marginBottom: 4 }}>
-                      <span>Tiefe {best?.depth ?? 0}</span>
-                      {!lines.length && <span className="spinner" style={{ width: 12, height: 12 }} />}
-                    </div>
-                    <div className="engine-lines">
-                      {lines.map((l) => (
-                        <div key={l.multipv} className="engine-line" onClick={() => l.pv[0] && play(l.pv[0])}>
-                          <span className="score" style={{ color: (l.mate ?? l.cp ?? 0) >= 0 ? 'var(--text)' : 'var(--text-2)' }}>
-                            {formatEval(l)}
-                          </span>
-                          <span className="pv">
-                            {uciLineToSan(fen, l.pv, 10)
-                              .map((s, i) => {
-                                const ply = cur.ply + i + 1;
-                                return (ply % 2 === 1 || i === 0 ? `${Math.ceil(ply / 2)}${ply % 2 === 1 ? '.' : '…'}` : '') + fmt(s);
-                              })
-                              .join(' ')}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
+            <div className="row" style={{ gap: 8, flexShrink: 0 }}>
+              <span className="tiny muted">Stockfish 19</span>
+              <Toggle on={engineOn} onChange={setEngineOn} />
+              <button
+                type="button"
+                className={`btn btn-ghost btn-icon btn-sm ${deskFocus === 'moves' ? 'on' : ''}`}
+                onClick={() => setFocus(deskFocus === 'moves' ? 'balanced' : 'moves')}
+                title={deskFocus === 'moves' ? 'Standardansicht' : 'Analysebereich vergrößern'}
+                aria-label={deskFocus === 'moves' ? 'Analysebereich verkleinern' : 'Analysebereich vergrößern'}
+                aria-pressed={deskFocus === 'moves'}
+              >
+                <FocusSvg expanded={deskFocus === 'moves'} size={14} />
+              </button>
+            </div>
           </div>
 
-          <div className="card fill" style={{ padding: 8 }}>
-            <div className="moves tall" style={{ padding: 8, lineHeight: 1.9 }}>
+          {engineOn && (
+            <div style={{ padding: '8px 12px', borderBottom: '1px solid var(--line)' }}>
+              {endText ? (
+                <div className="small muted">{endText}</div>
+              ) : (
+                <>
+                  <div className="spread tiny dim" style={{ marginBottom: 6 }}>
+                    <span style={{ fontVariantNumeric: 'tabular-nums' }}>Tiefe {best?.depth ?? 0}</span>
+                    {!lines.length && <span className="spinner" style={{ width: 12, height: 12 }} />}
+                  </div>
+                  <div className="engine-lines">
+                    {lines.map((l) => (
+                      <div
+                        key={l.multipv}
+                        className="engine-line"
+                        tabIndex={0}
+                        onClick={() => l.pv[0] && play(l.pv[0])}
+                        onMouseEnter={() => setHoverUci(l.pv[0] ?? null)}
+                        onMouseLeave={() => setHoverUci((curHover) => (curHover === l.pv[0] ? null : curHover))}
+                        onFocus={() => setHoverUci(l.pv[0] ?? null)}
+                        onBlur={() => setHoverUci((curHover) => (curHover === l.pv[0] ? null : curHover))}
+                        onKeyDown={(e) => {
+                          if ((e.key === 'Enter' || e.key === ' ') && l.pv[0]) {
+                            e.preventDefault();
+                            play(l.pv[0]);
+                          }
+                        }}
+                      >
+                        <span className="score" style={{ color: (l.mate ?? l.cp ?? 0) >= 0 ? 'var(--text)' : 'var(--text-2)', fontVariantNumeric: 'tabular-nums' }}>
+                          {formatEval(l)}
+                        </span>
+                        <span className="pv">
+                          {uciLineToSan(fen, l.pv, 10)
+                            .map((s, i) => {
+                              const ply = cur.ply + i + 1;
+                              return (ply % 2 === 1 || i === 0 ? `${Math.ceil(ply / 2)}${ply % 2 === 1 ? '.' : '…'}` : '') + fmt(s);
+                            })
+                            .join(' ')}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          <div className="fill" style={{ padding: 8, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+            <div className="moves tall" style={{ padding: 8, lineHeight: 1.9, flex: 1, minHeight: 0 }}>
               {root.children.length ? renderLine(root, true) : <span className="small dim">Ziehe auf dem Brett, um eine Analyse zu beginnen. Varianten werden automatisch angelegt.</span>}
             </div>
           </div>
@@ -401,6 +601,7 @@ export default function Analysis() {
                 className="btn"
                 onClick={() => {
                   const r = makeRoot(START_FEN);
+                  setPreview(null);
                   setRoot(r);
                   setCur(r);
                 }}
@@ -450,7 +651,12 @@ export default function Analysis() {
         lines={tutorLines}
         opening={opening || undefined}
         sessionKey="analysis"
-        onPreviewLine={(uci) => uci[0] && play(uci[0])}
+        hasMove={cur.ply > 0}
+        positionLabel={positionLabel}
+        onPreviewLine={(uci, label) => {
+          setTutorOpen(false);
+          startPreview(uci, label || 'Tutor-Variante');
+        }}
       />
     </div>
   );

@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import Icon from './components/Icon';
+import GameSetupModal from './components/GameSetupModal';
 import { drawer, useDrawerState } from './lib/drawer';
 import { Toasts } from './components/ui';
 import { goBack, match, navigate, useRoute } from './lib/router';
-import { streak, todayKey, useStore } from './lib/store';
+import { useStore } from './lib/store';
 import { applyAppearance } from './lib/appearance';
 import Home from './pages/Home';
 import Puzzles from './pages/Puzzles';
@@ -42,25 +43,43 @@ const NAV = [
 
 /** Hauptnavigation in der Desktop-AppBar */
 const PRIMARY_NAV = [
-  { to: '/', icon: 'home', label: 'Start', match: (p: string) => p === '/' },
-  { to: '/play', icon: 'bot', label: 'Spielen', match: (p: string) => p.startsWith('/play') || p.startsWith('/review') },
-  { to: '/puzzles', icon: 'puzzle', label: 'Aufgaben', match: (p: string) => p.startsWith('/puzzles') || p === '/storm' || p === '/mistakes' },
+  { to: '/play', icon: 'bot', label: 'Spielen', match: (p: string) => p.startsWith('/play') },
+  { to: '/puzzles', icon: 'puzzle', label: 'Training', match: (p: string) => p.startsWith('/puzzles') || p === '/mistakes' },
   { to: '/openings', icon: 'book', label: 'Eröffnungen', match: (p: string) => p.startsWith('/opening') || p.startsWith('/repertoire') },
   { to: '/analysis', icon: 'chart', label: 'Analyse', match: (p: string) => p === '/analysis' },
+  { to: '/blindfold', icon: 'eye', label: 'Blindschach', match: (p: string) => p === '/blindfold' },
 ];
 
-/** Weitere Bereiche im „Mehr“-Popover der Desktop-AppBar */
-const DESKTOP_MORE = [
-  { to: '/blindfold', icon: 'eye', label: 'Blindschach', match: (p: string) => p === '/blindfold' },
-  { to: '/endgames', icon: 'crown', label: 'Endspiele', match: (p: string) => p.startsWith('/endgames') },
-  { to: '/games', icon: 'grid', label: 'Partien', match: (p: string) => p === '/games' },
-  { to: '/import', icon: 'download', label: 'Importieren', match: (p: string) => p === '/import' },
-  { to: '/local', icon: 'users', label: 'Zu zweit', match: (p: string) => p === '/local' },
-  { to: '/clock', icon: 'clock', label: 'Schachuhr', match: (p: string) => p === '/clock' },
-  { to: '/explorer', icon: 'tree', label: 'Eröffnungsbaum', match: (p: string) => p === '/explorer' },
-  { to: '/coordinates', icon: 'target', label: 'Koordinaten', match: (p: string) => p === '/coordinates' },
-  { to: '/path', icon: 'cap', label: 'Lernpfad', match: (p: string) => p === '/path' },
+/** Weitere Bereiche im gruppierten „Mehr“-Popover der Desktop-AppBar */
+const DESKTOP_MORE_GROUPS = [
+  {
+    label: 'Spezialtraining',
+    items: [
+      { to: '/endgames', icon: 'crown', label: 'Endspiele', match: (p: string) => p.startsWith('/endgames') },
+      { to: '/storm', icon: 'zap', label: 'Sturm', match: (p: string) => p === '/storm' },
+      { to: '/coordinates', icon: 'target', label: 'Koordinaten', match: (p: string) => p === '/coordinates' },
+    ],
+  },
+  {
+    label: 'Bibliothek & Werkzeuge',
+    items: [
+      { to: '/games', icon: 'grid', label: 'Partien & Review', match: (p: string) => p === '/games' || p.startsWith('/review') },
+      { to: '/import', icon: 'download', label: 'Import', match: (p: string) => p === '/import' },
+      { to: '/explorer', icon: 'tree', label: 'Eröffnungsbaum', match: (p: string) => p === '/explorer' },
+      { to: '/local', icon: 'users', label: 'Zu zweit', match: (p: string) => p === '/local' },
+      { to: '/clock', icon: 'clock', label: 'Schachuhr', match: (p: string) => p === '/clock' },
+    ],
+  },
+  {
+    label: 'Fortschritt',
+    items: [
+      { to: '/profile', icon: 'user', label: 'Profil', match: (p: string) => p === '/profile' },
+      { to: '/path', icon: 'cap', label: 'Lernpfad', match: (p: string) => p === '/path' },
+    ],
+  },
 ];
+
+const DESKTOP_MORE_ITEMS = DESKTOP_MORE_GROUPS.flatMap((g) => g.items);
 
 /** Hauptpunkte der unteren Leiste auf dem Handy, der Rest steckt unter „Mehr“ */
 const BOTTOM = NAV.filter((n) => ['/', '/puzzles', '/openings', '/play'].includes(n.to));
@@ -138,7 +157,7 @@ function pageMeta(path: string): { title: string; parent: string } {
     [/^\/settings$/, 'Einstellungen', '/'],
   ];
   for (const [re, title, parent] of rules) if (re.test(path)) return { title, parent };
-  return { title: 'Schachatelier', parent: '/' };
+  return { title: 'SelfChess', parent: '/' };
 }
 
 function route(path: string): ReactNode {
@@ -167,7 +186,9 @@ function route(path: string): ReactNode {
   if (path === '/onboarding') return <Onboarding />;
   return (
     <div className="page empty">
-      <div className="big">🤔</div>
+      <div className="big">
+        <Icon name="search" size={28} />
+      </div>
       <p>Diese Seite gibt es nicht.</p>
     </div>
   );
@@ -175,15 +196,11 @@ function route(path: string): ReactNode {
 
 export default function App() {
   const { path, url } = useRoute();
-  const onboarded = useStore((s) => s.profile.onboarded);
   const boardTheme = useStore((s) => s.settings.boardTheme);
   const pieceSet = useStore((s) => s.settings.pieceSet);
-  const days = useStore((s) => s.days);
-  const goal = useStore((s) => s.settings.dailyGoal);
-  const xp = days[todayKey()]?.xp ?? 0;
-  const st = streak(days);
   const [sheet, setSheet] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const drawerState = useDrawerState();
   const isTab = !!TABS[path];
@@ -193,10 +210,6 @@ export default function App() {
   const current = useRef(path);
 
   useEffect(() => applyAppearance(boardTheme, pieceSet), [boardTheme, pieceSet]);
-
-  useEffect(() => {
-    if (!onboarded && path !== '/onboarding') navigate('/onboarding');
-  }, [onboarded, path]);
 
   // Menüs schließen, sobald sich die Seite ändert
   useEffect(() => {
@@ -248,90 +261,105 @@ export default function App() {
     window.scrollTo(0, isTab ? (scrollPos.current[path] ?? 0) : 0);
   }, [path, isTab]);
 
-  const bare = path === '/onboarding';
   const focus = FOCUS(path);
   const meta = pageMeta(path);
-  const topbar = !bare && !isTab;
-  const moreActive = DESKTOP_MORE.some((m) => m.match(path));
+  const topbar = !isTab;
+  const moreActive = DESKTOP_MORE_ITEMS.some((m) => m.match(path));
 
   return (
     <div className={`app ${focus ? 'focus-mode' : ''} ${topbar ? 'has-topbar' : ''}`}>
-      {!bare && (
-        <header className="appbar">
-          <a className="brand" {...link('/')}>
-            <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" />
-            <span>
-              Schach<b>atelier</b>
-            </span>
-          </a>
-          <nav className="appbar-nav" aria-label="Hauptnavigation">
-            {PRIMARY_NAV.map((n) => (
-              <a
-                key={n.to}
-                {...link(n.to)}
-                className={`appbar-link ${n.match(path) ? 'active' : ''}`}
-                aria-current={n.match(path) ? 'page' : undefined}
-              >
-                <Icon name={n.icon} />
-                {n.label}
-              </a>
-            ))}
-            <div className="appbar-more-wrap" ref={moreRef}>
-              <button
-                type="button"
-                className={`appbar-link ${moreOpen || moreActive ? 'active' : ''}`}
-                onClick={() => setMoreOpen((v) => !v)}
-                aria-expanded={moreOpen}
-                aria-haspopup="menu"
-              >
-                Mehr ▾
-              </button>
-              {moreOpen && (
-                <div className="appbar-more-menu" role="menu">
-                  {DESKTOP_MORE.map((m) => (
-                    <a
-                      key={m.to}
-                      {...link(m.to)}
-                      role="menuitem"
-                      className={`appbar-more-item ${m.match(path) ? 'active' : ''}`}
-                      onClick={(e) => {
-                        setMoreOpen(false);
-                        link(m.to).onClick(e);
-                      }}
-                    >
-                      <Icon name={m.icon} />
-                      {m.label}
-                    </a>
-                  ))}
-                </div>
-              )}
-            </div>
-          </nav>
-          <div className="appbar-right">
+      <header className="appbar">
+        <a className="brand" {...link('/')} aria-label="SelfChess Startseite">
+          <svg viewBox="0 0 28 28" width="26" height="26" aria-hidden>
+            <rect x="1.5" y="1.5" width="25" height="25" rx="6" fill="#101416" stroke="#313d42" strokeWidth="1.5" />
+            <rect x="6" y="6" width="8" height="8" rx="1.5" fill="#a3e6c1" />
+            <rect x="14" y="14" width="8" height="8" rx="1.5" fill="#a3e6c1" fillOpacity="0.45" />
+            <rect x="14" y="6" width="8" height="8" rx="1.5" fill="#252e32" />
+            <rect x="6" y="14" width="8" height="8" rx="1.5" fill="#252e32" />
+          </svg>
+          <span>
+            Self<b>Chess</b>
+          </span>
+        </a>
+        <nav className="appbar-nav" aria-label="Hauptnavigation">
+          {PRIMARY_NAV.map((n) => (
             <a
-              {...link('/profile')}
-              className={`appbar-goal ${path === '/profile' ? 'active' : ''}`}
-              aria-label="Profil und Tagesziel"
-              title={`Tagesziel: ${xp}/${goal} XP · ${st} ${st === 1 ? 'Tag' : 'Tage'} in Folge`}
+              key={n.to}
+              {...link(n.to)}
+              className={`appbar-link ${n.match(path) ? 'active' : ''}`}
+              aria-current={n.match(path) ? 'page' : undefined}
             >
-              <span>
-                {xp}/{goal} XP
-              </span>
-              <span aria-hidden>·</span>
-              <span className="flame">🔥</span>
-              <span>{st}</span>
+              <Icon name={n.icon} />
+              {n.label}
             </a>
-            <a
-              {...link('/settings')}
-              className={`appbar-icon-btn ${path === '/settings' ? 'active' : ''}`}
-              aria-label="Einstellungen"
-              title="Einstellungen"
+          ))}
+          <div className="appbar-more-wrap" ref={moreRef}>
+            <button
+              type="button"
+              className={`appbar-link ${moreOpen || moreActive ? 'active' : ''}`}
+              onClick={() => setMoreOpen((v) => !v)}
+              aria-expanded={moreOpen}
+              aria-haspopup="menu"
             >
-              <Icon name="settings" />
-            </a>
+              Mehr ▾
+            </button>
+            {moreOpen && (
+              <div className="appbar-more-menu" role="menu">
+                {DESKTOP_MORE_GROUPS.map((group) => (
+                  <div key={group.label} className="appbar-more-group">
+                    <div className="appbar-more-label">{group.label}</div>
+                    {group.items.map((m) => (
+                      <a
+                        key={m.to}
+                        {...link(m.to)}
+                        role="menuitem"
+                        className={`appbar-more-item ${m.match(path) ? 'active' : ''}`}
+                        onClick={(e) => {
+                          setMoreOpen(false);
+                          link(m.to).onClick(e);
+                        }}
+                      >
+                        <Icon name={m.icon} />
+                        {m.label}
+                      </a>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-        </header>
-      )}
+        </nav>
+        <div className="appbar-right">
+          <span className="status-tag" title="Lokale Engine bereit">
+            <span className="signal ready" aria-hidden />
+            Stockfish 19
+          </span>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setSetupOpen(true)}
+          >
+            <Icon name="plus" size={15} />
+            Neue Partie
+          </button>
+          <a
+            {...link('/profile')}
+            className={`appbar-icon-btn ${path === '/profile' ? 'active' : ''}`}
+            aria-label="Profil"
+            title="Profil"
+          >
+            <Icon name="user" />
+          </a>
+          <a
+            {...link('/settings')}
+            className={`appbar-icon-btn ${path === '/settings' ? 'active' : ''}`}
+            aria-label="Einstellungen"
+            title="Einstellungen"
+          >
+            <Icon name="settings" />
+          </a>
+        </div>
+      </header>
       <main className="main">
         {topbar && (
           <header className="topbar">
@@ -344,10 +372,9 @@ export default function App() {
                 <Icon name="settings" />
               </button>
             ) : (
-              <span className="topbar-xp" title="Tagesziel">
-                <span className="flame">🔥</span>
-                {st}
-              </span>
+              <button className="topbar-btn" onClick={() => setSetupOpen(true)} aria-label="Neue Partie">
+                <Icon name="plus" />
+              </button>
             )}
           </header>
         )}
@@ -360,7 +387,7 @@ export default function App() {
         )}
         {!isTab && <div key={url}>{route(path)}</div>}
       </main>
-      {!bare && sheet && (
+      {sheet && (
         <>
           <div className="sheet-back" onClick={() => setSheet(false)} />
           <div className="sheet">
@@ -376,7 +403,7 @@ export default function App() {
           </div>
         </>
       )}
-      {!bare && !focus && (
+      {!focus && (
         <nav className="bottom-nav">
           {BOTTOM.map((n) => (
             <button key={n.to} className={`nav-item ${n.match(path) && !sheet ? 'active' : ''}`} onClick={() => go(n.to)} aria-current={n.match(path) ? 'page' : undefined}>
@@ -390,6 +417,7 @@ export default function App() {
           </button>
         </nav>
       )}
+      {setupOpen && <GameSetupModal onClose={() => setSetupOpen(false)} />}
       <Toasts />
     </div>
   );

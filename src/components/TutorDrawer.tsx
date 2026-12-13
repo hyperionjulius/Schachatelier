@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from './Icon';
+import { formatSan } from '../lib/chess';
 import type { MoveFeedbackData } from '../lib/moveFeedback';
 import {
   askTutor,
   clearTutorHistory,
   getTutorHistory,
   getTutorStatus,
+  type TutorEvidence,
   type TutorLineInput,
   type TutorMessage,
   type TutorStatus,
@@ -21,16 +23,153 @@ export interface TutorDrawerProps {
   opening?: string;
   moveComparison?: MoveFeedbackData | null;
   sessionKey: string;
-  onPreviewLine?: (uciMoves: string[]) => void;
+  onPreviewLine?: (uciMoves: string[], label?: string) => void;
   initialQuestion?: string | null;
   onConsumeInitialQuestion?: () => void;
+  focused?: boolean;
+  onToggleFocus?: () => void;
+  hasMove?: boolean;
+  positionLabel?: string;
 }
 
-const QUICK_CHIPS = [
-  'Was ist hier der beste Plan?',
-  'Droht meinem Gegner etwas?',
-  'Erkläre meinen letzten Zug',
-];
+interface DisplayMessage extends TutorMessage {
+  fromVoice?: boolean;
+  positionLabel?: string;
+}
+
+interface ArchivedRound {
+  id: string;
+  archivedAt: number;
+  label: string;
+  messages: DisplayMessage[];
+}
+
+const SUGGESTIONS = [
+  { label: 'Was ist der Plan?', prompt: 'Was ist hier der beste Plan?', icon: 'target', requiresMove: false },
+  { label: 'Droht etwas?', prompt: 'Droht meinem Gegner etwas?', icon: 'zap', requiresMove: false },
+  { label: 'Letzten Zug prüfen', prompt: 'Erkläre meinen letzten Zug', icon: 'search', requiresMove: true },
+] as const;
+
+function readArchive(sessionKey: string): ArchivedRound[] {
+  try {
+    const raw = localStorage.getItem(`atelier-tutor-archive:${sessionKey}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as ArchivedRound[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeArchive(sessionKey: string, rounds: ArchivedRound[]): void {
+  try {
+    localStorage.setItem(`atelier-tutor-archive:${sessionKey}`, JSON.stringify(rounds.slice(0, 20)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function formatEvidence(ev: TutorEvidence): { moves: string; score: string | null } {
+  const scoreMatch = ev.label.match(/\(([^)]+)\)\s*$/);
+  const score = scoreMatch ? scoreMatch[1] : null;
+  if (ev.san && ev.san.length > 0) {
+    const moves = ev.san
+      .slice(0, 4)
+      .map((s) => formatSan(s, 'de'))
+      .join(' · ');
+    return { moves, score };
+  }
+  const cleanLabel = score ? ev.label.replace(/\s*\([^)]+\)\s*$/, '').trim() : ev.label;
+  return { moves: cleanLabel, score };
+}
+
+function formatTime(ts: number): string {
+  try {
+    return new Date(ts).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+function MicSvg({ size = 15 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <rect x="9" y="2" width="6" height="12" rx="3" />
+      <path d="M5 10a7 7 0 0 0 14 0" />
+      <path d="M12 17v5" />
+      <path d="M8 22h8" />
+    </svg>
+  );
+}
+
+function FocusSvg({ expanded, size = 14 }: { expanded: boolean; size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      {expanded ? (
+        <>
+          <path d="M4 14h6v6" />
+          <path d="M20 10h-6V4" />
+          <path d="M14 10 21 3" />
+          <path d="M3 21l7-7" />
+        </>
+      ) : (
+        <>
+          <path d="M15 3h6v6" />
+          <path d="M9 21H3v-6" />
+          <path d="M21 3l-7 7" />
+          <path d="M3 21l7-7" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+function SendSvg({ size = 15 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M12 19V5" />
+      <path d="M5 12l7-7 7 7" />
+    </svg>
+  );
+}
+
+function StopSvg({ size = 13 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor" aria-hidden>
+      <rect x="5" y="5" width="14" height="14" rx="2" />
+    </svg>
+  );
+}
 
 export default function TutorDrawer({
   mode = 'drawer',
@@ -44,6 +183,10 @@ export default function TutorDrawer({
   onPreviewLine,
   initialQuestion,
   onConsumeInitialQuestion,
+  focused = false,
+  onToggleFocus,
+  hasMove = true,
+  positionLabel,
 }: TutorDrawerProps) {
   const isDocked = mode === 'docked';
   const isActive = isDocked || open;
@@ -53,14 +196,20 @@ export default function TutorDrawer({
     label: 'Stockfish · lokal',
   });
   const [style, setStyle] = useState<'brief' | 'detailed'>('brief');
-  const [messages, setMessages] = useState<TutorMessage[]>([]);
+  const [messages, setMessages] = useState<DisplayMessage[]>([]);
+  const [archivedRounds, setArchivedRounds] = useState<ArchivedRound[]>(() => readArchive(sessionKey));
+  const [showArchive, setShowArchive] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [autoSpeak, setAutoSpeak] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const listRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef(messages);
   const autoSpeakRef = useRef(autoSpeak);
+  const pausedRef = useRef(paused);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -69,6 +218,16 @@ export default function TutorDrawer({
   useEffect(() => {
     autoSpeakRef.current = autoSpeak;
   }, [autoSpeak]);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
+
+  // Sync archive when sessionKey changes
+  useEffect(() => {
+    setArchivedRounds(readArchive(sessionKey));
+    setShowArchive(false);
+  }, [sessionKey]);
 
   // Load status once on open
   useEffect(() => {
@@ -108,23 +267,43 @@ export default function TutorDrawer({
 
   // Scroll to bottom when messages update
   useEffect(() => {
-    if (!isActive) return;
+    if (!isActive || showArchive) return;
     const node = listRef.current;
     if (node) node.scrollTop = node.scrollHeight;
-  }, [messages, loading, isActive]);
+  }, [messages, loading, isActive, showArchive]);
+
+  // Abort any in-flight request on unmount
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   const voiceSpeakRef = useRef<(text: string) => void>(() => {});
+
+  const cancelRequest = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
+  }, []);
 
   const sendQuestion = useCallback(
     async (rawQuestion: string, fromVoice = false) => {
       const q = rawQuestion.trim();
-      if (!q || loading) return;
+      if (!q || loading || pausedRef.current) return;
 
-      const userMsg: TutorMessage = {
+      const controller = new AbortController();
+      abortRef.current?.abort();
+      abortRef.current = controller;
+
+      const markerLabel = positionLabel || 'Aktuelle Stellung';
+      const userMsg: DisplayMessage = {
         id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         role: 'user',
         text: q,
         createdAt: Date.now(),
+        fromVoice,
+        positionLabel: markerLabel,
       };
 
       const historySnapshot = messagesRef.current.slice(-8).map((m) => ({
@@ -132,6 +311,7 @@ export default function TutorDrawer({
         text: m.text,
       }));
 
+      setShowArchive(false);
       setMessages((prev) => [...prev, userMsg]);
       setInput('');
       setLoading(true);
@@ -148,7 +328,9 @@ export default function TutorDrawer({
           history: historySnapshot,
         });
 
-        const botMsg: TutorMessage = {
+        if (controller.signal.aborted) return;
+
+        const botMsg: DisplayMessage = {
           id: `a-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           role: 'assistant',
           text: res.reply,
@@ -164,19 +346,22 @@ export default function TutorDrawer({
           label: res.source === 'cloud' ? (res.provider ? `Cloud AI · ${res.provider}` : 'Cloud AI') : 'Stockfish · lokal',
         }));
 
-        if (fromVoice || autoSpeakRef.current) {
+        if (!pausedRef.current && (fromVoice || autoSpeakRef.current)) {
           voiceSpeakRef.current(res.reply);
         }
       } finally {
-        setLoading(false);
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+          setLoading(false);
+        }
       }
     },
-    [fen, lines, loading, moveComparison, opening, sessionKey, style],
+    [fen, lines, loading, moveComparison, opening, positionLabel, sessionKey, style],
   );
 
   const voice = useVoiceTutor({
     onTranscript: (text) => {
-      void sendQuestion(text, true);
+      if (!pausedRef.current) void sendQuestion(text, true);
     },
   });
   const { stop: stopVoice, cut: cutVoice, speak: speakVoice } = voice;
@@ -185,32 +370,138 @@ export default function TutorDrawer({
     voiceSpeakRef.current = speakVoice;
   }, [speakVoice]);
 
-  // Stop voice when drawer closes
+  // Stop voice when drawer closes or paused
   useEffect(() => {
-    if (!isActive) {
+    if (!isActive || paused) {
       stopVoice();
       cutVoice();
     }
-  }, [isActive, stopVoice, cutVoice]);
+  }, [isActive, paused, stopVoice, cutVoice]);
 
   // Consume initialQuestion when active
   useEffect(() => {
-    if (!isActive || !initialQuestion) return;
+    if (!isActive || !initialQuestion || paused) return;
     const q = initialQuestion;
     const timer = window.setTimeout(() => {
       onConsumeInitialQuestion?.();
       void sendQuestion(q, false);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [isActive, initialQuestion, onConsumeInitialQuestion, sendQuestion]);
+  }, [isActive, initialQuestion, onConsumeInitialQuestion, paused, sendQuestion]);
 
-  const handleReset = async () => {
+  const handleNewConversation = async () => {
+    cancelRequest();
     voice.cut();
+    if (messages.length > 0) {
+      const round: ArchivedRound = {
+        id: `r-${Date.now()}`,
+        archivedAt: Date.now(),
+        label: positionLabel || 'Gespräch',
+        messages,
+      };
+      const next = [round, ...archivedRounds];
+      setArchivedRounds(next);
+      writeArchive(sessionKey, next);
+    }
     setMessages([]);
+    setShowArchive(false);
     await clearTutorHistory(sessionKey);
   };
 
+  const handleCopy = (msg: DisplayMessage) => {
+    void navigator.clipboard?.writeText(msg.text);
+    setCopiedId(msg.id);
+    window.setTimeout(() => {
+      setCopiedId((cur) => (cur === msg.id ? null : cur));
+    }, 1800);
+  };
+
+  const togglePause = () => {
+    setPaused((p) => {
+      const next = !p;
+      if (next) {
+        cancelRequest();
+        voice.stop();
+        voice.cut();
+      }
+      return next;
+    });
+  };
+
   if (!isActive) return null;
+
+  const voiceActive = voice.listening || voice.speaking;
+  const sourceBadge = status.mode === 'cloud' ? 'Cloud' : 'Lokal';
+
+  const renderMessage = (m: DisplayMessage) => {
+    const isUser = m.role === 'user';
+    if (isUser) {
+      return (
+        <div key={m.id} className="tutor-msg-user">
+          <div className="chat-marker">
+            {m.fromVoice ? `Voice · ${m.positionLabel || positionLabel || 'Aktuelle Stellung'}` : 'Du'}
+          </div>
+          <div style={{ whiteSpace: 'pre-wrap' }}>{m.text}</div>
+        </div>
+      );
+    }
+
+    return (
+      <div key={m.id} className="tutor-msg-assistant">
+        <div style={{ whiteSpace: 'pre-wrap' }}>{m.text}</div>
+
+        {m.evidence && m.evidence.length > 0 && (
+          <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
+            {m.evidence.map((ev, idx) => {
+              const formatted = formatEvidence(ev);
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  className="evidence-btn"
+                  disabled={!onPreviewLine || ev.uci.length === 0}
+                  onClick={() => onPreviewLine?.(ev.uci, ev.label)}
+                  title="Variante auf dem Brett ansehen"
+                >
+                  <Icon name="play" size={10} />
+                  <span>{formatted.moves}</span>
+                  {formatted.score && (
+                    <small style={{ fontVariantNumeric: 'tabular-nums' }}>{formatted.score}</small>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="chat-sign">
+          <span>{m.source === 'cloud' ? 'Cloud AI' : 'Stockfish · lokal'}</span>
+          <div className="row" style={{ gap: 4 }}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ padding: '2px 6px', fontSize: 11.5 }}
+              onClick={() => handleCopy(m)}
+              title="Antwort kopieren"
+            >
+              <Icon name={copiedId === m.id ? 'check' : 'copy'} size={12} />
+              {copiedId === m.id ? 'Kopiert' : 'Kopieren'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ padding: '2px 6px', fontSize: 11.5 }}
+              onClick={() => voice.speak(m.text)}
+              title="Antwort vorlesen"
+            >
+              <Icon name="sound" size={12} />
+              Vorlesen
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   const content = (
     <aside
@@ -224,7 +515,6 @@ export default function TutorDrawer({
               flexDirection: 'column',
               minHeight: 0,
               overflow: 'hidden',
-              background: 'var(--panel)',
             }
           : {
               width: 'min(440px, 100vw)',
@@ -239,250 +529,297 @@ export default function TutorDrawer({
       }
     >
       {/* Header */}
+      <div className="tutor-title">
+        <div className="row" style={{ gap: 8, minWidth: 0 }}>
+          <h3 style={{ fontSize: 15, margin: 0 }}>KI-Tutor</h3>
+          <span className={`badge ${status.mode === 'cloud' ? 'blue' : 'gray'}`} style={{ fontSize: 11 }}>
+            {sourceBadge}
+          </span>
+        </div>
+
+        <div className="row" style={{ gap: 4 }}>
+          <button
+            type="button"
+            className={`btn btn-ghost btn-icon btn-sm ${showArchive ? 'on' : ''}`}
+            onClick={() => setShowArchive((v) => !v)}
+            title={showArchive ? 'Zurück zur aktuellen Runde' : `Gesprächsverlauf (${archivedRounds.length})`}
+            aria-label="Verlauf umschalten"
+            aria-pressed={showArchive}
+          >
+            <Icon name="clock" size={14} />
+          </button>
+
+          <button
+            type="button"
+            className={`btn btn-ghost btn-icon btn-sm ${paused ? 'on' : ''}`}
+            onClick={togglePause}
+            title={paused ? 'Tutor fortsetzen' : 'Tutor pausieren'}
+            aria-label={paused ? 'Tutor fortsetzen' : 'Tutor pausieren'}
+            aria-pressed={paused}
+          >
+            <Icon name={paused ? 'play' : 'pause'} size={13} />
+          </button>
+
+          {isDocked && onToggleFocus && (
+            <button
+              type="button"
+              className={`btn btn-ghost btn-icon btn-sm ${focused ? 'on' : ''}`}
+              onClick={onToggleFocus}
+              title={focused ? 'Standardansicht' : 'Tutor vergrößern'}
+              aria-label={focused ? 'Tutor verkleinern' : 'Tutor vergrößern'}
+              aria-pressed={focused}
+            >
+              <FocusSvg expanded={focused} size={14} />
+            </button>
+          )}
+
+          {!isDocked && (
+            <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={onClose} aria-label="Schließen">
+              <Icon name="x" size={16} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Chat Ribbon */}
+      <div className="chat-ribbon">
+        <span className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {showArchive
+            ? `Verlauf · ${archivedRounds.length}`
+            : paused
+              ? `${positionLabel || 'Aktuelle Stellung'} · Pausiert`
+              : positionLabel || 'Aktuelle Stellung'}
+        </span>
+
+        <div className="row" style={{ gap: 8, flexShrink: 0 }}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            style={{ padding: '2px 6px', fontSize: 11.5 }}
+            onClick={() => setStyle((s) => (s === 'brief' ? 'detailed' : 'brief'))}
+            title="Antwortlänge umschalten"
+          >
+            {style === 'brief' ? 'Kurz' : 'Ausführlich'}
+          </button>
+
+          {showArchive ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ padding: '2px 6px', fontSize: 11.5 }}
+              onClick={() => setShowArchive(false)}
+            >
+              Aktuelle Runde
+            </button>
+          ) : messages.length > 0 ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ padding: '2px 6px', fontSize: 11.5 }}
+              onClick={() => void handleNewConversation()}
+            >
+              Neues Gespräch
+            </button>
+          ) : archivedRounds.length > 0 ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ padding: '2px 6px', fontSize: 11.5 }}
+              onClick={() => setShowArchive(true)}
+            >
+              Verlauf · {archivedRounds.length}
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Message List */}
       <div
+        ref={listRef}
         style={{
+          flex: 1,
+          overflowY: 'auto',
           padding: '14px 16px',
-          borderBottom: '1px solid var(--line)',
-          background: 'var(--panel-2)',
           display: 'flex',
           flexDirection: 'column',
-          gap: 10,
+          gap: 14,
+          minHeight: 0,
         }}
       >
-        <div className="spread">
-          <div className="row" style={{ gap: 8 }}>
-            <Icon name="sparkle" size={18} style={{ color: 'var(--accent)' }} />
-            <h3 style={{ fontSize: 16 }}>Schach-Tutor</h3>
-            <span className={`badge ${status.mode === 'cloud' ? 'blue' : 'green'}`}>
-              {status.label}
-            </span>
-          </div>
-          {!isDocked && (
-            <button className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Schließen">
-              <Icon name="x" size={18} />
-            </button>
-          )}
-        </div>
-
-          <div className="spread" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <div className="seg">
-              <button
-                type="button"
-                className={style === 'brief' ? 'on' : ''}
-                onClick={() => setStyle('brief')}
-              >
-                Kurz
-              </button>
-              <button
-                type="button"
-                className={style === 'detailed' ? 'on' : ''}
-                onClick={() => setStyle('detailed')}
-              >
-                Ausführlich
-              </button>
+        {showArchive ? (
+          archivedRounds.length === 0 ? (
+            <div className="small muted" style={{ padding: '8px 0' }}>
+              Noch keine archivierten Gespräche in dieser Sitzung. Mit „Neues Gespräch“ wird die aktuelle Runde hier abgelegt.
             </div>
+          ) : (
+            archivedRounds.map((round) => (
+              <div key={round.id} className="col" style={{ gap: 10 }}>
+                <div className="spread tiny dim" style={{ borderBottom: '1px solid var(--line)', paddingBottom: 4 }}>
+                  <span>{round.label}</span>
+                  <span>{formatTime(round.archivedAt)}</span>
+                </div>
+                {round.messages.map((m) => renderMessage(m))}
+              </div>
+            ))
+          )
+        ) : (
+          <>
+            {messages.length === 0 && !loading && (
+              <div className="tutor-msg-assistant">
+                <p className="small muted" style={{ margin: 0, lineHeight: 1.55 }}>
+                  Stelle eine Frage zur aktuellen Stellung{opening ? ` (${opening})` : ''}. Ich prüfe Varianten mit Stockfish und erkläre Pläne, Drohungen und Alternativen direkt am Brett.
+                </p>
+              </div>
+            )}
 
-            <div className="row" style={{ gap: 6 }}>
-              <button
-                type="button"
-                className={`btn btn-sm ${voice.listening ? 'btn-primary' : ''}`}
-                disabled={!voice.supported}
-                title={voice.supported ? 'Sprach-Tutor starten/stoppen' : 'Browser unterstützt keine Spracherkennung'}
-                onClick={() => {
-                  if (voice.listening) {
-                    voice.stop();
-                  } else {
-                    setAutoSpeak(true);
-                    voice.start();
-                  }
-                }}
-              >
-                <Icon name="sound" size={15} />
-                {voice.listening ? 'Hört zu…' : 'Sprache'}
-              </button>
+            {messages.map((m) => renderMessage(m))}
 
-              {voice.speaking && (
+            {loading && (
+              <div className="tutor-msg-assistant small muted">
+                Analysiere Stellung…
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Footer: Voice Active OR Suggestions + Composer */}
+      <div
+        style={{
+          padding: '10px 14px 12px',
+          borderTop: '1px solid var(--line)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+        }}
+      >
+        {voiceActive ? (
+          <div className="voice-panel-active">
+            <div className="spread" style={{ gap: 8 }}>
+              <div className="row" style={{ gap: 8 }}>
+                <MicSvg size={15} />
+                <strong style={{ fontSize: 13 }}>{voice.speaking ? 'Spricht' : 'Hört zu'}</strong>
+              </div>
+              <div className="row" style={{ gap: 6 }}>
                 <button
                   type="button"
-                  className="btn btn-sm btn-danger"
+                  className="btn btn-sm"
+                  style={{
+                    background: 'rgba(217, 155, 42, 0.16)',
+                    borderColor: 'rgba(217, 155, 42, 0.45)',
+                    color: '#e5b14c',
+                  }}
                   onClick={voice.cut}
-                  title="Sprachausgabe sofort stoppen"
                 >
-                  <Icon name="pause" size={14} />
-                  Stopp
+                  Unterbrechen
                 </button>
-              )}
-
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                onClick={() => void handleReset()}
-                title="Neues Gespräch beginnen"
-              >
-                <Icon name="refresh" size={14} />
-                Neu
-              </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => {
+                    voice.stop();
+                    voice.cut();
+                    setAutoSpeak(false);
+                  }}
+                >
+                  Voice beenden
+                </button>
+              </div>
             </div>
+            {(voice.partial || voice.error) && (
+              <div className="tiny" style={{ color: voice.error ? 'var(--red)' : 'var(--text-2)', marginTop: 6 }}>
+                {voice.error ? voice.error : `„${voice.partial}…“`}
+              </div>
+            )}
           </div>
+        ) : (
+          <>
+            {voice.error && (
+              <div className="tiny" style={{ color: 'var(--red)' }}>
+                {voice.error}
+              </div>
+            )}
 
-          {(voice.partial || voice.error) && (
-            <div
-              className="tiny"
-              style={{
-                padding: '6px 10px',
-                borderRadius: 8,
-                background: voice.error ? 'rgba(239, 91, 87, 0.14)' : 'var(--panel-2)',
-                color: voice.error ? 'var(--red)' : 'var(--text-2)',
-                border: '1px solid var(--line)',
+            <div className="suggestions">
+              {SUGGESTIONS.map((item) => {
+                const disabled = loading || paused || (item.requiresMove && !hasMove);
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className="chip"
+                    disabled={disabled}
+                    onClick={() => void sendQuestion(item.prompt, false)}
+                  >
+                    <Icon name={item.icon} size={13} />
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <form
+              className="chat-composer"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void sendQuestion(input, false);
               }}
             >
-              {voice.error ? voice.error : `🎙️ „${voice.partial}…“`}
-            </div>
-          )}
-        </div>
-
-        {/* Message List */}
-        <div
-          ref={listRef}
-          style={{
-            flex: 1,
-            overflowY: 'auto',
-            padding: '14px 16px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 12,
-          }}
-        >
-          {messages.length === 0 && !loading && (
-            <div className="card" style={{ background: 'var(--panel-2)', border: '1px solid var(--line)', padding: 14 }}>
-              <div style={{ fontWeight: 650, marginBottom: 4 }}>Frag deinen Schach-Tutor</div>
-              <p className="small muted">
-                Ich analysiere die aktuelle Stellung mit Stockfish{opening ? ` (${opening})` : ''} und erkläre dir Pläne, Drohungen und bessere Alternativen.
-              </p>
-            </div>
-          )}
-
-          {messages.map((m) => {
-            const isUser = m.role === 'user';
-            return (
-              <div
-                key={m.id}
-                style={{
-                  alignSelf: isUser ? 'flex-end' : 'flex-start',
-                  maxWidth: '90%',
-                  background: isUser ? 'var(--accent-soft)' : 'var(--panel-2)',
-                  border: `1px solid ${isUser ? 'var(--accent-border)' : 'var(--line)'}`,
-                  borderRadius: 12,
-                  padding: '10px 12px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
+              <textarea
+                rows={2}
+                placeholder={paused ? 'Tutor ist pausiert…' : 'Frage zur Stellung… (Enter sendet, Shift+Enter Zeilenumbruch)'}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void sendQuestion(input, false);
+                  }
                 }}
-              >
-                <div style={{ whiteSpace: 'pre-wrap', fontSize: 14, lineHeight: 1.5 }}>{m.text}</div>
+                disabled={paused}
+              />
+              <div className="row" style={{ gap: 6, alignSelf: 'flex-end' }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon btn-sm"
+                  disabled={!voice.supported || paused}
+                  title={voice.supported ? 'Sprach-Tutor starten' : 'Browser unterstützt keine Spracherkennung'}
+                  aria-label="Sprach-Tutor starten"
+                  onClick={() => {
+                    setAutoSpeak(true);
+                    voice.start();
+                  }}
+                >
+                  <MicSvg size={15} />
+                </button>
 
-                {!isUser && m.evidence && m.evidence.length > 0 && (
-                  <div className="row wrap" style={{ gap: 6 }}>
-                    {m.evidence.map((ev, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        className="chip"
-                        disabled={!onPreviewLine || ev.uci.length === 0}
-                        onClick={() => onPreviewLine?.(ev.uci)}
-                        title="Variante auf dem Brett ansehen"
-                        style={{ fontSize: 12 }}
-                      >
-                        <Icon name="play" size={11} />
-                        {ev.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {!isUser && (
-                  <div className="spread tiny dim">
-                    <span>{m.source === 'cloud' ? 'Cloud AI' : 'Stockfish · lokal'}</span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      style={{ padding: '2px 6px', fontSize: 11.5 }}
-                      onClick={() => voice.speak(m.text)}
-                      title="Antwort vorlesen"
-                    >
-                      <Icon name="sound" size={12} />
-                      Vorlesen
-                    </button>
-                  </div>
+                {loading ? (
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-icon btn-sm"
+                    onClick={cancelRequest}
+                    title="Anfrage abbrechen"
+                    aria-label="Anfrage abbrechen"
+                  >
+                    <StopSvg size={13} />
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    className="btn btn-primary btn-icon btn-sm"
+                    disabled={paused || !input.trim()}
+                    title="Frage senden"
+                    aria-label="Frage senden"
+                  >
+                    <SendSvg size={15} />
+                  </button>
                 )}
               </div>
-            );
-          })}
-
-          {loading && (
-            <div
-              className="small muted"
-              style={{
-                alignSelf: 'flex-start',
-                background: 'var(--panel-2)',
-                border: '1px solid var(--line)',
-                borderRadius: 12,
-                padding: '10px 12px',
-              }}
-            >
-              Denke über die Stellung nach…
-            </div>
-          )}
-        </div>
-
-        {/* Quick Chips & Input */}
-        <div
-          style={{
-            padding: '10px 14px 14px',
-            borderTop: '1px solid var(--line)',
-            background: 'var(--panel-2)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 10,
-          }}
-        >
-          <div className="row wrap" style={{ gap: 6 }}>
-            {QUICK_CHIPS.map((chip) => (
-              <button
-                key={chip}
-                type="button"
-                className="chip"
-                disabled={loading}
-                onClick={() => void sendQuestion(chip, false)}
-                style={{ fontSize: 12 }}
-              >
-                {chip}
-              </button>
-            ))}
-          </div>
-
-          <form
-            className="row"
-            style={{ gap: 8 }}
-            onSubmit={(e) => {
-              e.preventDefault();
-              void sendQuestion(input, false);
-            }}
-          >
-            <input
-              type="text"
-              className="input grow"
-              placeholder="Frage zur Stellung stellen…"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              disabled={loading}
-            />
-            <button type="submit" className="btn btn-primary" disabled={loading || !input.trim()}>
-              Senden
-            </button>
-          </form>
-        </div>
-      </aside>
+            </form>
+          </>
+        )}
+      </div>
+    </aside>
   );
 
   if (isDocked) return content;

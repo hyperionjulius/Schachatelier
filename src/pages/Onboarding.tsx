@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Board from '../components/Board';
 import Icon from '../components/Icon';
 import { usePuzzle } from '../components/usePuzzle';
-import { Confetti } from '../components/ui';
 import { pickPuzzle, loadBand } from '../lib/puzzles';
 import { useStore } from '../lib/store';
 import { navigate } from '../lib/router';
@@ -12,10 +11,10 @@ import { COURSES, LEVELS as COURSE_LEVELS } from '../data/courses';
 import { recommendedLevel } from './Openings';
 
 const SELF = [
-  { level: 0, rating: 550, icon: '🌱', title: 'Ich lerne gerade die Regeln', sub: 'Ich weiß, wie die Figuren ziehen, habe aber kaum gespielt.' },
-  { level: 1, rating: 950, icon: '♟️', title: 'Ich spiele ab und zu', sub: 'Gelegentliche Partien mit Freunden oder online.' },
-  { level: 2, rating: 1350, icon: '⚔️', title: 'Ich spiele regelmäßig', sub: 'Online etwa 1000–1600, ich kenne Gabeln und Fesselungen.' },
-  { level: 3, rating: 1750, icon: '🏆', title: 'Ich bin Vereins- oder Turnierspieler', sub: 'Online 1600+, ich kenne meine Eröffnungen.' },
+  { level: 0, rating: 550, icon: 'cap', title: 'Ich lerne gerade die Regeln', sub: 'Ich weiß, wie die Figuren ziehen, habe aber kaum gespielt.' },
+  { level: 1, rating: 950, icon: 'puzzle', title: 'Ich spiele ab und zu', sub: 'Gelegentliche Partien mit Freunden oder online.' },
+  { level: 2, rating: 1350, icon: 'sword', title: 'Ich spiele regelmäßig', sub: 'Online etwa 1000–1600, ich kenne Gabeln und Fesselungen.' },
+  { level: 3, rating: 1750, icon: 'trophy', title: 'Ich bin Vereins- oder Turnierspieler', sub: 'Online 1600+, ich kenne meine Eröffnungen.' },
 ];
 
 const TEST_LEN = 10;
@@ -31,7 +30,6 @@ export default function Onboarding() {
   const [puzzle, setPuzzle] = useState<Puzzle | null>(null);
   const [history, setHistory] = useState<boolean[]>([]);
   const [lastResult, setLastResult] = useState<boolean | null>(null);
-  const [confetti, setConfetti] = useState(0);
   const used = useRef(new Set<string>());
   const estRef = useRef(estimate);
   estRef.current = estimate;
@@ -59,7 +57,6 @@ export default function Onboarding() {
     useStore.getState().placement(r, level);
     setEstimate(r);
     setStep(3);
-    setConfetti((c) => c + 1);
   };
 
   const pz = usePuzzle(step === 2 ? puzzle : null, {
@@ -101,9 +98,12 @@ export default function Onboarding() {
             Dein persönlicher Schachtrainer: echte Taktikaufgaben, Eröffnungskurse mit verteilter Wiederholung, Bots mit Persönlichkeit und eine Partieanalyse, die aus deinen Fehlern Trainingsaufgaben macht.
           </p>
           <input className="input" style={{ maxWidth: 320, textAlign: 'center', fontSize: 16 }} placeholder="Wie heißt du? (optional)" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && setStep(1)} />
-          <div style={{ marginTop: 18 }}>
+          <div className="row wrap" style={{ justifyContent: 'center', marginTop: 18, gap: 10 }}>
             <button className="btn btn-primary btn-lg" onClick={() => setStep(1)}>
               Los geht’s <Icon name="right" />
+            </button>
+            <button className="btn btn-ghost btn-lg" onClick={() => navigate('/')}>
+              Zurück zur Übersicht
             </button>
           </div>
         </div>
@@ -121,7 +121,21 @@ export default function Onboarding() {
         <div className="col" style={{ gap: 10 }}>
           {SELF.map((s) => (
             <div key={s.level} className="line-item" style={{ padding: 18 }} onClick={() => startTest(s)}>
-              <div style={{ fontSize: 30 }}>{s.icon}</div>
+              <div
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 10,
+                  background: 'var(--panel-2)',
+                  border: '1px solid var(--line-2)',
+                  display: 'grid',
+                  placeItems: 'center',
+                  color: 'var(--accent)',
+                  flexShrink: 0,
+                }}
+              >
+                <Icon name={s.icon} size={20} />
+              </div>
               <div className="grow">
                 <div style={{ fontWeight: 700, fontSize: 16 }}>{s.title}</div>
                 <div className="small muted">{s.sub}</div>
@@ -130,9 +144,12 @@ export default function Onboarding() {
             </div>
           ))}
         </div>
-        <div style={{ textAlign: 'center', marginTop: 18 }}>
+        <div className="row wrap" style={{ justifyContent: 'center', marginTop: 18, gap: 10 }}>
           <button className="btn btn-ghost btn-sm" onClick={() => finish(SELF[0].rating, 0)}>
             Test überspringen und als Einsteiger starten
+          </button>
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate('/')}>
+            Zurück zur Übersicht
           </button>
         </div>
       </div>
@@ -189,6 +206,9 @@ export default function Onboarding() {
               </div>
             )}
             <p className="tiny dim">Die Aufgaben stammen aus echten Lichess-Partien. Dein Ergebnis bestimmt deine Startwertung, die passenden Eröffnungskurse und Bot-Gegner.</p>
+            <button className="btn btn-ghost btn-sm" onClick={() => navigate('/')}>
+              <Icon name="left" /> Zurück zur Übersicht
+            </button>
           </div>
         </div>
       </div>
@@ -200,13 +220,12 @@ export default function Onboarding() {
   const recCourses = COURSES.filter((c) => c.level === rec).slice(0, 3);
   return (
     <div className="page" style={{ maxWidth: 720, paddingTop: 40 }}>
-      <Confetti run={confetti} />
       <div className="hero" style={{ textAlign: 'center', padding: '40px 28px' }}>
         <div className="small muted">Deine Einstufung</div>
         <div style={{ fontSize: 72, fontWeight: 850, lineHeight: 1.05, fontFamily: 'var(--font-display)' }}>{estimate}</div>
         <div className="row" style={{ justifyContent: 'center', marginTop: 8 }}>
           <span className="badge green">
-            {lvl.icon} Stufe {lvl.n}: {lvl.name}
+            Stufe {lvl.n}: {lvl.name}
           </span>
         </div>
         <p className="muted" style={{ margin: '16px auto 0', maxWidth: 480 }}>
@@ -218,7 +237,7 @@ export default function Onboarding() {
         <div className="col" style={{ gap: 8 }}>
           {recCourses.map((c) => (
             <div key={c.id} className="line-item" onClick={() => navigate(`/openings/${c.id}`)}>
-              <span style={{ fontSize: 22 }}>{c.emoji}</span>
+              <Icon name="book" size={16} className="dim" />
               <div className="grow">
                 <div style={{ fontWeight: 650 }}>{c.name}</div>
                 <div className="tiny muted">{c.tagline}</div>

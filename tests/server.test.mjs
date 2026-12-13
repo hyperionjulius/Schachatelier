@@ -30,22 +30,22 @@ async function startEphemeralServer(options) {
   return { ...app, baseUrl: `http://127.0.0.1:${port}` };
 }
 
-describe('Schachatelier Server', () => {
+describe('SelfChess Server', () => {
   let dataDir;
   let distDir;
   let app;
   let mockFetchHandler;
 
   before(async () => {
-    dataDir = makeTempDir('schachatelier-data-');
-    distDir = makeTempDir('schachatelier-dist-');
+    dataDir = makeTempDir('selfchess-data-');
+    distDir = makeTempDir('selfchess-dist-');
 
     // Create sample static dist files
     mkdirSync(path.join(distDir, 'assets'), { recursive: true });
     mkdirSync(path.join(distDir, 'engine'), { recursive: true });
-    writeFileSync(path.join(distDir, 'index.html'), '<!doctype html><html><body>Schachatelier</body></html>');
+    writeFileSync(path.join(distDir, 'index.html'), '<!doctype html><html><body>SelfChess</body></html>');
     writeFileSync(path.join(distDir, 'sw.js'), '// service worker');
-    writeFileSync(path.join(distDir, 'manifest.webmanifest'), '{"name":"Schachatelier"}');
+    writeFileSync(path.join(distDir, 'manifest.webmanifest'), '{"name":"SelfChess"}');
     writeFileSync(path.join(distDir, 'assets', 'app-12345.js'), 'console.log("ok");');
     writeFileSync(path.join(distDir, 'assets', 'style-12345.css'), 'body{}');
     writeFileSync(path.join(distDir, 'engine', 'stockfish.wasm'), Buffer.from([0x00, 0x61, 0x73, 0x6d]));
@@ -216,7 +216,7 @@ describe('Schachatelier Server', () => {
   });
 
   it('cloud tutor works when valid and falls back on hallucination or API error', async () => {
-    const cloudDataDir = makeTempDir('schachatelier-cloud-');
+    const cloudDataDir = makeTempDir('selfchess-cloud-');
     let cloudFetchBehavior;
     const cloudApp = await startEphemeralServer({
       dataDir: cloudDataDir,
@@ -384,7 +384,7 @@ describe('Schachatelier Server', () => {
     const res = await fetch(`${app.baseUrl}/api/backup/download`);
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('content-type'), 'application/x-sqlite3');
-    assert.equal(res.headers.get('content-disposition'), 'attachment; filename="schachatelier-backup.sqlite"');
+    assert.equal(res.headers.get('content-disposition'), 'attachment; filename="selfchess-backup.sqlite"');
     const buf = Buffer.from(await res.arrayBuffer());
     assert.ok(buf.length > 100);
     assert.equal(buf.subarray(0, 16).toString('utf8'), 'SQLite format 3\0');
@@ -418,7 +418,7 @@ describe('Schachatelier Server', () => {
     assert.equal(spaRes.status, 200);
     assert.match(spaRes.headers.get('content-type') || '', /text\/html/);
     assert.equal(spaRes.headers.get('cache-control'), 'no-cache');
-    assert.match(await spaRes.text(), /Schachatelier/);
+    assert.match(await spaRes.text(), /SelfChess/);
 
     // Missing static asset returns 404 (not SPA index.html)
     const missingAsset = await fetch(`${app.baseUrl}/assets/does-not-exist.js`);
@@ -434,8 +434,8 @@ describe('Schachatelier Server', () => {
 
 describe('Umstieg von SelfChess', () => {
   it('übernimmt state.json und Backups aus dem Datenordner einmalig, ohne Vorhandenes zu überschreiben', async () => {
-    const dataDir = makeTempDir('schachatelier-legacy-');
-    const distDir = makeTempDir('schachatelier-dist-');
+    const dataDir = makeTempDir('selfchess-legacy-');
+    const distDir = makeTempDir('selfchess-dist-');
     writeFileSync(path.join(distDir, 'index.html'), '<!doctype html>');
     const state = JSON.stringify({ updatedAt: 5, device: 'pc', state: { profile: { name: 'Alt' } } });
     writeFileSync(path.join(dataDir, 'state.json'), state);
@@ -460,6 +460,23 @@ describe('Umstieg von SelfChess', () => {
       // … wird beim nächsten Start nicht von der alten Datei überschrieben
       app = await startEphemeralServer({ dataDir, distDir, env: {} });
       assert.equal(await (await fetch(`${app.baseUrl}/sync/state.json`)).text(), newer);
+    } finally {
+      await app.close();
+      rmSync(dataDir, { recursive: true, force: true });
+      rmSync(distDir, { recursive: true, force: true });
+    }
+  });
+
+  it('öffnet bestehende schachatelier.sqlite abwärtskompatibel, wenn selfchess.sqlite noch fehlt', async () => {
+    const dataDir = makeTempDir('selfchess-compat-');
+    const distDir = makeTempDir('selfchess-dist-');
+    writeFileSync(path.join(distDir, 'index.html'), '<!doctype html>');
+    const legacyPath = path.join(dataDir, 'schachatelier.sqlite');
+    writeFileSync(legacyPath, '');
+
+    let app = await startEphemeralServer({ dataDir, distDir, env: {} });
+    try {
+      assert.equal(path.basename(app.db.dbPath), 'schachatelier.sqlite');
     } finally {
       await app.close();
       rmSync(dataDir, { recursive: true, force: true });

@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import Icon from './Icon';
 import type { MoveFeedbackData, MoveQuality } from '../lib/moveFeedback';
 
@@ -9,7 +8,7 @@ export interface MoveFeedbackCardProps {
   onRetryPosition?: () => void;
   onAskWhy?: (fb: MoveFeedbackData) => void;
   onDeeper?: () => void;
-  onPreviewLine?: (uciMoves: string[], label: string) => void;
+  onPreviewLine?: (uciMoves: string[], label: string, startFen: string) => void;
 }
 
 const QUALITY_BADGE: Record<MoveQuality, string> = {
@@ -19,12 +18,9 @@ const QUALITY_BADGE: Record<MoveQuality, string> = {
   blunder: 'red',
 };
 
-const QUALITY_BORDER: Record<MoveQuality, string> = {
-  good: 'rgba(129, 195, 90, 0.45)',
-  inaccuracy: 'rgba(247, 198, 49, 0.45)',
-  mistake: 'rgba(255, 164, 89, 0.5)',
-  blunder: 'rgba(250, 65, 45, 0.55)',
-};
+function fmtDePawns(cp: number): string {
+  return (Math.abs(cp) / 100).toFixed(2).replace('.', ',');
+}
 
 export default function MoveFeedbackCard({
   feedback,
@@ -35,18 +31,16 @@ export default function MoveFeedbackCard({
   onDeeper,
   onPreviewLine,
 }: MoveFeedbackCardProps) {
-  const [expanded, setExpanded] = useState(false);
-
   if (loading && !feedback) {
     return (
-      <div className="card" style={{ padding: 14 }}>
-        <div className="spread">
+      <div className="move-feedback">
+        <div className="spread" style={{ gap: 8 }}>
           <span className="small muted" style={{ fontWeight: 650 }}>
             Dein letzter Zug
           </span>
           <span className="badge gray">Prüfe…</span>
         </div>
-        <p className="small dim" style={{ marginTop: 6 }}>
+        <p className="small dim" style={{ margin: '6px 0 0' }}>
           Stockfish bewertet deinen Zug…
         </p>
       </div>
@@ -58,39 +52,35 @@ export default function MoveFeedbackCard({
   const isError = feedback.quality !== 'good';
   const playedUcis = feedback.playedLineUci?.length ? feedback.playedLineUci : [feedback.playedUci];
   const bestUcis = feedback.bestLineUci?.length ? feedback.bestLineUci : [feedback.bestUci];
+  const hasDiff = feedback.lossCp >= 35 && feedback.bestSan && feedback.bestUci !== feedback.playedUci;
+  const deltaSummary = hasDiff
+    ? `${feedback.bestSan} liegt um ${fmtDePawns(feedback.lossCp)} vorn`
+    : 'Genau gespielt';
 
   return (
-    <div
-      className="card"
-      style={{
-        padding: 14,
-        borderColor: QUALITY_BORDER[feedback.quality],
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 10,
-      }}
-    >
-      <div className="spread" style={{ gap: 8 }}>
+    <div className="move-feedback" data-tone={feedback.quality}>
+      <div className="spread" style={{ gap: 8, alignItems: 'center' }}>
         <div className="row" style={{ gap: 8, minWidth: 0 }}>
           <span className="small muted" style={{ fontWeight: 650 }}>
             Dein letzter Zug
           </span>
-          <strong style={{ fontSize: 15 }}>{feedback.playedSan}</strong>
-          {feedback.lossCp >= 35 && (
-            <span className="tiny dim">−{(feedback.lossCp / 100).toFixed(1)}</span>
-          )}
+          <strong style={{ fontSize: 15, fontVariantNumeric: 'tabular-nums' }}>{feedback.playedSan}</strong>
         </div>
         <span className={`badge ${QUALITY_BADGE[feedback.quality]}`}>
           {loading ? 'Aktualisiere…' : feedback.label}
         </span>
       </div>
 
-      <div className="col" style={{ gap: 4 }}>
-        <p className="small" style={{ lineHeight: 1.45 }}>
+      <div className="tiny muted" style={{ fontVariantNumeric: 'tabular-nums', marginTop: 2 }}>
+        {deltaSummary}
+      </div>
+
+      <div className="col" style={{ gap: 4, marginTop: 8 }}>
+        <p className="small" style={{ margin: 0, lineHeight: 1.45 }}>
           {feedback.consequence}
         </p>
         {isError && (
-          <p className="small muted" style={{ lineHeight: 1.45 }}>
+          <p className="small muted" style={{ margin: 0, lineHeight: 1.45 }}>
             <strong style={{ color: 'var(--text)' }}>Besser ({feedback.bestSan}):</strong> {feedback.betterIdea}
           </p>
         )}
@@ -98,92 +88,114 @@ export default function MoveFeedbackCard({
 
       {/* Expandable comparison */}
       {(feedback.playedLineSan.length > 0 || feedback.bestLineSan.length > 0) && (
-        <div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            style={{ padding: '4px 6px', marginLeft: -6 }}
-            onClick={() => setExpanded((v) => !v)}
+        <details style={{ marginTop: 8 }}>
+          <summary
+            className="tiny muted"
+            style={{
+              cursor: 'pointer',
+              userSelect: 'none',
+              fontWeight: 600,
+              padding: '4px 0',
+            }}
           >
-            <Icon name={expanded ? 'left' : 'right'} size={14} />
-            {expanded ? 'Varianten ausblenden' : 'Varianten vergleichen'}
-          </button>
+            Varianten vergleichen
+          </summary>
 
-          {expanded && (
-            <div
-              className="col"
-              style={{
-                marginTop: 8,
-                gap: 8,
-                padding: 10,
-                borderRadius: 8,
-                background: 'var(--bg-2)',
-                border: '1px solid var(--line)',
-              }}
-            >
-              <div className="spread" style={{ gap: 8, alignItems: 'flex-start' }}>
-                <div style={{ minWidth: 0 }}>
-                  <div className="tiny dim" style={{ fontWeight: 650 }}>
-                    Deine Folge
-                  </div>
-                  <div className="small" style={{ fontFamily: 'ui-monospace, Consolas, monospace', marginTop: 2 }}>
-                    {feedback.playedLineSan.join(' ')}
-                  </div>
+          <div
+            className="col"
+            style={{
+              marginTop: 6,
+              gap: 8,
+              padding: '8px 10px',
+              borderRadius: 6,
+              background: 'var(--bg-2)',
+              border: '1px solid var(--line)',
+            }}
+          >
+            <div className="spread" style={{ gap: 8, alignItems: 'flex-start' }}>
+              <div style={{ minWidth: 0 }}>
+                <div className="row" style={{ gap: 6 }}>
+                  <span className="tiny dim" style={{ fontWeight: 650 }}>
+                    Dein Zug
+                  </span>
+                  <span className="tiny muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {feedback.lossCp >= 35 ? `−${fmtDePawns(feedback.lossCp)}` : '0,00'}
+                  </span>
                 </div>
-                {onPreviewLine && playedUcis.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => onPreviewLine(playedUcis, `Deine Folge: ${feedback.playedSan}`)}
-                    title="Deine Folge auf dem Brett ansehen"
-                  >
-                    <Icon name="play" size={12} />
-                  </button>
-                )}
+                <div
+                  className="small"
+                  style={{ fontFamily: 'ui-monospace, Consolas, monospace', marginTop: 2 }}
+                >
+                  {feedback.playedLineSan.join(' · ')}
+                </div>
               </div>
-
-              {isError && feedback.bestLineSan.length > 0 && (
-                <>
-                  <div className="divider" style={{ margin: '2px 0' }} />
-                  <div className="spread" style={{ gap: 8, alignItems: 'flex-start' }}>
-                    <div style={{ minWidth: 0 }}>
-                      <div className="tiny" style={{ color: 'var(--accent)', fontWeight: 650 }}>
-                        Bessere Folge
-                      </div>
-                      <div className="small" style={{ fontFamily: 'ui-monospace, Consolas, monospace', marginTop: 2 }}>
-                        {feedback.bestLineSan.join(' ')}
-                      </div>
-                    </div>
-                    {onPreviewLine && bestUcis.length > 0 && (
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={() => onPreviewLine(bestUcis, `Bessere Folge: ${feedback.bestSan}`)}
-                        title="Bessere Folge auf dem Brett ansehen"
-                      >
-                        <Icon name="play" size={12} />
-                      </button>
-                    )}
-                  </div>
-                </>
+              {onPreviewLine && playedUcis.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() =>
+                    onPreviewLine(playedUcis, `Deine Folge: ${feedback.playedSan}`, feedback.beforeFen)
+                  }
+                  title="Deine Folge auf dem Brett ansehen"
+                >
+                  <Icon name="play" size={11} />
+                  Deine Folge
+                </button>
               )}
             </div>
-          )}
-        </div>
+
+            {feedback.bestLineSan.length > 0 && (
+              <>
+                <div className="divider" style={{ margin: '2px 0' }} />
+                <div className="spread" style={{ gap: 8, alignItems: 'flex-start' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="row" style={{ gap: 6 }}>
+                      <span className="tiny" style={{ color: 'var(--accent)', fontWeight: 650 }}>
+                        Alternative
+                      </span>
+                      <span className="tiny muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {hasDiff ? `+${fmtDePawns(feedback.lossCp)}` : 'Referenz'}
+                      </span>
+                    </div>
+                    <div
+                      className="small"
+                      style={{ fontFamily: 'ui-monospace, Consolas, monospace', marginTop: 2 }}
+                    >
+                      {feedback.bestLineSan.join(' · ')}
+                    </div>
+                  </div>
+                  {onPreviewLine && bestUcis.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        onPreviewLine(bestUcis, `Bessere Folge: ${feedback.bestSan}`, feedback.beforeFen)
+                      }
+                      title="Bessere Folge auf dem Brett ansehen"
+                    >
+                      <Icon name="play" size={11} />
+                      Bessere Folge
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </details>
       )}
 
       {/* Action buttons */}
-      <div className="row wrap" style={{ gap: 6 }}>
+      <div className="row wrap" style={{ gap: 6, marginTop: 10 }}>
         {isError && onRetryPosition && (
           <button type="button" className="btn btn-primary btn-sm" onClick={onRetryPosition}>
-            <Icon name="undo" size={14} />
+            <Icon name="target" size={13} />
             Stellung selbst lösen
           </button>
         )}
 
         {onAskWhy && (
           <button type="button" className="btn btn-sm" onClick={() => onAskWhy(feedback)}>
-            <Icon name="sparkle" size={14} />
+            <Icon name="sparkle" size={13} />
             Warum?
           </button>
         )}
@@ -195,7 +207,7 @@ export default function MoveFeedbackCard({
             disabled={deeperLoading}
             onClick={onDeeper}
           >
-            <Icon name="search" size={14} />
+            <Icon name="search" size={13} />
             {deeperLoading ? 'Rechnet tiefer…' : 'Tiefer prüfen'}
           </button>
         )}

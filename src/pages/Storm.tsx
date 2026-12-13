@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Board from '../components/Board';
 import Icon from '../components/Icon';
 import { usePuzzle } from '../components/usePuzzle';
-import { Confetti } from '../components/ui';
 import { loadBand, pickPuzzle } from '../lib/puzzles';
 import { useStore } from '../lib/store';
 import type { Puzzle } from '../lib/types';
@@ -35,7 +34,6 @@ export default function Storm() {
   const [combo, setCombo] = useState(0);
   const [results, setResults] = useState<{ p: Puzzle; win: boolean }[]>([]);
   const [bonus, setBonus] = useState<string | null>(null);
-  const [confetti, setConfetti] = useState(0);
   const count = useRef(0);
   const used = useRef(new Set<string>());
   const deadline = useRef(0);
@@ -82,7 +80,6 @@ export default function Storm() {
       const prevBest = useStore.getState().storm.best;
       useStore.getState().stormResult(score);
       if (score > prevBest && score > 0) {
-        setConfetti((c) => c + 1);
         playSound('victory');
       }
       checkAchievements();
@@ -127,8 +124,22 @@ export default function Storm() {
     return (
       <div className="page" style={{ maxWidth: 720 }}>
         <div className="hero" style={{ textAlign: 'center', padding: 40 }}>
-          <div style={{ fontSize: 64 }}>🌪️</div>
-          <h1 style={{ marginTop: 8 }}>Aufgaben-Sturm</h1>
+          <div
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: 14,
+              background: 'var(--panel-2)',
+              border: '1px solid var(--line-2)',
+              display: 'grid',
+              placeItems: 'center',
+              margin: '0 auto',
+              color: 'var(--accent)',
+            }}
+          >
+            <Icon name="zap" size={26} />
+          </div>
+          <h1 style={{ marginTop: 14 }}>Aufgaben-Sturm</h1>
           <p className="muted" style={{ maxWidth: 480, margin: '10px auto 22px' }}>
             Löse in 3 Minuten so viele Aufgaben wie möglich. Sie starten leicht und werden immer schwerer. Ein Fehler kostet 10 Sekunden – richtige Züge in Folge bringen Bonuszeit.
           </p>
@@ -155,7 +166,6 @@ export default function Storm() {
     const highest = wins.reduce((m, r) => Math.max(m, r.p.rating), 0);
     return (
       <div className="page" style={{ maxWidth: 820 }}>
-        <Confetti run={confetti} />
         <div className="hero" style={{ textAlign: 'center', padding: 36 }}>
           <div className="small muted">Dein Ergebnis</div>
           <div style={{ fontSize: 76, fontWeight: 850, lineHeight: 1.05, fontFamily: 'var(--font-display)' }}>{score}</div>

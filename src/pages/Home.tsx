@@ -52,6 +52,7 @@ export default function Home() {
   const weekAgo = s.ratingHistory.filter((h) => Date.now() - h.t > 7 * 86_400_000).pop()?.r ?? s.ratingHistory[0]?.r ?? s.puzzleRating.r;
   const ratingDelta = Math.round(s.puzzleRating.r - weekAgo);
   const learnedTotal = Object.values(s.lines).filter((l) => l.learned).length;
+  const solvedTotal = s.puzzleLog.filter((p) => p.win).length;
 
   const tasks = useMemo<Task[]>(() => {
     const out: Task[] = [];
@@ -144,14 +145,14 @@ export default function Home() {
             {lvl.total - lvl.done > 0 ? `noch ${lvl.total - lvl.done} Meilensteine bis zur nächsten Stufe.` : 'alle Meilensteine erreicht.'}
           </p>
           <div className="row wrap hero-actions" style={{ marginTop: 16, gap: 8 }}>
-            <button className="btn btn-primary" onClick={() => navigate(tasks[0]?.link ?? '/puzzles/train')}>
-              <Icon name="play" size={15} /> Training starten
-            </button>
-            <button className="btn" onClick={() => navigate('/play')}>
+            <button className="btn btn-primary" onClick={() => navigate('/play')}>
               <Icon name="bot" size={15} /> Spielen
             </button>
-            <button className="btn btn-ghost" onClick={() => navigate('/analysis')}>
-              <Icon name="search" size={15} /> Analysebrett
+            <button className="btn" onClick={() => navigate('/analysis')}>
+              <Icon name="search" size={15} /> Analyse
+            </button>
+            <button className="btn btn-ghost" onClick={() => navigate('/blindfold')}>
+              <Icon name="eye" size={15} /> Blindschach
             </button>
           </div>
         </div>
@@ -194,40 +195,51 @@ export default function Home() {
         </div>
       </div>
 
-      <div className="grid grid-4 section stat-tiles" style={{ marginTop: 16 }}>
-        <div className="card tile" onClick={() => navigate('/puzzles')}>
-          <div className="stat">
-            <span className="l">Taktikwertung</span>
-            <span className="v">{Math.round(s.puzzleRating.r)}</span>
-            <span className={`d ${ratingDelta >= 0 ? 'up' : 'down'}`}>
-              {ratingDelta >= 0 ? '▲' : '▼'} {Math.abs(ratingDelta)} in 7 Tagen
-            </span>
+      {!s.profile.onboarded && s.puzzleLog.length < 5 && (
+        <div
+          className="card-flat spread wrap"
+          style={{ marginTop: 14, padding: '10px 16px', gap: 12, border: '1px solid var(--line)' }}
+        >
+          <div className="row" style={{ gap: 10 }}>
+            <Icon name="target" size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+            <span className="small muted">Optional: Spielstärke in 10 Aufgaben einstufen</span>
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn btn-sm" onClick={() => navigate('/onboarding')}>
+              Einstufen
+            </button>
+            <button className="btn btn-ghost btn-sm" onClick={() => useStore.getState().setProfile({ onboarded: true })}>
+              Ausblenden
+            </button>
           </div>
         </div>
-        <div className="card tile" onClick={() => navigate('/play')}>
-          <div className="stat">
-            <span className="l">Spielstärke (Bots)</span>
-            <span className="v">{Math.round(s.playElo.r)}</span>
-            <span className="d dim">{s.games.length} Partien</span>
-          </div>
+      )}
+
+      <div className="kpi-strip section" style={{ marginTop: 16 }}>
+        <div className="stat" style={{ cursor: 'pointer' }} onClick={() => navigate('/puzzles')}>
+          <span className="l">Wertung</span>
+          <span className="v">{Math.round(s.puzzleRating.r)}</span>
+          <span className={`d ${ratingDelta >= 0 ? 'up' : 'down'}`}>
+            {ratingDelta >= 0 ? '+' : '−'}
+            {Math.abs(ratingDelta)} in 7 Tagen
+          </span>
         </div>
-        <div className="card tile" onClick={() => navigate('/openings')}>
-          <div className="stat">
-            <span className="l">Eröffnungslinien</span>
-            <span className="v">{learnedTotal}</span>
-            <span className="d" style={{ color: dueLines ? 'var(--gold)' : 'var(--text-3)' }}>
-              {dueLines ? `${dueLines} fällig` : 'nichts fällig'}
-            </span>
-          </div>
+        <div className="stat" style={{ cursor: 'pointer' }} onClick={() => navigate('/puzzles')}>
+          <span className="l">Gelöste Aufgaben</span>
+          <span className="v">{solvedTotal}</span>
+          <span className="d dim">Heute: {today.puzzles}</span>
         </div>
-        <div className="card tile" onClick={() => navigate('/profile')}>
-          <div className="stat">
-            <span className="l">Heute</span>
-            <span className="v">{today.puzzles + today.lines + today.games}</span>
-            <span className="d dim">
-              {today.puzzles} Aufg. · {today.lines} Lin. · {today.games} Part.
-            </span>
-          </div>
+        <div className="stat" style={{ cursor: 'pointer' }} onClick={() => navigate('/openings')}>
+          <span className="l">Eröffnungslinien</span>
+          <span className="v">{learnedTotal}</span>
+          <span className="d" style={{ color: dueLines ? 'var(--gold)' : 'var(--text-3)' }}>
+            {dueLines ? `${dueLines} fällig` : 'aktuell'}
+          </span>
+        </div>
+        <div className="stat" style={{ cursor: 'pointer' }} onClick={() => navigate('/games')}>
+          <span className="l">Partien</span>
+          <span className="v">{s.games.length}</span>
+          <span className="d dim">Spielstärke {Math.round(s.playElo.r)}</span>
         </div>
       </div>
 
@@ -281,7 +293,17 @@ export default function Home() {
                 <div key={l.n} style={{ display: 'contents' }}>
                   {i > 0 && <div className={`level-link ${i <= lvl.index ? 'done' : ''}`} />}
                   <div className={`level-node ${i < lvl.index ? 'done' : i === lvl.index ? 'current' : ''}`}>
-                    <div className="dot">{l.icon}</div>
+                    <div
+                      className="dot"
+                      style={{
+                        fontSize: 14,
+                        fontWeight: 700,
+                        fontFamily: 'var(--font-display)',
+                        color: i === lvl.index ? 'var(--bg)' : 'var(--text)',
+                      }}
+                    >
+                      {l.n}
+                    </div>
                     {l.name}
                   </div>
                 </div>

@@ -72,7 +72,7 @@ export default function Puzzles() {
               <Icon name="play" /> Training starten
             </button>
             <button className="btn btn-lg" onClick={() => navigate('/puzzles/train?mode=daily')}>
-              ☀️ Tagesaufgabe
+              <Icon name="sparkle" size={16} /> Tagesaufgabe
             </button>
           </div>
           <div className="row wrap small muted" style={{ gap: 18 }}>
@@ -98,22 +98,30 @@ export default function Puzzles() {
 
       <div className="grid grid-4 section">
         <div className="tile" onClick={() => navigate('/storm')}>
-          <div className="icon-box" style={{ background: 'rgba(169,132,245,.18)' }}>🌪️</div>
+          <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
+            <Icon name="zap" size={18} />
+          </div>
           <h3>Aufgaben-Sturm</h3>
           <p className="small muted">3 Minuten, so viele Aufgaben wie möglich. Rekord: {storm.best}</p>
         </div>
         <div className="tile" onClick={() => navigate('/puzzles/train?mode=retry')}>
-          <div className="icon-box" style={{ background: 'rgba(239,91,87,.18)' }}>🔁</div>
+          <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
+            <Icon name="repeat" size={18} />
+          </div>
           <h3>Wiederholen</h3>
           <p className="small muted">{retry.length ? `${retry.length} verpatzte Aufgaben warten.` : 'Aktuell nichts zu wiederholen.'}</p>
         </div>
         <div className="tile" onClick={() => navigate('/mistakes')}>
-          <div className="icon-box" style={{ background: 'rgba(244,183,64,.18)' }}>🪞</div>
+          <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
+            <Icon name="refresh" size={18} />
+          </div>
           <h3>Meine Partiefehler</h3>
           <p className="small muted">{mistakes.length ? `${dueMistakes} fällig · ${mistakes.length} gesammelt` : 'Fehler aus deinen Partien werden hier zu Aufgaben.'}</p>
         </div>
         <div className="tile" onClick={() => navigate('/coordinates')}>
-          <div className="icon-box" style={{ background: 'rgba(78,161,243,.18)' }}>🗺️</div>
+          <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
+            <Icon name="grid" size={18} />
+          </div>
           <h3>Koordinaten</h3>
           <p className="small muted">Felder blitzschnell erkennen – die Basis für Notation und Rechnen.</p>
         </div>
@@ -129,7 +137,9 @@ export default function Puzzles() {
             {weak.map((w) => (
               <div key={w.theme} className="tile" onClick={() => navigate(`/puzzles/train?mode=theme&theme=${w.theme}`)}>
                 <div className="spread">
-                  <div className="icon-box">{THEMES[w.theme].icon}</div>
+                  <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
+                    <Icon name="target" size={18} />
+                  </div>
                   <span className="badge red">{Math.round(w.rate * 100)}%</span>
                 </div>
                 <h3>{THEMES[w.theme].name}</h3>
@@ -157,11 +167,10 @@ export default function Puzzles() {
             const rate = s && s.att ? s.win / s.att : null;
             return (
               <div key={t} className="tile" onClick={() => navigate(`/puzzles/train?mode=theme&theme=${t}`)} title={THEMES[t].desc}>
-                <div className="spread">
-                  <span style={{ fontSize: 24 }}>{THEMES[t].icon}</span>
+                <div className="spread" style={{ gap: 8 }}>
+                  <div style={{ fontWeight: 650 }}>{THEMES[t].name}</div>
                   {rate !== null && <span className={`badge ${rate >= 0.7 ? 'green' : rate >= 0.5 ? 'gold' : 'red'}`}>{Math.round(rate * 100)}%</span>}
                 </div>
-                <div style={{ fontWeight: 650 }}>{THEMES[t].name}</div>
                 <div className="tiny dim">{index?.themes[t]?.toLocaleString('de-DE')} Aufgaben</div>
               </div>
             );

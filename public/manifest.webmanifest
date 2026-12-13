@@ -1,6 +1,6 @@
 {
-  "name": "Schachatelier – Schachtrainer",
-  "short_name": "Schachatelier",
+  "name": "SelfChess – Schachtrainer",
+  "short_name": "SelfChess",
   "description": "Dein selbstgehosteter Schachtrainer: KI- & Voice-Tutor, Aufgaben, Eröffnungen, Blindschach, Bots und Partieanalyse.",
   "lang": "de",
   "start_url": "./",

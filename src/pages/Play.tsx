@@ -14,10 +14,54 @@ export const TIME_CONTROLS = [
   { v: '15+10', l: '15+10' },
 ];
 
-export function Avatar({ bot, size = '' }: { bot: Pick<Bot, 'emoji' | 'color'>; size?: '' | 'lg' | 'xl' }) {
+const MONOGRAMS: Record<string, string> = {
+  coach: 'CT',
+  stockfish: 'SF',
+  orakel: 'DO',
+  ritter: 'DR',
+  kurt: 'OK',
+  pip: 'PI',
+  emma: 'EM',
+  bruno: 'BR',
+  lina: 'LI',
+  mila: 'MI',
+  viktor: 'VK',
+  sofia: 'SO',
+  magda: 'MA',
+  kaiser: 'KA',
+};
+
+function botMonogram(bot: Partial<Pick<Bot, 'id' | 'name' | 'emoji'>>): string {
+  if (bot.id) {
+    if (MONOGRAMS[bot.id]) return MONOGRAMS[bot.id];
+    if (bot.id.startsWith('custom')) return 'EL';
+  }
+  const name = (bot.name ?? '').trim();
+  if (name) {
+    const parts = name.replace(/\./g, '').split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return name.slice(0, 2).toUpperCase();
+  }
+  if (bot.emoji && /^[A-Za-z0-9]{1,2}$/.test(bot.emoji)) return bot.emoji.toUpperCase();
+  return 'SC';
+}
+
+export function Avatar({ bot, size = '' }: { bot: Pick<Bot, 'color'> & Partial<Pick<Bot, 'id' | 'name' | 'emoji'>>; size?: '' | 'lg' | 'xl' }) {
+  const fontSize = size === 'xl' ? 28 : size === 'lg' ? 19 : 13;
   return (
-    <div className={`avatar ${size}`} style={{ background: `${bot.color}38`, border: `1px solid ${bot.color}66` }}>
-      {bot.emoji}
+    <div
+      className={`avatar ${size}`}
+      style={{
+        background: `color-mix(in srgb, ${bot.color} 14%, var(--panel-2))`,
+        border: `1px solid ${bot.color}55`,
+        color: 'var(--text)',
+        fontSize,
+        fontWeight: 700,
+        letterSpacing: '0.04em',
+        fontFamily: 'var(--font-display)',
+      }}
+    >
+      {botMonogram(bot)}
     </div>
   );
 }
@@ -41,7 +85,7 @@ export default function Play() {
   };
 
   const coach = COACH_BOT(playElo.r);
-  const bot = sel === 'coach' ? coach : sel === 'custom' ? { ...coach, id: `custom-${customElo}`, name: `Eigene Stärke`, elo: customElo, emoji: '⚙️', color: '#868e96', bio: 'Stelle die Spielstärke frei zwischen 250 und 3200 ein.' } : BOTS.find((b) => b.id === sel)!;
+  const bot = sel === 'coach' ? coach : sel === 'custom' ? { ...coach, id: `custom-${customElo}`, name: `Eigene Stärke`, elo: customElo, emoji: '', color: '#868e96', bio: 'Stelle die Spielstärke frei zwischen 250 und 3200 ein.' } : BOTS.find((b) => b.id === sel)!;
   const nextOpponent = BOTS.find((b) => b.elo > playElo.r + 50 && !(results[b.id]?.w > 0)) ?? BOTS[BOTS.length - 1];
 
   const start = () => {
@@ -107,14 +151,18 @@ export default function Play() {
                         {r.w}/{r.d}/{r.l}
                       </span>
                     )}
-                    {r?.w ? <span title="Besiegt">🏆</span> : null}
+                    {r?.w ? (
+                      <span title="Besiegt" style={{ color: 'var(--accent)', display: 'inline-flex', alignItems: 'center' }}>
+                        <Icon name="check" size={14} />
+                      </span>
+                    ) : null}
                   </div>
                 </div>
               );
             })}
             <div className="tile" style={{ alignItems: 'center', textAlign: 'center', borderColor: sel === 'custom' ? 'var(--accent)' : undefined }} onClick={() => select('custom')}>
-              <div className="avatar lg" style={{ background: 'var(--panel-3)' }}>
-                ⚙️
+              <div className="avatar lg" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
+                <Icon name="settings" size={22} />
               </div>
               <div style={{ fontWeight: 700 }}>Eigene Stärke</div>
               <div className="tiny muted">250 – 3200 Elo</div>
@@ -155,7 +203,7 @@ export default function Play() {
                 value={color}
                 options={[
                   { v: 'white', l: '♔ Weiß' },
-                  { v: 'random', l: '🎲 Zufall' },
+                  { v: 'random', l: 'Zufall' },
                   { v: 'black', l: '♚ Schwarz' },
                 ]}
                 onChange={setColor}
@@ -192,28 +240,36 @@ export default function Play() {
         </div>
         <div className="feature-grid">
           <div className="feature-tile" onClick={() => navigate('/local')}>
-            <div className="icon-box">👥</div>
+            <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
+              <Icon name="users" size={18} />
+            </div>
             <div className="grow">
               <div style={{ fontWeight: 650 }}>Zu zweit</div>
               <div className="tiny muted">Am selben Gerät gegeneinander, mit Uhr</div>
             </div>
           </div>
           <div className="feature-tile" onClick={() => navigate('/clock')}>
-            <div className="icon-box">⏱️</div>
+            <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
+              <Icon name="clock" size={18} />
+            </div>
             <div className="grow">
               <div style={{ fontWeight: 650 }}>Schachuhr</div>
               <div className="tiny muted">Fürs echte Brett – Handy in die Mitte legen</div>
             </div>
           </div>
           <div className="feature-tile" onClick={() => navigate('/import')}>
-            <div className="icon-box">📥</div>
+            <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
+              <Icon name="download" size={18} />
+            </div>
             <div className="grow">
               <div style={{ fontWeight: 650 }}>Partien importieren</div>
               <div className="tiny muted">Von Lichess, Chess.com oder als PGN analysieren</div>
             </div>
           </div>
           <div className="feature-tile" onClick={() => navigate('/games')}>
-            <div className="icon-box">🗂️</div>
+            <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
+              <Icon name="grid" size={18} />
+            </div>
             <div className="grow">
               <div style={{ fontWeight: 650 }}>Meine Partien</div>
               <div className="tiny muted">{games.length ? `${games.length} gespeichert` : 'Noch keine Partien'}</div>

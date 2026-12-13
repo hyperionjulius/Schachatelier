@@ -1,7 +1,7 @@
 services:
-  schachatelier:
+  selfchess:
     build: .
-    container_name: schachatelier
+    container_name: selfchess
     restart: unless-stopped
     ports:
       - "${PORT:-4848}:4848"

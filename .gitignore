@@ -7,5 +7,5 @@ release/
 .env
 *.sqlite*
 *.log
-/schachatelier.tar.gz
+/selfchess.tar.gz
 resources/engine/stockfish.exe

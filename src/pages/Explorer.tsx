@@ -85,7 +85,7 @@ export default function Explorer() {
       .catch((e: unknown) => {
         if (alive && !(e instanceof DOMException && e.name === 'AbortError')) {
           setMasters(null);
-          setMastersErr('Meisterexplorer benötigt den Schachatelier-Server mit Internetverbindung.');
+          setMastersErr('Meisterexplorer benötigt den SelfChess-Server mit Internetverbindung.');
         }
       })
       .finally(() => {
@@ -101,11 +101,11 @@ export default function Explorer() {
   const total = children.reduce((n, c) => n + c.count, 0);
 
   const courseHits = useMemo(() => {
-    const out: { courseId: string; course: string; line: string; lineId: string; emoji: string }[] = [];
+    const out: { courseId: string; course: string; line: string; lineId: string }[] = [];
     for (const c of allCourses())
       for (const l of c.lines) {
         const s = lineSans(l.pgn);
-        if (s.length > path.length && path.every((m, i) => s[i] === m)) out.push({ courseId: c.id, course: c.name, line: l.name, lineId: l.id, emoji: c.emoji });
+        if (s.length > path.length && path.every((m, i) => s[i] === m)) out.push({ courseId: c.id, course: c.name, line: l.name, lineId: l.id });
       }
     return out.slice(0, 6);
   }, [path]);
@@ -299,7 +299,7 @@ export default function Explorer() {
               </div>
               {courseHits.map((h) => (
                 <div key={h.courseId + h.lineId} className="engine-line" onClick={() => navigate(`/openings-train?course=${h.courseId}&mode=learn&line=${h.lineId}`)}>
-                  <span>{h.emoji}</span>
+                  <Icon name="book" size={14} className="dim" />
                   <span className="grow">
                     <b>{h.line}</b> <span className="dim">· {h.course}</span>
                   </span>

@@ -12,10 +12,10 @@ import Icon from '../components/Icon';
 import type { GameRecord } from '../lib/types';
 
 const SOURCE: Record<string, { emoji: string; color: string; label: string }> = {
-  local: { emoji: '👥', color: '#26c2a3', label: 'Zu zweit' },
-  lichess: { emoji: '🐴', color: '#e9ebee', label: 'Lichess' },
-  chesscom: { emoji: '♟️', color: '#81b64c', label: 'Chess.com' },
-  pgn: { emoji: '📄', color: '#a88865', label: 'PGN' },
+  local: { emoji: '2P', color: '#26c2a3', label: 'Zu zweit' },
+  lichess: { emoji: 'LI', color: '#9aa0a6', label: 'Lichess' },
+  chesscom: { emoji: 'CC', color: '#81b64c', label: 'Chess.com' },
+  pgn: { emoji: 'PG', color: '#a88865', label: 'PGN' },
 };
 
 /** Avatar für Partien, die nicht gegen einen Bot gespielt wurden */
@@ -47,7 +47,17 @@ export function PathPage() {
             <div key={l.n} className="card" style={{ borderColor: state === 'current' ? 'var(--accent)' : undefined, opacity: state === 'locked' ? 0.7 : 1 }}>
               <div className="row" style={{ gap: 14 }}>
                 <div className={`level-node ${state}`} style={{ width: 'auto' }}>
-                  <div className="dot">{l.icon}</div>
+                  <div
+                    className="dot"
+                    style={{
+                      fontSize: 15,
+                      fontWeight: 700,
+                      fontFamily: 'var(--font-display)',
+                      color: state === 'current' ? 'var(--bg)' : 'var(--text)',
+                    }}
+                  >
+                    {l.n}
+                  </div>
                 </div>
                 <div className="grow">
                   <div className="row" style={{ gap: 8 }}>
@@ -177,7 +187,9 @@ export function Games() {
         </div>
       ) : (
         <div className="card empty">
-          <div className="big">♟️</div>
+          <div className="big" style={{ color: 'var(--text-3)' }}>
+            <Icon name="grid" size={32} />
+          </div>
           <p>Noch keine Partien. Spiele gegen einen Bot oder importiere deine Partien von Lichess oder Chess.com.</p>
         </div>
       )}
@@ -222,9 +234,7 @@ export default function Profile() {
 
   const Bar = ({ theme, rate, att }: { theme: string; rate: number; att: number }) => (
     <div className="bar-row" style={{ cursor: 'pointer' }} onClick={() => navigate(`/puzzles/train?mode=theme&theme=${theme}`)} title={`${att} Versuche`}>
-      <span>
-        {THEMES[theme]?.icon} {THEMES[theme]?.name}
-      </span>
+      <span>{THEMES[theme]?.name}</span>
       <div className="bar">
         <div style={{ width: `${rate * 100}%`, background: rate >= 0.7 ? 'var(--accent)' : rate >= 0.5 ? 'var(--gold)' : 'var(--red)' }} />
       </div>
@@ -236,8 +246,18 @@ export default function Profile() {
     <div className="page">
       <div className="page-header">
         <div className="row" style={{ gap: 16 }}>
-          <div className="avatar xl" style={{ background: '#81c35a38', border: '1px solid #81c35a66' }}>
-            ♞
+          <div
+            className="avatar xl"
+            style={{
+              background: 'var(--panel-2)',
+              border: '1px solid var(--line-2)',
+              color: 'var(--accent)',
+              fontSize: 28,
+              fontWeight: 700,
+              fontFamily: 'var(--font-display)',
+            }}
+          >
+            {s.profile.name ? s.profile.name.trim().slice(0, 2).toUpperCase() : <Icon name="user" size={32} />}
           </div>
           <div>
             <h1>{s.profile.name || 'Mein Profil'}</h1>
@@ -246,6 +266,9 @@ export default function Profile() {
             </p>
           </div>
         </div>
+        <button className="btn" onClick={() => navigate('/onboarding')}>
+          <Icon name="target" size={16} /> Einstufungstest
+        </button>
       </div>
 
       <div className="grid grid-4">
@@ -286,11 +309,15 @@ export default function Profile() {
 
       <div className="grid grid-2 section">
         <div className="card">
-          <h3 style={{ marginBottom: 10 }}>💪 Stärken</h3>
+          <h3 className="row" style={{ gap: 8, marginBottom: 10 }}>
+            <Icon name="trophy" size={16} style={{ color: 'var(--accent)' }} /> Stärken
+          </h3>
           {best.length ? best.map((b) => <Bar key={b.theme} {...b} />) : <p className="small muted">Löse mehr Aufgaben, um deine Stärken zu sehen.</p>}
         </div>
         <div className="card">
-          <h3 style={{ marginBottom: 10 }}>🎯 Baustellen</h3>
+          <h3 className="row" style={{ gap: 8, marginBottom: 10 }}>
+            <Icon name="target" size={16} style={{ color: 'var(--gold)' }} /> Baustellen
+          </h3>
           {worst.length ? worst.map((b) => <Bar key={b.theme} {...b} />) : <p className="small muted">Noch nicht genug Daten.</p>}
         </div>
       </div>
@@ -306,11 +333,28 @@ export default function Profile() {
           {ACHIEVEMENTS.map((a) => {
             const got = s.achievements[a.id];
             return (
-              <div key={a.id} className="card" style={{ textAlign: 'center', opacity: got ? 1 : 0.45, filter: got ? 'none' : 'grayscale(1)' }}>
-                <div style={{ fontSize: 34 }}>{a.icon}</div>
-                <div style={{ fontWeight: 700, marginTop: 4 }}>{a.name}</div>
-                <div className="tiny muted">{a.desc}</div>
-                {got && <div className="tiny dim" style={{ marginTop: 4 }}>{new Date(got).toLocaleDateString('de-DE')}</div>}
+              <div key={a.id} className="card" style={{ opacity: got ? 1 : 0.5 }}>
+                <div className="spread" style={{ marginBottom: 8 }}>
+                  <div
+                    style={{
+                      width: 30,
+                      height: 30,
+                      borderRadius: 8,
+                      background: 'var(--panel-2)',
+                      border: `1px solid ${got ? 'var(--accent)' : 'var(--line-2)'}`,
+                      display: 'grid',
+                      placeItems: 'center',
+                      color: got ? 'var(--accent)' : 'var(--text-3)',
+                    }}
+                  >
+                    <Icon name={got ? 'check' : 'star'} size={15} />
+                  </div>
+                  {got && <span className="tiny dim">{new Date(got).toLocaleDateString('de-DE')}</span>}
+                </div>
+                <div style={{ fontWeight: 650 }}>{a.name}</div>
+                <div className="tiny muted" style={{ marginTop: 2 }}>
+                  {a.desc}
+                </div>
               </div>
             );
           })}

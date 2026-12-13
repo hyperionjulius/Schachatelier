@@ -113,9 +113,9 @@ export default function Settings() {
       if (!r.ok) throw new Error();
       setLichessTokenConfigured(true);
       setTokenInput('');
-      toast({ icon: '✅', title: 'Lichess-Token verschlüsselt gespeichert' });
+      toast({ icon: '✓', title: 'Lichess-Token verschlüsselt gespeichert' });
     } catch {
-      toast({ icon: '⚠️', title: 'Token konnte nicht gespeichert werden' });
+      toast({ icon: '!', title: 'Token konnte nicht gespeichert werden' });
     }
   };
 
@@ -124,9 +124,9 @@ export default function Settings() {
       const r = await fetch('/api/lichess/token', { method: 'DELETE' });
       if (!r.ok) throw new Error();
       setLichessTokenConfigured(false);
-      toast({ icon: '🗑️', title: 'Lichess-Token entfernt' });
+      toast({ icon: '✓', title: 'Lichess-Token entfernt' });
     } catch {
-      toast({ icon: '⚠️', title: 'Token konnte nicht entfernt werden' });
+      toast({ icon: '!', title: 'Token konnte nicht entfernt werden' });
     }
   };
 
@@ -140,7 +140,7 @@ export default function Settings() {
     const blob = new Blob([raw], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `schachatelier-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `selfchess-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
@@ -150,9 +150,9 @@ export default function Settings() {
       const data = JSON.parse(await file.text());
       if (!data.state) throw new Error();
       useStore.getState().importData(data.state);
-      toast({ icon: '✅', title: 'Daten importiert' });
+      toast({ icon: '✓', title: 'Daten importiert' });
     } catch {
-      toast({ icon: '⚠️', title: 'Import fehlgeschlagen', text: 'Die Datei ist kein gültiges Schachatelier-Backup.' });
+      toast({ icon: '!', title: 'Import fehlgeschlagen', text: 'Die Datei ist kein gültiges SelfChess-Backup.' });
     }
   };
 
@@ -474,7 +474,7 @@ export default function Settings() {
                 </>
               ) : (
                 <p className="small muted" style={{ marginTop: 8 }}>
-                  Läuft Schachatelier über deinen eigenen Docker-Server, werden Handy und PC hier automatisch über SQLite abgeglichen. In dieser Umgebung ist kein Sync-Server erreichbar.
+                  Läuft SelfChess über deinen eigenen Docker-Server, werden Handy und PC hier automatisch über SQLite abgeglichen. In dieser Umgebung ist kein Sync-Server erreichbar.
                 </p>
               )}
             </div>
@@ -512,7 +512,7 @@ export default function Settings() {
                   Aufgaben und Eröffnungsnamen stammen aus den offenen Datenbanken von lichess.org (CC0). Engine: Stockfish 19 (GPLv3) via stockfish.js. Brett: chessground (Lichess). Figuren: Lichess-Figurensets, Töne: Lichess.
                 </p>
                 <p className="tiny dim" style={{ marginTop: 10 }}>
-                  Schachatelier {__VERSION__} · Stand {new Date(__BUILT_AT__).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}
+                  SelfChess {__VERSION__} · Stand {new Date(__BUILT_AT__).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}
                 </p>
               </div>
             </div>
@@ -536,7 +536,7 @@ export default function Settings() {
                 const b = restore;
                 setRestore(null);
                 void restoreBackup(b).then(() => {
-                  toast({ icon: '✅', title: 'Backup geladen' });
+                  toast({ icon: '✓', title: 'Backup geladen' });
                   setBackups(null);
                 });
               }}
@@ -562,7 +562,7 @@ export default function Settings() {
               onClick={() => {
                 useStore.getState().reset();
                 setConfirmReset(false);
-                navigate('/onboarding', { replace: true });
+                navigate('/', { replace: true });
               }}
             >
               Löschen

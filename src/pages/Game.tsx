@@ -4,7 +4,7 @@ import type { Key } from '@lichess-org/chessground/types';
 import Board, { type DrawShape } from '../components/Board';
 import Icon from '../components/Icon';
 import MoveStrip from '../components/MoveStrip';
-import { Captured, Confetti, EvalBar, Modal, Seg } from '../components/ui';
+import { Captured, EvalBar, Modal } from '../components/ui';
 import MoveFeedbackCard from '../components/MoveFeedbackCard';
 import TutorDrawer from '../components/TutorDrawer';
 import { Avatar } from './Play';
@@ -33,10 +33,60 @@ function readDeskFocus(): DeskFocus {
   return 'balanced';
 }
 
+function FocusSvg({ expanded, size = 14 }: { expanded: boolean; size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      {expanded ? (
+        <>
+          <path d="M4 14h6v6" />
+          <path d="M20 10h-6V4" />
+          <path d="M14 10 21 3" />
+          <path d="M3 21l7-7" />
+        </>
+      ) : (
+        <>
+          <path d="M15 3h6v6" />
+          <path d="M9 21H3v-6" />
+          <path d="M21 3l-7 7" />
+          <path d="M3 21l7-7" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 interface Eval {
   cp: number;
   best: string;
   pv: string[];
+}
+
+interface PreviewState {
+  fens: string[];
+  sans: string[];
+  lastMoves: ([string, string] | null)[];
+  idx: number;
+  label: string;
+}
+
+interface DrillState {
+  fen: string;
+  bestUci: string;
+  bestSan: string;
+  status: 'asking' | 'checking' | 'solved' | 'retry';
+  triedFen?: string;
+  triedLast?: [string, string] | null;
+  note?: string;
 }
 
 function terminalEval(fen: string): number {
@@ -123,6 +173,8 @@ export default function Game({ botId }: { botId: string }) {
   const [deeperLoading, setDeeperLoading] = useState(false);
   const [tutorOpen, setTutorOpen] = useState(false);
   const [tutorPrompt, setTutorPrompt] = useState<string | null>(null);
+  const [preview, setPreview] = useState<PreviewState | null>(null);
+  const [drill, setDrill] = useState<DrillState | null>(null);
   const [deskFocus, setDeskFocus] = useState<DeskFocus>(readDeskFocus);
   const setFocus = (v: DeskFocus) => {
     setDeskFocus(v);
@@ -135,7 +187,6 @@ export default function Game({ botId }: { botId: string }) {
   const [confirmResign, setConfirmResign] = useState(false);
   const [eloChange, setEloChange] = useState<{ before: number; after: number } | null>(null);
   const [gameId] = useState(() => resume?.id ?? `g${Date.now()}`);
-  const [confetti, setConfetti] = useState(0);
   const evalCache = useRef(new Map<string, Eval>());
   const saved = useRef(false);
   const tcParsed = useMemo(() => parseTc(tc), [tc]);
@@ -151,7 +202,7 @@ export default function Game({ botId }: { botId: string }) {
   const botColor = opposite(myColor);
   const shownPly = viewPly ?? fens.length - 1;
   const shownFen = fens[shownPly];
-  const shownLast = shownPly > 0 ? [history[shownPly - 1].from, history[shownPly - 1].to] : null;
+  const shownLast: [string, string] | null = shownPly > 0 ? [history[shownPly - 1].from, history[shownPly - 1].to] : null;
 
   const evalFen = useCallback(async (f: string, depth = 12): Promise<Eval> => {
     const hit = evalCache.current.get(f);
@@ -172,6 +223,8 @@ export default function Game({ botId }: { botId: string }) {
       setOver({ result, reason });
       setCoach(null);
       setHintShapes([]);
+      setPreview(null);
+      setDrill(null);
       getEngine('bot').stop();
       const st = useStore.getState();
       const before = Math.round(st.playElo.r);
@@ -196,7 +249,6 @@ export default function Game({ botId }: { botId: string }) {
       setEloChange({ before, after: Math.round(useStore.getState().playElo.r) });
       if (userWon) {
         playSound('victory');
-        setConfetti((c) => c + 1);
         setChat(say(bot.lose));
       } else if (draw) {
         playSound('notify');
@@ -208,7 +260,7 @@ export default function Game({ botId }: { botId: string }) {
       checkAchievements();
       setTimeout(() => setShowResult(true), 700);
     },
-    [bot, myColor, gameId, opening, tc, courseId],
+    [bot, myColor, gameId, opening, tc, courseId, startFen],
   );
 
   const afterMove = useCallback(
@@ -221,6 +273,8 @@ export default function Game({ botId }: { botId: string }) {
       }
       moveSound(mv.san);
       setViewPly(null);
+      setPreview(null);
+      setDrill(null);
       setHintShapes([]);
       setVersion((v) => v + 1);
       const end = gameOverReason(game.current);
@@ -272,6 +326,27 @@ export default function Game({ botId }: { botId: string }) {
   useEffect(() => {
     void identifyOpening(fens).then((o) => o && setOpening(o.name));
   }, [fens]);
+
+  // ---------- Tastatur für Preview & Drill ----------
+  useEffect(() => {
+    if (!preview && !drill) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key === 'Escape') {
+        setPreview(null);
+        setDrill(null);
+      } else if (preview && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setPreview((p) => (p ? { ...p, idx: Math.max(0, p.idx - 1) } : null));
+      } else if (preview && e.key === 'ArrowRight') {
+        e.preventDefault();
+        setPreview((p) => (p ? { ...p, idx: Math.min(p.fens.length - 1, p.idx + 1) } : null));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [preview, drill]);
 
   // ---------- Uhr ----------
   useEffect(() => {
@@ -410,6 +485,112 @@ export default function Game({ botId }: { botId: string }) {
     [over, viewPly, coach, myColor, courseLines, assist, afterMove, evalFen, notation, bot],
   );
 
+  // ---------- Nicht-destruktiver "Stellung selbst lösen" Drill ----------
+  const startDrill = useCallback((fb: MoveFeedbackData) => {
+    setPreview(null);
+    setDrill({
+      fen: fb.beforeFen,
+      bestUci: fb.bestUci,
+      bestSan: fb.bestSan,
+      status: 'asking',
+    });
+  }, []);
+
+  const onDrillMove = useCallback(
+    async (from: string, to: string, promotion?: string) => {
+      if (!drill || drill.status !== 'asking') return;
+      const temp = new Chess(drill.fen);
+      let mv: Move;
+      try {
+        mv = temp.move({ from, to, promotion });
+      } catch {
+        return;
+      }
+      moveSound(mv.san);
+      const playedUci = from + to + (promotion ?? '');
+      const triedFen = temp.fen();
+      const triedLast: [string, string] = [mv.from, mv.to];
+
+      if (playedUci === drill.bestUci) {
+        setDrill({
+          ...drill,
+          status: 'solved',
+          triedFen,
+          triedLast,
+          note: `Stark gefunden – ${formatSan(mv.san, notation)} ist der stärkste Zug.`,
+        });
+        return;
+      }
+
+      setDrill({
+        ...drill,
+        status: 'checking',
+        triedFen,
+        triedLast,
+        note: 'Prüfe deinen Zug…',
+      });
+
+      const [beforeEval, afterEval] = await Promise.all([evalFen(drill.fen, 12), evalFen(triedFen, 12)]);
+      const sign = myColor === 'white' ? 1 : -1;
+      const loss = Math.max(0, Math.round(sign * (beforeEval.cp - afterEval.cp)));
+
+      setDrill((cur) => {
+        if (!cur || cur.triedFen !== triedFen) return cur;
+        if (loss <= 35) {
+          return {
+            ...cur,
+            status: 'solved',
+            note: `Gute Lösung – ${formatSan(mv.san, notation)} ist praktisch gleichwertig zu ${cur.bestSan}.`,
+          };
+        }
+        const lossText = (loss / 100).toFixed(2).replace('.', ',');
+        return {
+          ...cur,
+          status: 'retry',
+          note: `${formatSan(mv.san, notation)} verliert ${lossText} – versuch es noch einmal (stärker: ${cur.bestSan}).`,
+        };
+      });
+    },
+    [drill, evalFen, myColor, notation],
+  );
+
+  // ---------- Nicht-destruktive Varianten-Vorschau ----------
+  const startPreview = useCallback(
+    (uciMoves: string[], label: string, baseFen: string) => {
+      if (!uciMoves.length) return;
+      try {
+        const temp = new Chess(baseFen);
+        const pFens: string[] = [baseFen];
+        const pSans: string[] = [''];
+        const pLast: ([string, string] | null)[] = [null];
+        for (const u of uciMoves.slice(0, 12)) {
+          const parsed = parseUci(u);
+          let m: Move;
+          try {
+            m = temp.move(parsed);
+          } catch {
+            break;
+          }
+          pFens.push(temp.fen());
+          pSans.push(formatSan(m.san, notation));
+          pLast.push([m.from, m.to]);
+        }
+        if (pFens.length <= 1) return;
+        setDrill(null);
+        setPreview({
+          fens: pFens,
+          sans: pSans,
+          lastMoves: pLast,
+          idx: 1,
+          label,
+        });
+      } catch {
+        // ignore invalid FEN
+      }
+    },
+    [notation],
+  );
+
   const takeback = () => {
     getEngine('bot').stop();
     seq.current++;
@@ -419,6 +600,8 @@ export default function Game({ botId }: { botId: string }) {
     game.current.undo();
     if (turnColor(game.current.fen()) !== myColor && game.current.history().length) game.current.undo();
     setCoach(null);
+    setPreview(null);
+    setDrill(null);
     setHintShapes([]);
     setVersion((v) => v + 1);
   };
@@ -449,13 +632,6 @@ export default function Game({ botId }: { botId: string }) {
     } finally {
       setDeeperLoading(false);
     }
-  };
-
-  const previewLine = (uciMoves: string[]) => {
-    const first = uciMoves[0];
-    if (!first) return;
-    const { from, to } = parseUci(first);
-    setHintShapes([{ orig: from as Key, dest: to as Key, brush: 'paleBlue' }]);
   };
 
   const tutorLines = useMemo(() => {
@@ -489,16 +665,36 @@ export default function Game({ botId }: { botId: string }) {
   const userWon = over && over.result !== '1/2-1/2' && (over.result === '1-0') === (myColor === 'white');
   const lowTime = (c: Color) => tcParsed && clocks.current[c] < 20_000;
 
+  const boardFen = drill ? (drill.triedFen ?? drill.fen) : preview ? preview.fens[preview.idx] : shownFen;
+  const boardLast = drill ? (drill.triedLast ?? null) : preview ? preview.lastMoves[preview.idx] : shownLast;
+  const boardMovable: Color | null = drill
+    ? drill.status === 'asking'
+      ? myColor
+      : null
+    : preview
+      ? null
+      : over || viewPly !== null || coach?.blocking
+        ? null
+        : myColor;
+  const boardShapes = drill || preview ? [] : [...hintShapes, ...coachShapes];
+  const positionLabel = sans.length ? `Nach ${formatSan(sans[sans.length - 1], notation)}` : 'Startstellung';
+
   const Strip = ({ color, isBot }: { color: Color; isBot: boolean }) => (
     <div className="player-strip">
-      {isBot ? <Avatar bot={bot} /> : <div className="avatar" style={{ background: 'var(--panel-3)' }}>🙂</div>}
+      {isBot ? (
+        <Avatar bot={bot} />
+      ) : (
+        <div className="avatar" style={{ background: 'var(--panel-3)', color: 'var(--text-2)' }}>
+          <Icon name="user" size={16} />
+        </div>
+      )}
       <div className="grow">
         <div className="row" style={{ gap: 8 }}>
           <span className="name">{isBot ? bot.name : useStore.getState().profile.name || 'Du'}</span>
           <span className="sub">({isBot ? bot.elo : Math.round(useStore.getState().playElo.r)})</span>
           {isBot && thinking && <span className="spinner" style={{ width: 14, height: 14 }} />}
         </div>
-        <Captured fen={shownFen} color={color} />
+        <Captured fen={boardFen} color={color} />
       </div>
       {tcParsed && <div className={`clock ${turn === color && !over ? 'active' : ''} ${lowTime(color) ? 'low' : ''}`}>{fmtClock(clocks.current[color])}</div>}
     </div>
@@ -506,7 +702,6 @@ export default function Game({ botId }: { botId: string }) {
 
   return (
     <div className="page-studio">
-      <Confetti run={confetti} />
       <div className="desk" data-focus={deskFocus}>
         <div className="desk-tutor">
           <TutorDrawer
@@ -518,7 +713,11 @@ export default function Game({ botId }: { botId: string }) {
             opening={opening || undefined}
             moveComparison={moveFeedback}
             sessionKey={gameId}
-            onPreviewLine={previewLine}
+            focused={deskFocus === 'chat'}
+            onToggleFocus={() => setFocus(deskFocus === 'chat' ? 'balanced' : 'chat')}
+            hasMove={sans.length > 0}
+            positionLabel={positionLabel}
+            onPreviewLine={(uci, label) => startPreview(uci, label || 'Tutor-Variante', shownFen)}
             initialQuestion={tutorOpen ? null : tutorPrompt}
             onConsumeInitialQuestion={() => setTutorPrompt(null)}
           />
@@ -526,37 +725,97 @@ export default function Game({ botId }: { botId: string }) {
 
         <div className="desk-stage">
           <div className="desk-stage-inner">
-            <div className="desk-stage-bar">
-              <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                <span className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {opening || bot.name}
-                </span>
+            {preview && (
+              <div className="return-line">
+                <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                  <span className="small" style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    Variante am Brett: {preview.label}
+                  </span>
+                  <span className="tiny muted" style={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
+                    {preview.idx}/{preview.fens.length - 1}
+                    {preview.sans[preview.idx] ? ` · ${preview.sans[preview.idx]}` : ''}
+                  </span>
+                </div>
+                <div className="row" style={{ gap: 4, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={preview.idx <= 0}
+                    onClick={() => setPreview((p) => (p ? { ...p, idx: Math.max(0, p.idx - 1) } : null))}
+                    aria-label="Vorheriger Variantenzug"
+                  >
+                    <Icon name="left" size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={preview.idx >= preview.fens.length - 1}
+                    onClick={() => setPreview((p) => (p ? { ...p, idx: Math.min(p.fens.length - 1, p.idx + 1) } : null))}
+                    aria-label="Nächster Variantenzug"
+                  >
+                    <Icon name="right" size={14} />
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={() => setPreview(null)}>
+                    Zurück zur Partie (Esc)
+                  </button>
+                </div>
               </div>
-              <Seg<DeskFocus>
-                value={deskFocus}
-                options={[
-                  { v: 'balanced', l: 'Ausgewogen' },
-                  { v: 'chat', l: 'Tutor' },
-                  { v: 'moves', l: 'Züge' },
-                ]}
-                onChange={setFocus}
-              />
-            </div>
+            )}
+
+            {drill && (
+              <div className="return-line">
+                <span className="small" style={{ fontWeight: 550 }}>
+                  Stellung selbst lösen · {drill.note || 'Finde den besseren Zug'}
+                </span>
+                <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                  {drill.status === 'retry' && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() =>
+                        setDrill((d) =>
+                          d ? { ...d, status: 'asking', triedFen: undefined, triedLast: null, note: undefined } : null,
+                        )
+                      }
+                    >
+                      Nochmal
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-sm" onClick={() => setDrill(null)}>
+                    Zurück zur Partie (Esc)
+                  </button>
+                </div>
+              </div>
+            )}
 
             <Strip color={botColor} isBot />
             <div className="board-row">
               {showEval && assist && <EvalBar line={currentEval ? { cp: currentEval.cp } : undefined} orientation={myColor} />}
               <div className={`board-size ${showEval && assist ? '' : 'no-eval'}`}>
                 <Board
-                  fen={shownFen}
+                  fen={boardFen}
                   orientation={myColor}
-                  movable={over || viewPly !== null || coach?.blocking ? null : myColor}
-                  lastMove={shownLast}
-                  check={new Chess(shownFen).inCheck()}
-                  onMove={onMove}
-                  onNavigate={(d) => setViewPly(d === 'prev' ? Math.max(0, shownPly - 1) : shownPly + 1 >= fens.length - 1 ? null : shownPly + 1)}
-                  premovable={!assist}
-                  shapes={[...hintShapes, ...coachShapes]}
+                  movable={boardMovable}
+                  lastMove={boardLast}
+                  check={new Chess(boardFen).inCheck()}
+                  onMove={drill ? (f, t, p) => void onDrillMove(f, t, p) : onMove}
+                  onNavigate={(d) => {
+                    if (preview) {
+                      setPreview((p) =>
+                        p
+                          ? {
+                              ...p,
+                              idx: d === 'prev' ? Math.max(0, p.idx - 1) : Math.min(p.fens.length - 1, p.idx + 1),
+                            }
+                          : null,
+                      );
+                      return;
+                    }
+                    if (drill) return;
+                    setViewPly(d === 'prev' ? Math.max(0, shownPly - 1) : shownPly + 1 >= fens.length - 1 ? null : shownPly + 1);
+                  }}
+                  premovable={!assist && !preview && !drill}
+                  shapes={boardShapes}
                 />
               </div>
             </div>
@@ -566,33 +825,58 @@ export default function Game({ botId }: { botId: string }) {
               startFen={startFen}
               sans={sans}
               shown={shownPly}
-              onSelect={(i) => setViewPly(i >= fens.length - 1 ? null : Math.max(0, i))}
+              onSelect={(i) => {
+                setPreview(null);
+                setDrill(null);
+                setViewPly(i >= fens.length - 1 ? null : Math.max(0, i));
+              }}
             />
-
-            {assist && (moveFeedback || feedbackLoading) && (
-              <div className="desk-feedback-slot">
-                <MoveFeedbackCard
-                  feedback={moveFeedback}
-                  loading={feedbackLoading}
-                  deeperLoading={deeperLoading}
-                  onRetryPosition={takeback}
-                  onAskWhy={(fb) => {
-                    setTutorPrompt(`Warum war ${fb.playedSan} ${fb.label.toLowerCase()} und was spricht für ${fb.bestSan || 'die Alternative'}?`);
-                    if (window.innerWidth < 1180) setTutorOpen(true);
-                  }}
-                  onDeeper={() => void checkDeeper()}
-                  onPreviewLine={(uci) => previewLine(uci)}
-                />
-              </div>
-            )}
           </div>
         </div>
 
         <div className="desk-moves">
+          <div className="side-heading">
+            <div className="col" style={{ gap: 2, minWidth: 0 }}>
+              <h3 style={{ fontSize: 15, margin: 0 }}>Züge</h3>
+              {opening && (
+                <span className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {opening}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              className={`btn btn-ghost btn-icon btn-sm ${deskFocus === 'moves' ? 'on' : ''}`}
+              onClick={() => setFocus(deskFocus === 'moves' ? 'balanced' : 'moves')}
+              title={deskFocus === 'moves' ? 'Standardansicht' : 'Zugliste vergrößern'}
+              aria-label={deskFocus === 'moves' ? 'Zugliste verkleinern' : 'Zugliste vergrößern'}
+              aria-pressed={deskFocus === 'moves'}
+            >
+              <FocusSvg expanded={deskFocus === 'moves'} size={14} />
+            </button>
+          </div>
+
+          {assist && (moveFeedback || feedbackLoading) && (
+            <MoveFeedbackCard
+              feedback={moveFeedback}
+              loading={feedbackLoading}
+              deeperLoading={deeperLoading}
+              onRetryPosition={moveFeedback ? () => startDrill(moveFeedback) : undefined}
+              onAskWhy={(fb) => {
+                setTutorPrompt(`Warum war ${fb.playedSan} ${fb.label.toLowerCase()} und was spricht für ${fb.bestSan || 'die Alternative'}?`);
+                if (window.innerWidth < 1180) setTutorOpen(true);
+              }}
+              onDeeper={() => void checkDeeper()}
+              onPreviewLine={(uci, label, baseFen) => startPreview(uci, label, baseFen)}
+            />
+          )}
+
           {coach && coach.title && (
             <div className={`feedback ${coach.kind === 'blunder' ? 'bad' : coach.kind === 'deviation' ? 'warn' : 'info'} fade-in`} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
               <div className="row">
-                <div className="icon">{coach.kind === 'blunder' ? '!' : coach.kind === 'deviation' ? '📖' : '✓'}</div>
+                <div className="icon">
+                  {coach.kind === 'blunder' ? '!' : coach.kind === 'deviation' ? <Icon name="book" size={16} /> : <Icon name="check" size={16} />}
+                </div>
                 <div>
                   <h3>{coach.title}</h3>
                   <p>{coach.text}</p>
@@ -611,10 +895,12 @@ export default function Game({ botId }: { botId: string }) {
             </div>
           )}
 
-          <div className="card only-desktop fill" style={{ padding: 12 }}>
-            {opening && <div className="tiny dim" style={{ marginBottom: 8 }}>📖 {opening}</div>}
-            <div className="moves">
+          <div className="only-desktop fill" style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+            <div className="moves" style={{ flex: 1, minHeight: 0 }}>
               <div className="moves-grid">
+                <div className="num tiny dim" style={{ fontWeight: 600 }}>Nr.</div>
+                <div className="tiny dim" style={{ fontWeight: 600, padding: '2px 6px' }}>Weiß</div>
+                <div className="tiny dim" style={{ fontWeight: 600, padding: '2px 6px' }}>Schwarz</div>
                 {Array.from({ length: Math.ceil(sans.length / 2) }, (_, i) => (
                   <div key={i} style={{ display: 'contents' }}>
                     <div className="num">{i + 1}.</div>
@@ -622,7 +908,15 @@ export default function Game({ botId }: { botId: string }) {
                       const ply = i * 2 + k + 1;
                       if (ply > sans.length) return <div key={k} />;
                       return (
-                        <div key={k} className={`mv ${shownPly === ply ? 'active' : ''}`} onClick={() => setViewPly(ply === fens.length - 1 ? null : ply)}>
+                        <div
+                          key={k}
+                          className={`mv ${!preview && !drill && shownPly === ply ? 'active' : ''}`}
+                          onClick={() => {
+                            setPreview(null);
+                            setDrill(null);
+                            setViewPly(ply === fens.length - 1 ? null : ply);
+                          }}
+                        >
                           {formatSan(sans[ply - 1], notation)}
                         </div>
                       );
@@ -633,16 +927,44 @@ export default function Game({ botId }: { botId: string }) {
               {!sans.length && <div className="small dim" style={{ padding: 10 }}>{myColor === 'white' ? 'Du beginnst – viel Erfolg!' : `${bot.name} beginnt …`}</div>}
             </div>
             <div className="nav-buttons" style={{ marginTop: 8 }}>
-              <button className="btn btn-sm" onClick={() => setViewPly(0)}>
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  setPreview(null);
+                  setDrill(null);
+                  setViewPly(0);
+                }}
+              >
                 <Icon name="first" />
               </button>
-              <button className="btn btn-sm" onClick={() => setViewPly(Math.max(0, shownPly - 1))}>
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  setPreview(null);
+                  setDrill(null);
+                  setViewPly(Math.max(0, shownPly - 1));
+                }}
+              >
                 <Icon name="left" />
               </button>
-              <button className="btn btn-sm" onClick={() => setViewPly(shownPly + 1 >= fens.length - 1 ? null : shownPly + 1)}>
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  setPreview(null);
+                  setDrill(null);
+                  setViewPly(shownPly + 1 >= fens.length - 1 ? null : shownPly + 1);
+                }}
+              >
                 <Icon name="right" />
               </button>
-              <button className="btn btn-sm" onClick={() => setViewPly(null)}>
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  setPreview(null);
+                  setDrill(null);
+                  setViewPly(null);
+                }}
+              >
                 <Icon name="last" />
               </button>
             </div>
@@ -656,11 +978,14 @@ export default function Game({ botId }: { botId: string }) {
           </div>
 
           {course && (
-            <div className="card-flat small">
-              {course.emoji} Repertoire-Test: <b>{course.name}</b>
+            <div className="card-flat small row" style={{ gap: 6 }}>
+              <Icon name="book" size={14} />
+              <span>
+                Repertoire-Test: <b>{course.name}</b>
+              </span>
             </div>
           )}
-          {opening && <div className="tiny dim only-mobile">📖 {opening}</div>}
+          {opening && <div className="tiny dim only-mobile">{opening}</div>}
           {!over ? (
             <div className="board-controls">
               {assist && (
@@ -722,7 +1047,9 @@ export default function Game({ botId }: { botId: string }) {
       {showResult && over && (
         <Modal onClose={() => setShowResult(false)}>
           <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 56 }}>{userWon ? '🏆' : over.result === '1/2-1/2' ? '🤝' : '💪'}</div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 56, height: 56, borderRadius: 999, background: 'var(--panel-2)', border: '1px solid var(--line)', color: userWon ? 'var(--accent)' : 'var(--text-2)', marginBottom: 10 }}>
+              <Icon name={userWon ? 'trophy' : over.result === '1/2-1/2' ? 'handshake' : 'sword'} size={28} />
+            </div>
             <h2 style={{ fontSize: 26 }}>{userWon ? 'Du hast gewonnen!' : over.result === '1/2-1/2' ? 'Remis' : `${bot.name} gewinnt`}</h2>
             <p className="muted">
               {over.reason} · {over.result.replace('1/2-1/2', '½–½')}
@@ -760,7 +1087,12 @@ export default function Game({ botId }: { botId: string }) {
         opening={opening || undefined}
         moveComparison={moveFeedback}
         sessionKey={gameId}
-        onPreviewLine={previewLine}
+        hasMove={sans.length > 0}
+        positionLabel={positionLabel}
+        onPreviewLine={(uci, label) => {
+          setTutorOpen(false);
+          startPreview(uci, label || 'Tutor-Variante', shownFen);
+        }}
         initialQuestion={tutorOpen ? tutorPrompt : null}
         onConsumeInitialQuestion={() => setTutorPrompt(null)}
       />

@@ -1,11 +1,11 @@
-// Packt alles, was der Server zum Bauen braucht, in schachatelier.tar.gz
+// Packt alles, was der Server zum Bauen braucht, in selfchess.tar.gz
 // Ablauf: npm run pack → scp auf den Server → entpacken → docker compose up -d --build
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const OUT = path.resolve('schachatelier.tar.gz');
+const OUT = path.resolve('selfchess.tar.gz');
 const FILES = [
   'Dockerfile', 'docker-compose.yml', '.dockerignore', '.env.example',
   'package.json', 'package-lock.json', 'index.html', 'vite.config.ts',
@@ -22,7 +22,7 @@ if (missing.length) {
   process.exit(1);
 }
 
-const stage = mkdtempSync(path.join(os.tmpdir(), 'schachatelier-pack-'));
+const stage = mkdtempSync(path.join(os.tmpdir(), 'selfchess-pack-'));
 try {
   for (const f of FILES) cpSync(f, path.join(stage, f), { recursive: true });
 
