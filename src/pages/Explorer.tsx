@@ -85,7 +85,7 @@ export default function Explorer() {
       .catch((e: unknown) => {
         if (alive && !(e instanceof DOMException && e.name === 'AbortError')) {
           setMasters(null);
-          setMastersErr('Meisterexplorer benötigt den SelfChess-Server mit Internetverbindung.');
+          setMastersErr('Meisterexplorer benötigt den Schachatelier-Server mit Internetverbindung.');
         }
       })
       .finally(() => {

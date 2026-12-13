@@ -157,7 +157,7 @@ function pageMeta(path: string): { title: string; parent: string } {
     [/^\/settings$/, 'Einstellungen', '/'],
   ];
   for (const [re, title, parent] of rules) if (re.test(path)) return { title, parent };
-  return { title: 'SelfChess', parent: '/' };
+  return { title: 'Schachatelier', parent: '/' };
 }
 
 function route(path: string): ReactNode {
@@ -269,7 +269,7 @@ export default function App() {
   return (
     <div className={`app ${focus ? 'focus-mode' : ''} ${topbar ? 'has-topbar' : ''}`}>
       <header className="appbar">
-        <a className="brand" {...link('/')} aria-label="SelfChess Startseite">
+        <a className="brand" {...link('/')} aria-label="Schachatelier Startseite">
           <svg viewBox="0 0 28 28" width="26" height="26" aria-hidden>
             <rect x="1.5" y="1.5" width="25" height="25" rx="6" fill="#101416" stroke="#313d42" strokeWidth="1.5" />
             <rect x="6" y="6" width="8" height="8" rx="1.5" fill="#a3e6c1" />
@@ -278,7 +278,7 @@ export default function App() {
             <rect x="6" y="14" width="8" height="8" rx="1.5" fill="#252e32" />
           </svg>
           <span>
-            Self<b>Chess</b>
+            Schach<b>atelier</b>
           </span>
         </a>
         <nav className="appbar-nav" aria-label="Hauptnavigation">
