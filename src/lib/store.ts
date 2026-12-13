@@ -182,7 +182,7 @@ function writeItem(name: string, value: StorageValue<unknown>) {
     try {
       localStorage.setItem(name, JSON.stringify({ ...value, state: { ...st, games, puzzleLog: (st.puzzleLog ?? []).slice(0, 1500) } }));
     } catch (e) {
-      console.warn('SelfChess: Speichern fehlgeschlagen', e);
+      console.warn('Schachatelier: Speichern fehlgeschlagen', e);
     }
   }
 }

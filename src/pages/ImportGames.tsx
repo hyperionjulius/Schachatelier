@@ -68,7 +68,7 @@ export default function ImportGames() {
       <div className="page-header">
         <div>
           <h1>Partien importieren</h1>
-          <p>Hole deine echten Partien in SelfChess: Stockfish analysiert sie wie eine Bot-Partie, und deine Fehler werden zu persönlichen Trainingsaufgaben.</p>
+          <p>Hole deine echten Partien ins Schachatelier: Stockfish analysiert sie wie eine Bot-Partie, und deine Fehler werden zu persönlichen Trainingsaufgaben.</p>
         </div>
       </div>
 

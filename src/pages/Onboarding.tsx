@@ -92,7 +92,7 @@ export default function Onboarding() {
         <div className="hero" style={{ textAlign: 'center', padding: '44px 32px' }}>
           <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" style={{ width: 84, height: 84 }} />
           <h1 style={{ fontSize: 34, marginTop: 14 }}>
-            Willkommen bei Self<span style={{ color: 'var(--accent)' }}>Chess</span>
+            Willkommen im Schach<span style={{ color: 'var(--accent)' }}>atelier</span>
           </h1>
           <p className="muted" style={{ margin: '12px auto 24px', maxWidth: 460 }}>
             Dein persönlicher Schachtrainer: echte Taktikaufgaben, Eröffnungskurse mit verteilter Wiederholung, Bots mit Persönlichkeit und eine Partieanalyse, die aus deinen Fehlern Trainingsaufgaben macht.

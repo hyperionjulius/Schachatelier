@@ -241,7 +241,13 @@ async function fetchJsonWithTimeout<T>(url: string, init?: RequestInit, timeoutM
 }
 
 export async function getTutorStatus(): Promise<TutorStatus> {
-  const data = await fetchJsonWithTimeout<Partial<TutorStatus>>('/api/tutor/status', undefined, 2500);
+  const data = await fetchJsonWithTimeout<Partial<TutorStatus> & { cloudConfigured?: boolean }>('/api/tutor/status', undefined, 2500);
+  // Format des Node-Servers: { ok, cloudConfigured, model }
+  if (data && typeof data.cloudConfigured === 'boolean') {
+    return data.cloudConfigured
+      ? { available: true, mode: 'cloud', provider: 'OpenAI', model: data.model, label: `Cloud AI${data.model ? ` · ${data.model}` : ''}` }
+      : { available: true, mode: 'local', provider: 'Stockfish', label: 'Stockfish · lokal' };
+  }
   if (data && typeof data.mode === 'string') {
     const mode = data.mode === 'cloud' ? 'cloud' : 'local';
     return {
@@ -261,42 +267,57 @@ export async function getTutorStatus(): Promise<TutorStatus> {
 }
 
 export async function getTutorHistory(sessionKey: string): Promise<TutorMessage[]> {
-  const data = await fetchJsonWithTimeout<{ messages?: TutorMessage[] }>(
-    `/api/tutor/history?sessionKey=${encodeURIComponent(sessionKey)}`,
+  // Der Server erwartet den Parameter "session" und liefert "at" statt "createdAt"
+  const data = await fetchJsonWithTimeout<{ messages?: (Partial<TutorMessage> & { at?: number; evidence?: unknown })[] }>(
+    `/api/tutor/history?session=${encodeURIComponent(sessionKey)}`,
     undefined,
     2500,
   );
   if (data && Array.isArray(data.messages)) {
-    return data.messages;
+    return data.messages
+      .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string')
+      .map((m) => ({
+        id: String(m.id ?? `${m.at ?? Date.now()}-${m.role}`),
+        role: m.role as 'user' | 'assistant',
+        text: m.text as string,
+        createdAt: Number(m.createdAt ?? m.at ?? Date.now()),
+        source: m.source === 'cloud' ? 'cloud' : m.source === 'local' ? 'local' : undefined,
+        evidence: Array.isArray(m.evidence) ? (m.evidence as TutorEvidence[]) : [],
+      }));
   }
   return [];
 }
 
 export async function clearTutorHistory(sessionKey: string): Promise<void> {
   try {
-    await fetch(`/api/tutor/history?sessionKey=${encodeURIComponent(sessionKey)}`, { method: 'DELETE' });
+    await fetch(`/api/tutor/history?session=${encodeURIComponent(sessionKey)}`, { method: 'DELETE' });
   } catch {
     // offline/local mode
   }
 }
 
 export async function askTutor(payload: TutorAskPayload): Promise<TutorReply> {
-  const data = await fetchJsonWithTimeout<Partial<TutorReply>>(
+  const data = await fetchJsonWithTimeout<Partial<TutorReply> & { text?: string; evidence?: unknown }>(
     '/api/tutor/ask',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      // Der Server liest die Gesprächs-Kennung aus "session"
+      body: JSON.stringify({ ...payload, session: payload.sessionKey }),
     },
     12000,
   );
 
-  if (data && typeof data.reply === 'string' && data.reply.trim()) {
+  // Der Node-Server antwortet mit "text", ältere Varianten mit "reply"
+  const text = typeof data?.text === 'string' ? data.text : typeof data?.reply === 'string' ? data.reply : '';
+  // Lokale Antworten formuliert weiterhin der Client (wie bisher); vom Server kommt nur die Cloud-Antwort
+  if (data && text.trim() && data.source === 'cloud') {
     return {
-      reply: data.reply.trim(),
-      source: data.source === 'cloud' ? 'cloud' : 'local',
-      provider: data.provider,
-      evidence: Array.isArray(data.evidence) ? data.evidence : [],
+      reply: text.trim(),
+      source: 'cloud',
+      provider: data.provider ?? 'OpenAI',
+      // Klickbare Varianten (mit UCI-Zügen) baut der Client aus den eigenen Engine-Linien
+      evidence: Array.isArray(data.evidence) ? (data.evidence as TutorEvidence[]) : buildClientLocalReply(payload).evidence,
     };
   }
 

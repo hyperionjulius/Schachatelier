@@ -164,7 +164,7 @@ export const ALL_SQUARES: string[] = (() => {
 
 /** PGN aus SAN-Liste bauen */
 export function buildPgn(sans: string[], headers: Record<string, string> = {}, startFen?: string): string {
-  const h: Record<string, string> = { Event: 'SelfChess', Site: 'SelfChess', Date: new Date().toISOString().slice(0, 10).replace(/-/g, '.'), ...headers };
+  const h: Record<string, string> = { Event: 'Schachatelier', Site: 'Schachatelier', Date: new Date().toISOString().slice(0, 10).replace(/-/g, '.'), ...headers };
   if (startFen && startFen !== START_FEN) Object.assign(h, { SetUp: '1', FEN: startFen });
   const head = Object.entries(h).map(([k, v]) => `[${k} "${v}"]`).join('\n');
   const blackFirst = startFen ? startFen.split(' ')[1] === 'b' : false;
