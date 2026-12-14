@@ -14,3 +14,4 @@ services:
       OPENAI_BASE_URL: "${OPENAI_BASE_URL:-}"
       OPENAI_MODEL: "${OPENAI_MODEL:-}"
       APP_SECRET: "${APP_SECRET:-}"
+      PUBLIC_URL: "${PUBLIC_URL:-}"

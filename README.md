@@ -10,6 +10,7 @@ Selbstgehosteter Schachtrainer für Docker & Homeserver – kombiniert die Web/P
 - **Taktik & Endspiele:** 30.854 Offline-Lichess-Aufgaben (26 Rating-Bänder), 60+ Motive, Puzzle Storm, Koordinatentrainer, 11 Endspiel-Lektionen, Partiefehler-SRS.
 - **Blindschach & Visualisierung (`/blindfold`):** Verdecktes Spiel gegen Stockfish, DE/EN-SAN-Eingabe, gesprochene Züge, „Kurz zeigen“ (3,5 s), Felder-Abfrage und interaktive Stellungsrekonstruktion.
 - **Analyse & Partie-Review:** Varianten-Analysebrett (Stockfish 19 WASM, MultiPV 3), Chess.com-ähnliches Game Review, PGN/Lichess/Chess.com-Import.
+- **Lichess-Integration (`/lichess`):** Konto per Lichess-Anmeldung (OAuth/PKCE) oder persönlichem Token verbinden; Wertungen und Wertungsverlauf; echte Partien über die Board-API (Gegnersuche ab Schnellschach, Freunde herausfordern inkl. Blitz, Lichess-KI Stufe 1–8, Fernschach) mit Uhr, Remis/Zurücknahme/Aufgabe, Chat und Blind-/Sprachmodus; eingehende Herausforderungen; gewertete Lichess-Aufgaben; Repertoire als private Lichess-Studie; Lichess-TV mit Stockfish und Sprachkommentar. Nach jeder Partie automatische Auswertung, Fehler ins Training, Repertoire-Check. **Fair Play:** Während einer Echtzeitpartie sind Engine, Tutor, Eröffnungsbaum und Training in der ganzen App gesperrt (Browser und Server).
 - **Homeserver-Sync & SQLite:** Node-24-Backend mit SQLite (`/data/selfchess.sqlite`, abwärtskompatibel zu bestehenden `schachatelier.sqlite`-Datenbanken), automatischem Geräte-Sync (`/sync/*`), 7-Tage-rollierenden Backups, Online-SQLite-Backup-Download (`/api/backup/download`) und AES-256-GCM-Verschlüsselung für optionale Tokens.
 
 ## Schnellstart mit Docker (Homeserver)
@@ -40,6 +41,10 @@ sudo docker compose up -d --build --remove-orphans
 Updates: dieselben Schritte wiederholen – `data/` bleibt erhalten.
 
 **Umstieg von SelfChess:** Beim ersten Start übernimmt der Server den alten Sync-Stand aus `data/` (`state.json`, `backup-*.json`) automatisch in die SQLite-Datenbank. Die Originaldateien bleiben als Sicherung liegen, Vorhandenes wird nie überschrieben. Browser unter derselben Adresse behalten ihren lokalen Stand ohnehin (gleicher Speicherschlüssel).
+
+### Lichess verbinden
+
+In der App unter **Lichess** auf „Bei Lichess anmelden“ tippen. Lichess leitet danach zu `<App-Adresse>/api/lichess/oauth/callback` zurück – eine App-Registrierung ist nicht nötig. Läuft die App hinter einem Reverse Proxy, `PUBLIC_URL` in `.env` setzen. Alternativ einen persönlichen Token mit den Rechten `board:play`, `challenge:read/write`, `puzzle:read/write`, `study:read/write` eintragen. Der Token liegt AES-256-GCM-verschlüsselt in SQLite und verlässt den Server nie; Live-Partien laufen über Server-Sent Events vom Server zum Browser.
 
 > **Sicherheitshinweis:** Wie bei SelfChess ist der Container für den Einsatz im Heimnetzwerk (LAN / VPN / Tailscale) oder hinter einem passwortgeschützten Reverse Proxy (z. B. Caddy, Traefik, Nginx Proxy Manager) gedacht.
 

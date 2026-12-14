@@ -138,6 +138,8 @@ export class Engine {
   }
 
   async search(fen: string, opts: SearchOptions = {}): Promise<SearchResult> {
+    // Fair-Play-Sperre: während einer Lichess-Partie rechnet die Engine nicht
+    if (engineLocked) return { bestmove: '', lines: [], fen };
     await this.init();
     return new Promise((resolve) => {
       this.queue.push({ fen, opts, resolve });
@@ -158,6 +160,17 @@ export class Engine {
 }
 
 const engines: Record<string, Engine> = {};
+let engineLocked = false;
+
+/** Sperrt (oder entsperrt) alle Engines – laufende Suchen werden sofort abgebrochen. */
+export function setEngineLock(locked: boolean) {
+  engineLocked = locked;
+  if (locked) for (const e of Object.values(engines)) e.stop();
+}
+
+export function isEngineLocked() {
+  return engineLocked;
+}
 export function getEngine(name: 'analysis' | 'bot' | 'review' = 'analysis'): Engine {
   if (!engines[name]) engines[name] = new Engine();
   return engines[name];

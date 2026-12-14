@@ -116,6 +116,9 @@ export default function Puzzles() {
               </span>
             )}
           </button>
+          <button type="button" className="btn btn-sm" onClick={() => navigate('/lichess/puzzles')}>
+            <Icon name="globe" size={14} /> Lichess-Aufgaben (gewertet)
+          </button>
           <button type="button" className="btn btn-sm" onClick={() => navigate('/coordinates')}>
             <Icon name="grid" size={14} /> Koordinaten
           </button>

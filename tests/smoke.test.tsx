@@ -96,6 +96,7 @@ const ROUTES = [
   '/games', '/analysis', '/analysis?fen=r1bqkbnr%2Fpppp1ppp%2F2n5%2F4p3%2F4P3%2F5N2%2FPPPP1PPP%2FRNBQKB1R%20w%20KQkq%20-%202%203',
   '/endgames', '/endgames/kq-k', '/endgames/square', '/profile', '/path', '/settings',
   '/local', '/clock', '/import', '/blindfold', '/play/lina?color=white&tc=5%2B3&assist=1',
+  '/lichess', '/lichess/puzzles', '/lichess/tv', '/lichess/game/abcdefgh',
 ];
 
 describe('SelfChess Rauchtest', () => {
@@ -165,6 +166,37 @@ describe('SelfChess Rauchtest', () => {
     expect(list[0].game.botName).toBe('Anna');
     expect(list[1].game.userColor).toBe('white');
     expect(list.every((c) => playable(c.game))).toBe(true);
+  });
+
+  it('Sprachzüge und Repertoire-Abgleich', async () => {
+    const { spokenToMove } = await import('../src/lib/voiceMoves');
+    expect(spokenToMove('Springer f drei')).toBe('Sf3');
+    expect(spokenToMove('e vier')).toBe('e4');
+    expect(spokenToMove('Läufer schlägt c sechs')).toBe('Lxc6');
+    expect(spokenToMove('kurze Rochade')).toBe('O-O');
+    expect(spokenToMove('e acht Dame')).toBe('e8=D');
+    const { checkRepertoire } = await import('../src/lib/repertoireCheck');
+    const { useStore } = await import('../src/lib/store');
+    useStore.getState().saveCourse({
+      id: 'rep-test', name: 'Mein Italienisch', side: 'white', level: 1, eco: 'C50', emoji: '', color: '#888', tagline: '', description: '', ideas: [], custom: true,
+      lines: [{ id: 'l1', name: 'Giuoco', pgn: 'e4 e5 Nf3 Nc6 Bc4 Bc5' }],
+    });
+    const dev = checkRepertoire(new Chess().fen(), ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5'], 'white');
+    expect(dev.deviation?.byUser).toBe(true);
+    expect(dev.deviation?.expected).toEqual(['Bc4']);
+    expect(dev.inBook).toBe(4);
+    const opp = checkRepertoire(new Chess().fen(), ['e4', 'c5'], 'white');
+    expect(opp.deviation?.byUser).toBe(false);
+  });
+
+  it('Lichess-Aufgabe wird umgerechnet', async () => {
+    const { lichessToPuzzle } = await import('../src/pages/LichessPuzzles');
+    const p = lichessToPuzzle({
+      game: { id: 'g', pgn: 'e4 e5 Nf3 Nc6 Bc4 Nd4', players: [] },
+      puzzle: { id: 'p1', rating: 1200, plays: 1, solution: ['f3e5', 'd8g5'], themes: ['fork'], initialPly: 5 },
+    });
+    expect(p?.moves).toEqual(['c6d4', 'f3e5', 'd8g5']);
+    expect(p?.fen.split(' ')[1]).toBe('b');
   });
 
   it('Aufgabe wird gewertet', async () => {

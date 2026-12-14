@@ -10,15 +10,14 @@ import { Avatar } from './Play';
 import { gameLink } from './Game';
 import { opponentAvatar } from './Profile';
 import { botById } from '../lib/bots';
-import { analyzeGame, CLS, CLS_HEX, explainMove } from '../lib/review';
+import { CLS, CLS_HEX, explainMove } from '../lib/review';
+import { reviewAndStore } from '../lib/autoReview';
 import { formatEval, getEngine, lineToCp, winPercent } from '../lib/engine';
 import { useStore } from '../lib/store';
 import { navigate } from '../lib/router';
 import { formatSan, moveToUci, START_FEN } from '../lib/chess';
-import { newCard } from '../lib/srs';
 import { moveSound, playSound } from '../lib/sound';
-import { checkAchievements } from '../lib/achievements';
-import type { Classification, MistakeCard, ReviewData, ReviewMove } from '../lib/types';
+import type { Classification, ReviewData, ReviewMove } from '../lib/types';
 
 const SHOWN: Classification[] = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'];
 
@@ -63,23 +62,10 @@ export default function Review({ id }: { id: string }) {
   useEffect(() => {
     if (!game || review || started.current) return;
     started.current = true;
-    void analyzeGame(game.startFen, game.sans, (d, t, p) => {
+    void reviewAndStore(game, (d, t, p) => {
       setProgress(d / t);
       setPartial(p);
-    }).then((r) => {
-      setReview(r);
-      const st = useStore.getState();
-      st.updateGame(game.id, { review: r });
-      st.addXp(10);
-      // Eigene Fehler werden zu Trainingsaufgaben
-      const myColor = game.userColor === 'white' ? 'w' : 'b';
-      const cards: MistakeCard[] = r.moves
-        .filter((m) => m.color === myColor && (m.cls === 'mistake' || m.cls === 'blunder' || m.cls === 'miss') && m.best)
-        .map((m) => ({ id: `${game.id}-${m.ply}`, fen: m.fenBefore, played: m.san, best: m.best, bestSan: m.bestSan, gameId: game.id, cls: m.cls, date: Date.now(), card: newCard() }));
-      // Partien zu zweit: beide Seiten sind „du“ – daraus keine persönlichen Aufgaben machen
-      if (cards.length && game.source !== 'local') st.addMistakes(cards);
-      checkAchievements();
-    });
+    }).then(setReview);
   }, [game, review]);
 
   const total = fens.length - 1;

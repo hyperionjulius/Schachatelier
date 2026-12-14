@@ -3,13 +3,17 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { openDatabase } from './db.mjs';
-import { createLichessClient } from './lichess.mjs';
+import { createLichessClient, setTokenMeta } from './lichess.mjs';
+import { httpError, openSse, openStream, ndjson } from './lichessApi.mjs';
+import { createLichessLive } from './lichessLive.mjs';
+import { createLichessOAuth } from './lichessOAuth.mjs';
 import { askTutor } from './tutor.mjs';
 
 const SYNC_FILE_RE = /^(state|backup-[0-6]|backup-vor-wiederherstellung)\.json$/;
 const MAX_SYNC_BYTES = 32 * 1024 * 1024; // 32 MiB
 const MAX_JSON_BYTES = 1 * 1024 * 1024; // 1 MiB
 const LICHESS_TOKEN_SECRET = 'lichess_token';
+const FAIR_PLAY_MESSAGE = 'Fair-Play-Sperre: Während einer laufenden Lichess-Partie sind Tutor, Engine und Eröffnungsbaum gesperrt.';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -148,7 +152,146 @@ export function createAppServer({ dataDir = path.resolve('data'), distDir = path
   const db = openDatabase(dataDir, env);
   importLegacySyncFiles(db, path.resolve(dataDir), log);
   const lichess = createLichessClient({ db, fetchImpl });
+  const live = createLichessLive({ db, fetchImpl, log });
+  const onTokenChanged = () => {
+    lichess.clearAccountCache();
+    live.reset();
+  };
+  const oauth = createLichessOAuth({ db, fetchImpl, env, onToken: onTokenChanged });
+  const tvStreams = new Set();
   const resolvedDist = path.resolve(distDir);
+
+  const noStore = { 'Cache-Control': 'no-store' };
+
+  /** Live-Übertragung eines Lichess-TV-Kanals an den Browser weiterreichen */
+  async function streamTv(req, res, channel) {
+    if (!/^[a-zA-Z]{3,20}$/.test(channel)) throw httpError(400, 'Ungültiger Kanal');
+    const ctrl = new AbortController();
+    tvStreams.add(ctrl);
+    const sse = openSse(req, res, () => ctrl.abort());
+    try {
+      const upstream = await openStream(fetchImpl, channel === 'best' ? '/api/tv/feed' : `/api/tv/${channel}/feed`, { signal: ctrl.signal });
+      for await (const msg of ndjson(upstream)) sse.send(msg?.t === 'featured' ? 'featured' : 'fen', msg?.d ?? msg);
+      sse.send('end', {});
+    } catch (err) {
+      if (!ctrl.signal.aborted) sse.send('error', { message: err?.message || 'Lichess-TV nicht erreichbar' });
+    } finally {
+      tvStreams.delete(ctrl);
+      sse.end();
+    }
+  }
+
+  /** Alle /api/lichess/…-Routen der Live-Integration. Liefert false, wenn die Route nicht passt. */
+  async function handleLichessRoute({ req, res, method, pathname, url }) {
+    let m;
+    if (method === 'GET' && pathname === '/api/lichess/status') {
+      const configured = Boolean(db.getSecret(LICHESS_TOKEN_SECRET));
+      let account = { configured };
+      if (configured) {
+        try {
+          account = await lichess.account({ fresh: url.searchParams.get('fresh') === '1' });
+        } catch (err) {
+          account = { configured: true, valid: null, error: err.message };
+        }
+      }
+      sendJson(res, 200, { ok: true, ...account, live: live.snapshot() }, noStore);
+      return true;
+    }
+    if (method === 'GET' && pathname === '/api/lichess/oauth/start') {
+      res.writeHead(302, { Location: oauth.start(req), ...noStore });
+      res.end();
+      return true;
+    }
+    if (method === 'GET' && pathname === '/api/lichess/oauth/callback') {
+      const target = await oauth.callback(url);
+      res.writeHead(302, { Location: target, ...noStore });
+      res.end();
+      return true;
+    }
+    if (method === 'GET' && pathname === '/api/lichess/events') {
+      let unsubscribe = () => {};
+      const sse = openSse(req, res, () => unsubscribe());
+      unsubscribe = live.subscribe(sse.send);
+      return true;
+    }
+    if (pathname === '/api/lichess/seek') {
+      if (method === 'POST') {
+        const result = await live.startSeek(await readJsonBody(req));
+        sendJson(res, 200, result, noStore);
+        return true;
+      }
+      if (method === 'DELETE') {
+        sendJson(res, 200, live.cancelSeek(), noStore);
+        return true;
+      }
+    }
+    if (method === 'POST' && pathname === '/api/lichess/challenge') {
+      sendJson(res, 200, await live.challengeUser(await readJsonBody(req)), noStore);
+      return true;
+    }
+    if (method === 'POST' && pathname === '/api/lichess/challenge/ai') {
+      sendJson(res, 200, await live.challengeAi(await readJsonBody(req)), noStore);
+      return true;
+    }
+    if (method === 'POST' && (m = pathname.match(/^\/api\/lichess\/challenge\/([a-zA-Z0-9]{8})\/(accept|decline|cancel)$/))) {
+      sendJson(res, 200, await live.challengeAction(m[1], m[2]), noStore);
+      return true;
+    }
+    if (method === 'GET' && (m = pathname.match(/^\/api\/lichess\/game\/([a-zA-Z0-9]{8})\/stream$/))) {
+      let unsubscribe = () => {};
+      const sse = openSse(req, res, () => unsubscribe());
+      unsubscribe = live.subscribeGame(m[1], sse.send);
+      return true;
+    }
+    if (method === 'POST' && (m = pathname.match(/^\/api\/lichess\/game\/([a-zA-Z0-9]{8})\/(move|resign|abort|draw|takeback|claim-victory|claim-draw|chat)$/))) {
+      const body = await readJsonBody(req);
+      const arg = m[2] === 'move' ? body.uci : m[2] === 'chat' ? body.text : body.accept;
+      sendJson(res, 200, await live.gameAction(m[1], m[2], arg), noStore);
+      return true;
+    }
+    if (method === 'GET' && (m = pathname.match(/^\/api\/lichess\/export\/([a-zA-Z0-9]{8})$/))) {
+      sendJson(res, 200, { ok: true, game: await lichess.exportGame(m[1]) }, noStore);
+      return true;
+    }
+    if (method === 'GET' && pathname === '/api/lichess/playing') {
+      sendJson(res, 200, { ok: true, ...(await lichess.playing()) }, noStore);
+      return true;
+    }
+    if (method === 'GET' && pathname === '/api/lichess/puzzles') {
+      const data = await lichess.puzzleBatch({
+        angle: url.searchParams.get('angle') || 'mix',
+        difficulty: url.searchParams.get('difficulty') || 'normal',
+        nb: url.searchParams.get('nb') || 10,
+      });
+      sendJson(res, 200, { ok: true, ...data }, noStore);
+      return true;
+    }
+    if (method === 'POST' && pathname === '/api/lichess/puzzles/solve') {
+      sendJson(res, 200, { ok: true, ...(await lichess.puzzleSolve(await readJsonBody(req))) }, noStore);
+      return true;
+    }
+    if (method === 'GET' && pathname === '/api/lichess/puzzles/daily') {
+      sendJson(res, 200, { ok: true, ...(await lichess.puzzleDaily()) }, noStore);
+      return true;
+    }
+    if (method === 'GET' && pathname === '/api/lichess/puzzles/dashboard') {
+      sendJson(res, 200, { ok: true, ...(await lichess.puzzleDashboard(url.searchParams.get('days') || 30)) }, noStore);
+      return true;
+    }
+    if (method === 'POST' && pathname === '/api/lichess/study') {
+      sendJson(res, 200, { ok: true, ...(await lichess.exportStudy(await readJsonBody(req, 4 * 1024 * 1024))) }, noStore);
+      return true;
+    }
+    if (method === 'GET' && pathname === '/api/lichess/tv/channels') {
+      sendJson(res, 200, { ok: true, channels: await lichess.tvChannels() }, { 'Cache-Control': 'no-store' });
+      return true;
+    }
+    if (method === 'GET' && (m = pathname.match(/^\/api\/lichess\/tv\/([a-zA-Z]+)\/stream$/))) {
+      await streamTv(req, res, m[1]);
+      return true;
+    }
+    return false;
+  }
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -252,6 +395,7 @@ export function createAppServer({ dataDir = path.resolve('data'), distDir = path
       }
 
       if (method === 'POST' && pathname === '/api/tutor/ask') {
+        if (live.lock()) throw httpError(423, FAIR_PLAY_MESSAGE);
         const body = await readJsonBody(req);
         const sessionKey = String(body.session || 'default').slice(0, 128);
         const question = typeof body.question === 'string' ? body.question.trim() : '';
@@ -307,6 +451,7 @@ export function createAppServer({ dataDir = path.resolve('data'), distDir = path
 
       // Lichess endpoints
       if (method === 'GET' && pathname === '/api/lichess/explore') {
+        if (live.lock()) throw httpError(423, FAIR_PLAY_MESSAGE);
         const result = await lichess.explore({
           fen: url.searchParams.get('fen') || '',
           db: url.searchParams.get('db') || 'masters',
@@ -336,16 +481,27 @@ export function createAppServer({ dataDir = path.resolve('data'), distDir = path
             return;
           }
           db.setSecret(LICHESS_TOKEN_SECRET, token);
+          setTokenMeta(db, { via: 'token', at: Date.now(), expiresAt: null });
+          onTokenChanged();
           sendJson(res, 200, { ok: true, configured: true }, { 'Cache-Control': 'no-store' });
           return;
         }
         if (method === 'DELETE') {
+          const old = db.getSecret(LICHESS_TOKEN_SECRET);
           db.deleteSecret(LICHESS_TOKEN_SECRET);
+          setTokenMeta(db, null);
+          onTokenChanged();
+          if (url.searchParams.get('revoke') === '1') await oauth.revoke(old);
           sendJson(res, 200, { ok: true, configured: false }, { 'Cache-Control': 'no-store' });
           return;
         }
         sendJson(res, 405, { error: 'Method not allowed' }, { 'Cache-Control': 'no-store' });
         return;
+      }
+
+      if (pathname.startsWith('/api/lichess/')) {
+        const handled = await handleLichessRoute({ req, res, method, pathname, url });
+        if (handled) return;
       }
 
       // SQLite backup download
@@ -426,6 +582,9 @@ export function createAppServer({ dataDir = path.resolve('data'), distDir = path
   });
 
   async function close() {
+    live.close();
+    for (const ctrl of tvStreams) ctrl.abort();
+    server.closeAllConnections?.();
     await new Promise((resolve) => {
       if (!server.listening) {
         resolve();

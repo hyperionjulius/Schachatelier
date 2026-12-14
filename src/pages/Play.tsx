@@ -239,6 +239,15 @@ export default function Play() {
           <h2>Mehr zum Spielen</h2>
         </div>
         <div className="feature-grid">
+          <div className="feature-tile" onClick={() => navigate('/lichess')}>
+            <div className="icon-box" style={{ background: 'var(--accent-soft)', border: '1px solid var(--line-2)', color: 'var(--accent)' }}>
+              <Icon name="globe" size={18} />
+            </div>
+            <div className="grow">
+              <div style={{ fontWeight: 650 }}>Auf Lichess spielen</div>
+              <div className="tiny muted">Echte Gegner, Freunde oder Lichess-KI – mit Auswertung danach</div>
+            </div>
+          </div>
           <div className="feature-tile" onClick={() => navigate('/local')}>
             <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
               <Icon name="users" size={18} />

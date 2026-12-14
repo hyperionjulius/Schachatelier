@@ -17,6 +17,7 @@ import { getEngine } from '../lib/engine';
 import { parseFlexibleSan, spokenChess } from '../lib/moveFeedback';
 import { moveSound, playSound } from '../lib/sound';
 import { useStore } from '../lib/store';
+import { navigate } from '../lib/router';
 
 type Mode = 'play' | 'quiz' | 'reconstruct';
 type PieceCode = 'wK' | 'wQ' | 'wR' | 'wB' | 'wN' | 'wP' | 'bK' | 'bQ' | 'bR' | 'bB' | 'bN' | 'bP';
@@ -415,7 +416,23 @@ export default function Blindfold() {
       <div className="page-header">
         <div>
           <h1>Blindschach & Visualisierung</h1>
-          <p>Trainiere Brettvorstellung ohne Figuren — mit Kurz-Blick, Felder-Abfrage und Stellungs-Rekonstruktion.</p>
+          <p>
+            Trainiere Brettvorstellung ohne Figuren — mit Kurz-Blick, Felder-Abfrage und Stellungs-Rekonstruktion.{' '}
+            <a
+              href="/lichess"
+              onClick={(e) => {
+                e.preventDefault();
+                try {
+                  localStorage.setItem('lichess-blind', '1');
+                } catch {
+                  // ignorieren
+                }
+                navigate('/lichess');
+              }}
+            >
+              Blind gegen echte Gegner auf Lichess spielen
+            </a>
+          </p>
         </div>
 
         <Seg<Mode>

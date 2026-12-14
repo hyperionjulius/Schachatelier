@@ -14,6 +14,7 @@ import { isDue } from '../lib/srs';
 import type { Puzzle } from '../lib/types';
 import { botById } from '../lib/bots';
 import { Avatar, ResumeCard } from './Play';
+import { LichessSummaryCard } from '../components/LichessConnect';
 import { opponentAvatar } from './Profile';
 
 function greeting() {
@@ -340,6 +341,7 @@ export default function Home() {
         </div>
 
         <div className="col" style={{ gap: 16 }}>
+          <LichessSummaryCard />
           {daily && (
             <div className="card tile" onClick={() => navigate('/puzzles/train?mode=daily')}>
               <div className="spread" style={{ marginBottom: 10 }}>

@@ -336,7 +336,7 @@ describe('SelfChess Server', () => {
     let exploreCalls = 0;
     mockFetchHandler = async (url, init) => {
       exploreCalls++;
-      if (String(url).startsWith('https://explorer.lichess.ovh/lichess')) {
+      if (String(url).startsWith('https://explorer.lichess.org/lichess')) {
         assert.equal(init.headers.Authorization, 'Bearer lip_secret_token_123');
         return new Response(JSON.stringify({ white: 10, draws: 5, black: 8, moves: [{ san: 'e4' }] }), {
           status: 200,

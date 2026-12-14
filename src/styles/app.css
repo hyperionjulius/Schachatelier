@@ -967,3 +967,8 @@ cg-board square.target-sq { box-shadow: inset 0 0 0 4px rgba(244, 183, 64, 0.95)
   .settings-rail::-webkit-scrollbar { display: none; }
   .settings-rail button, .settings-rail a { width: auto; flex: none; padding: 7px 12px; border-radius: 999px; white-space: nowrap; }
 }
+
+/* ---------- Lichess ---------- */
+/* Blind spielen: Figuren verdeckt, Felder und letzte Züge bleiben sichtbar */
+.board-blind cg-board piece { visibility: hidden; }
+.board-blind cg-board piece.ghost { visibility: hidden; }

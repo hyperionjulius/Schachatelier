@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type Rea
 import Icon from './components/Icon';
 import GameSetupModal from './components/GameSetupModal';
 import { drawer, useDrawerState } from './lib/drawer';
-import { Toasts } from './components/ui';
+import { Modal, Toasts } from './components/ui';
 import { goBack, match, navigate, useRoute } from './lib/router';
 import { useStore } from './lib/store';
 import { applyAppearance } from './lib/appearance';
@@ -29,12 +29,18 @@ import LocalGame from './pages/LocalGame';
 import ChessClock from './pages/ChessClock';
 import ImportGames from './pages/ImportGames';
 import Blindfold from './pages/Blindfold';
+import LichessHub from './pages/LichessHub';
+import LichessGame from './pages/LichessGame';
+import LichessPuzzles from './pages/LichessPuzzles';
+import LichessTv from './pages/LichessTv';
+import { onLichessEvent, startLichess, useLichess, type ChallengeInfo, type LiveGameInfo } from './lib/lichess';
+import { toast } from './components/ui';
 
 const NAV = [
   { to: '/', icon: 'home', label: 'Start', match: (p: string) => p === '/' || p === '/path' },
   { to: '/puzzles', icon: 'puzzle', label: 'Aufgaben', match: (p: string) => p.startsWith('/puzzles') || p === '/storm' || p === '/mistakes' || p === '/coordinates' },
   { to: '/openings', icon: 'book', label: 'Eröffnungen', match: (p: string) => p.startsWith('/opening') || p === '/explorer' || p.startsWith('/repertoire') },
-  { to: '/play', icon: 'bot', label: 'Spielen', match: (p: string) => p.startsWith('/play') || p.startsWith('/review') || p === '/games' || p === '/import' || p === '/local' || p === '/clock' },
+  { to: '/play', icon: 'bot', label: 'Spielen', match: (p: string) => p.startsWith('/play') || p.startsWith('/review') || p === '/games' || p === '/import' || p === '/local' || p === '/clock' || p.startsWith('/lichess') },
   { to: '/analysis', icon: 'chart', label: 'Analyse', match: (p: string) => p === '/analysis' },
   { to: '/blindfold', icon: 'eye', label: 'Blindschach', match: (p: string) => p === '/blindfold' },
   { to: '/endgames', icon: 'crown', label: 'Endspiele', match: (p: string) => p.startsWith('/endgames') },
@@ -44,6 +50,7 @@ const NAV = [
 /** Hauptnavigation in der Desktop-AppBar */
 const PRIMARY_NAV = [
   { to: '/play', icon: 'bot', label: 'Spielen', match: (p: string) => p.startsWith('/play') },
+  { to: '/lichess', icon: 'globe', label: 'Lichess', match: (p: string) => p.startsWith('/lichess') },
   { to: '/puzzles', icon: 'puzzle', label: 'Training', match: (p: string) => p.startsWith('/puzzles') || p === '/mistakes' },
   { to: '/openings', icon: 'book', label: 'Eröffnungen', match: (p: string) => p.startsWith('/opening') || p.startsWith('/repertoire') },
   { to: '/analysis', icon: 'chart', label: 'Analyse', match: (p: string) => p === '/analysis' },
@@ -85,6 +92,7 @@ const DESKTOP_MORE_ITEMS = DESKTOP_MORE_GROUPS.flatMap((g) => g.items);
 const BOTTOM = NAV.filter((n) => ['/', '/puzzles', '/openings', '/play'].includes(n.to));
 
 const MORE = [
+  { to: '/lichess', icon: 'globe', label: 'Lichess' },
   { to: '/analysis', icon: 'chart', label: 'Analyse' },
   { to: '/blindfold', icon: 'eye', label: 'Blindschach' },
   { to: '/endgames', icon: 'crown', label: 'Endspiele' },
@@ -114,8 +122,8 @@ const TABS: Record<string, ReactNode> = {
 
 /** Brett-Seiten: ohne untere Leiste, damit Brett und Steuerung den ganzen Platz bekommen */
 const FOCUS = (p: string) =>
-  !!match('/play/:bot', p) || !!match('/review/:id', p) || !!match('/endgames/:id', p) ||
-  ['/storm', '/clock', '/local', '/puzzles/train', '/mistakes', '/openings-train', '/analysis', '/coordinates', '/blindfold'].includes(p);
+  !!match('/play/:bot', p) || !!match('/review/:id', p) || !!match('/endgames/:id', p) || !!match('/lichess/game/:id', p) ||
+  ['/lichess/tv', '/lichess/puzzles', '/storm', '/clock', '/local', '/puzzles/train', '/mistakes', '/openings-train', '/analysis', '/coordinates', '/blindfold'].includes(p);
 
 /** Seitenwechsel aus der App-Hülle – die Scrollposition regelt App selbst (Hauptseiten merken sie sich) */
 const go = (to: string) => navigate(to, { keepScroll: true });
@@ -155,9 +163,39 @@ function pageMeta(path: string): { title: string; parent: string } {
     [/^\/endgames\//, 'Endspiel', '/endgames'],
     [/^\/path$/, 'Lernpfad', '/'],
     [/^\/settings$/, 'Einstellungen', '/'],
+    [/^\/lichess$/, 'Lichess', '/play'],
+    [/^\/lichess\/game\//, 'Lichess-Partie', '/lichess'],
+    [/^\/lichess\/puzzles$/, 'Lichess-Aufgaben', '/lichess'],
+    [/^\/lichess\/tv$/, 'Lichess-TV', '/lichess'],
   ];
   for (const [re, title, parent] of rules) if (re.test(path)) return { title, parent };
   return { title: 'Schachatelier', parent: '/' };
+}
+
+/** Während einer laufenden Lichess-Partie erreichbar (alles ohne Engine, Tutor oder Eröffnungswissen) */
+const LOCK_ALLOWED = (p: string) => p === '/' || p === '/settings' || p === '/profile' || p === '/path' || p === '/clock' || p.startsWith('/lichess');
+
+function FairPlayLock() {
+  const games = useLichess((s) => s.live.games);
+  const g = games.find((x) => x.speed !== 'correspondence') ?? games[0];
+  return (
+    <div className="page" style={{ maxWidth: 620 }}>
+      <div className="card col" style={{ gap: 12, alignItems: 'center', textAlign: 'center', marginTop: 30 }}>
+        <div style={{ width: 56, height: 56, borderRadius: 999, display: 'grid', placeItems: 'center', background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--gold)' }}>
+          <Icon name="lock" size={26} />
+        </div>
+        <h2>Fair-Play-Sperre</h2>
+        <p className="muted">
+          Du spielst gerade eine Partie auf Lichess. Bis sie vorbei ist, sind Engine, Tutor, Eröffnungsbaum und Training gesperrt – Lichess verbietet jede Hilfe von außen.
+        </p>
+        {g && (
+          <button className="btn btn-primary btn-lg" onClick={() => navigate(`/lichess/game/${g.gameId}`)}>
+            <Icon name="play" /> Zurück zur Partie
+          </button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function route(path: string): ReactNode {
@@ -184,6 +222,10 @@ function route(path: string): ReactNode {
   if (path === '/path') return <PathPage />;
   if (path === '/settings') return <Settings />;
   if (path === '/onboarding') return <Onboarding />;
+  if (path === '/lichess') return <LichessHub />;
+  if (path === '/lichess/puzzles') return <LichessPuzzles />;
+  if (path === '/lichess/tv') return <LichessTv />;
+  if ((p = match('/lichess/game/:id', path))) return <LichessGame key={p.id} id={p.id} />;
   return (
     <div className="page empty">
       <div className="big">
@@ -203,6 +245,9 @@ export default function App() {
   const [setupOpen, setSetupOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const drawerState = useDrawerState();
+  const fairPlayLock = useLichess((s) => s.live.lock);
+  const locked = fairPlayLock && !LOCK_ALLOWED(path);
+  const [incoming, setIncoming] = useState<ChallengeInfo | null>(null);
   const isTab = !!TABS[path];
   const isSettings = path === '/settings';
   const isSessionRoute = !isTab && !isSettings;
@@ -212,7 +257,7 @@ export default function App() {
   const [preserved, setPreserved] = useState<{ url: string; node: ReactNode } | null>(() =>
     isSessionRoute ? { url, node: route(path) } : null,
   );
-  if (isSessionRoute && preserved?.url !== url) {
+  if (isSessionRoute && !locked && preserved?.url !== url) {
     setPreserved({ url, node: route(path) });
   } else if (isTab && preserved !== null) {
     setPreserved(null);
@@ -221,6 +266,28 @@ export default function App() {
   const current = useRef(path);
 
   useEffect(() => applyAppearance(boardTheme, pieceSet), [boardTheme, pieceSet]);
+
+  // Lichess: Live-Kanal öffnen, neue Partien direkt öffnen, Herausforderungen melden
+  useEffect(() => {
+    startLichess();
+    return onLichessEvent((event, data) => {
+      if (event === 'gameStart') {
+        const { game, initial } = data as { game: LiveGameInfo; initial: boolean };
+        if (initial || !game?.gameId) return;
+        if (location.pathname !== `/lichess/game/${game.gameId}`) {
+          toast({ icon: '♞', title: 'Lichess-Partie beginnt', text: game.opponent?.username ? `gegen ${game.opponent.username}` : undefined });
+          navigate(`/lichess/game/${game.gameId}`);
+        }
+      } else if (event === 'challenge') {
+        const c = (data as { challenge: ChallengeInfo }).challenge;
+        if (c?.direction === 'in' && c.status === 'created') setIncoming(c);
+      } else if (event === 'challengeCanceled' || event === 'challengeDeclined') {
+        const c = (data as { challenge: ChallengeInfo }).challenge;
+        setIncoming((cur) => (cur && c && cur.id === c.id ? null : cur));
+        if (event === 'challengeDeclined' && c?.direction !== 'in') toast({ icon: '✕', title: 'Herausforderung abgelehnt', text: c?.destUser?.name });
+      }
+    });
+  }, []);
 
   // Menüs schließen, sobald sich die Seite ändert
   useEffect(() => {
@@ -392,7 +459,7 @@ export default function App() {
         )}
         {Object.keys(TABS).map((t) =>
           mounted.has(t) || t === path ? (
-            <div key={t} className={path === t ? undefined : 'tab-hidden'} inert={path !== t}>
+            <div key={t} className={path === t && !locked ? undefined : 'tab-hidden'} inert={path !== t || locked}>
               {TABS[t]}
             </div>
           ) : null,
@@ -400,14 +467,15 @@ export default function App() {
         {preserved && (
           <div
             key={preserved.url}
-            className={isSessionRoute && preserved.url === url ? undefined : 'tab-hidden'}
-            aria-hidden={isSessionRoute && preserved.url === url ? undefined : true}
-            inert={!(isSessionRoute && preserved.url === url)}
+            className={isSessionRoute && !locked && preserved.url === url ? undefined : 'tab-hidden'}
+            aria-hidden={isSessionRoute && !locked && preserved.url === url ? undefined : true}
+            inert={!(isSessionRoute && !locked && preserved.url === url)}
           >
             {preserved.node}
           </div>
         )}
         {isSettings && <div key={url}>{route(path)}</div>}
+        {locked && <FairPlayLock />}
       </main>
       {sheet && (
         <>
@@ -440,6 +508,49 @@ export default function App() {
         </nav>
       )}
       {setupOpen && <GameSetupModal onClose={() => setSetupOpen(false)} />}
+      {incoming && (
+        <Modal onClose={() => setIncoming(null)}>
+          <h2>Herausforderung auf Lichess</h2>
+          <p className="muted" style={{ margin: '10px 0 18px' }}>
+            <b style={{ color: 'var(--text)' }}>
+              {incoming.challenger.title ? `${incoming.challenger.title} ` : ''}
+              {incoming.challenger.name}
+              {incoming.challenger.rating ? ` (${incoming.challenger.rating})` : ''}
+            </b>{' '}
+            fordert dich heraus: {incoming.timeControl.type === 'clock' ? (incoming.timeControl.show ?? `${incoming.timeControl.limit / 60}+${incoming.timeControl.increment}`) : incoming.timeControl.type === 'correspondence' ? `${incoming.timeControl.daysPerTurn} Tage/Zug` : 'unbegrenzt'} ·{' '}
+            {incoming.rated ? 'gewertet' : 'ungewertet'}
+            {incoming.variant && incoming.variant.key !== 'standard' ? ` · ${incoming.variant.name} (nicht unterstützt)` : ''}
+          </p>
+          <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+            <button
+              className="btn"
+              onClick={() => {
+                const c = incoming;
+                setIncoming(null);
+                void fetch(`/api/lichess/challenge/${c.id}/decline`, { method: 'POST' });
+              }}
+            >
+              Ablehnen
+            </button>
+            <button className="btn" onClick={() => setIncoming(null)}>
+              Später
+            </button>
+            <button
+              className="btn btn-primary"
+              disabled={!!incoming.variant && incoming.variant.key !== 'standard'}
+              onClick={() => {
+                const c = incoming;
+                setIncoming(null);
+                void fetch(`/api/lichess/challenge/${c.id}/accept`, { method: 'POST' }).then((r) => {
+                  if (!r.ok) toast({ icon: '!', title: 'Annehmen fehlgeschlagen' });
+                });
+              }}
+            >
+              Annehmen
+            </button>
+          </div>
+        </Modal>
+      )}
       <Toasts />
     </div>
   );

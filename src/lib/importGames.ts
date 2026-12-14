@@ -84,18 +84,50 @@ const LICHESS_STATUS: Record<string, string> = {
   variantEnd: 'Partieende',
 };
 
-interface LichessGame {
+export interface LichessGame {
   id: string;
   variant: string;
   speed: string;
   createdAt: number;
   status: string;
-  players: { white: { user?: { name: string }; rating?: number; aiLevel?: number }; black: { user?: { name: string }; rating?: number; aiLevel?: number } };
+  players: { white: { user?: { name: string; id?: string }; rating?: number; aiLevel?: number }; black: { user?: { name: string; id?: string }; rating?: number; aiLevel?: number } };
   winner?: 'white' | 'black';
   moves?: string;
   opening?: { name: string };
   initialFen?: string;
   clock?: { initial: number; increment: number };
+}
+
+/** Eine Lichess-Partie (JSON aus der API) in einen Partie-Eintrag umwandeln. null bei Varianten oder unfertigen Partien. */
+export function lichessGameToCandidate(g: LichessGame, me: string): ImportCandidate | null {
+  if (g.variant !== 'standard' && g.variant !== 'fromPosition') return null;
+  if (!g.moves || ['aborted', 'noStart', 'created', 'started'].includes(g.status)) return null;
+  const name = (c: 'white' | 'black') => g.players[c].user?.name ?? (g.players[c].aiLevel ? `Lichess-KI Stufe ${g.players[c].aiLevel}` : 'Anonym');
+  const user = me.toLowerCase();
+  const userColor = g.players.black.user?.name.toLowerCase() === user || g.players.black.user?.id === user ? 'black' : 'white';
+  const startFen = g.initialFen && g.initialFen !== 'startpos' ? g.initialFen : START_FEN;
+  const sans = g.moves.split(' ').filter(Boolean);
+  const result: Result = g.winner === 'white' ? '1-0' : g.winner === 'black' ? '0-1' : '1/2-1/2';
+  return {
+    speed: g.clock ? `${g.clock.initial / 60}+${g.clock.increment}` : g.speed,
+    game: makeRecord({
+      id: `li-${g.id}`,
+      source: 'lichess',
+      date: g.createdAt,
+      white: name('white'),
+      black: name('black'),
+      whiteElo: g.players.white.rating,
+      blackElo: g.players.black.rating,
+      userColor,
+      result,
+      reason: LICHESS_STATUS[g.status] ?? g.status,
+      startFen,
+      sans,
+      opening: g.opening?.name,
+      timeControl: g.clock ? `${g.clock.initial / 60}+${g.clock.increment}` : 'none',
+      url: `https://lichess.org/${g.id}${userColor === 'black' ? '/black' : ''}`,
+    }),
+  };
 }
 
 export async function fetchLichess(user: string, max = 30): Promise<ImportCandidate[]> {
@@ -107,37 +139,10 @@ export async function fetchLichess(user: string, max = 30): Promise<ImportCandid
   if (!r.ok) throw new Error(`Lichess antwortet mit Fehler ${r.status}`);
   const text = await r.text();
   const out: ImportCandidate[] = [];
-  const me = user.toLowerCase();
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
-    const g = JSON.parse(line) as LichessGame;
-    if (g.variant !== 'standard' && g.variant !== 'fromPosition') continue;
-    if (!g.moves || ['aborted', 'noStart', 'created', 'started'].includes(g.status)) continue;
-    const name = (c: 'white' | 'black') => g.players[c].user?.name ?? (g.players[c].aiLevel ? `Stockfish Stufe ${g.players[c].aiLevel}` : 'Anonym');
-    const userColor = g.players.black.user?.name.toLowerCase() === me ? 'black' : 'white';
-    const startFen = g.initialFen && g.initialFen !== 'startpos' ? g.initialFen : START_FEN;
-    const sans = g.moves.split(' ').filter(Boolean);
-    const result: Result = g.winner === 'white' ? '1-0' : g.winner === 'black' ? '0-1' : '1/2-1/2';
-    out.push({
-      speed: g.clock ? `${g.clock.initial / 60}+${g.clock.increment}` : g.speed,
-      game: makeRecord({
-        id: `li-${g.id}`,
-        source: 'lichess',
-        date: g.createdAt,
-        white: name('white'),
-        black: name('black'),
-        whiteElo: g.players.white.rating,
-        blackElo: g.players.black.rating,
-        userColor,
-        result,
-        reason: LICHESS_STATUS[g.status] ?? g.status,
-        startFen,
-        sans,
-        opening: g.opening?.name,
-        timeControl: g.clock ? `${g.clock.initial / 60}+${g.clock.increment}` : 'none',
-        url: `https://lichess.org/${g.id}${userColor === 'black' ? '/black' : ''}`,
-      }),
-    });
+    const c = lichessGameToCandidate(JSON.parse(line) as LichessGame, user);
+    if (c) out.push(c);
   }
   return out;
 }

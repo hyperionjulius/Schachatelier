@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { syncLichess, useLichess } from '../lib/lichess';
 import Icon from '../components/Icon';
 import { Modal, Seg, Toggle, toast } from '../components/ui';
 import { snapshot, useStore } from '../lib/store';
@@ -44,7 +45,7 @@ const SEARCH_ITEMS: SearchItem[] = [
   { id: 'volume', tab: 'training', title: 'Lautstärke', sub: 'Lautstärke der App-Töne', keywords: 'lautstärke volume audio' },
   { id: 'onboarding', tab: 'training', title: 'Einstufung wiederholen', sub: 'Bestimmt deine Taktikwertung neu', keywords: 'einstufung test onboarding taktikwertung elo' },
   { id: 'tutor-status', tab: 'tutor', title: 'KI-Tutor', sub: 'Cloud-Tutor oder lokaler Stockfish-Tutor', keywords: 'ki tutor stockfish openai cloud lokal' },
-  { id: 'lichess-token', tab: 'tutor', title: 'Lichess-Token', sub: 'Optionaler persönlicher Lichess-Token (AES-256-GCM)', keywords: 'lichess token api explorer verschlüsselt' },
+  { id: 'lichess-token', tab: 'tutor', title: 'Lichess-Konto', sub: 'Lichess verbinden (Anmeldung oder Token, AES-256-GCM)', keywords: 'lichess token api explorer verschlüsselt verbinden konto oauth' },
   { id: 'sync-toggle', tab: 'sync', title: 'Geräte-Sync', sub: 'Fortschritt zwischen Geräten abgleichen', keywords: 'sync synchronisieren geräte handy pc sqlite' },
   { id: 'sync-now', tab: 'sync', title: 'Jetzt synchronisieren', sub: 'Sofortigen Abgleich mit dem Server auslösen', keywords: 'jetzt synchronisieren sync abgleich' },
   { id: 'server-backups', tab: 'sync', title: 'Server-Backups', sub: 'Tägliche Sicherungen der letzten 7 Tage wiederherstellen', keywords: 'server backups sicherung wiederherstellen' },
@@ -87,8 +88,9 @@ export default function Settings() {
   const [backups, setBackups] = useState<BackupInfo[] | null>(null);
   const [restore, setRestore] = useState<BackupInfo | null>(null);
   const [tutorInfo, setTutorInfo] = useState<{ cloudConfigured: boolean; model: string } | null>(null);
-  const [lichessTokenConfigured, setLichessTokenConfigured] = useState<boolean | null>(null);
-  const [tokenInput, setTokenInput] = useState('');
+  const lichessPhase = useLichess((x) => x.phase);
+  const lichessAccount = useLichess((x) => x.account);
+  const lichessValid = useLichess((x) => x.valid);
 
   useEffect(() => {
     fetch('/api/tutor/status')
@@ -97,38 +99,9 @@ export default function Settings() {
         if (d && typeof d.cloudConfigured === 'boolean') setTutorInfo({ cloudConfigured: d.cloudConfigured, model: d.model ?? 'gpt-4o-mini' });
       })
       .catch(() => {});
-    fetch('/api/lichess/token')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { configured?: boolean } | null) => {
-        if (d && typeof d.configured === 'boolean') setLichessTokenConfigured(d.configured);
-      })
-      .catch(() => {});
+    void syncLichess(true);
   }, []);
 
-  const saveLichessToken = async () => {
-    const t = tokenInput.trim();
-    if (!t) return;
-    try {
-      const r = await fetch('/api/lichess/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t }) });
-      if (!r.ok) throw new Error();
-      setLichessTokenConfigured(true);
-      setTokenInput('');
-      toast({ icon: '✓', title: 'Lichess-Token verschlüsselt gespeichert' });
-    } catch {
-      toast({ icon: '!', title: 'Token konnte nicht gespeichert werden' });
-    }
-  };
-
-  const removeLichessToken = async () => {
-    try {
-      const r = await fetch('/api/lichess/token', { method: 'DELETE' });
-      if (!r.ok) throw new Error();
-      setLichessTokenConfigured(false);
-      toast({ icon: '✓', title: 'Lichess-Token entfernt' });
-    } catch {
-      toast({ icon: '!', title: 'Token konnte nicht entfernt werden' });
-    }
-  };
 
   const loadBackups = async () => {
     setBackups([]);
@@ -391,36 +364,20 @@ export default function Settings() {
                   {tutorInfo?.cloudConfigured ? 'Cloud + Lokal' : 'Lokal'}
                 </span>
               </Row>
-              {lichessTokenConfigured !== null ? (
-                <Row
-                  title="Lichess-Token (optional)"
-                  sub={lichessTokenConfigured ? 'Verschlüsselt in SQLite gespeichert (für Community-Explorer).' : 'Optionaler persönlicher Lichess-Token (AES-256-GCM in SQLite).'}
-                >
-                  {lichessTokenConfigured ? (
-                    <button className="btn btn-sm btn-danger" onClick={() => void removeLichessToken()}>
-                      Entfernen
-                    </button>
-                  ) : (
-                    <div className="row" style={{ gap: 6 }}>
-                      <input
-                        className="input"
-                        type="password"
-                        placeholder="lip_…"
-                        style={{ width: 170 }}
-                        value={tokenInput}
-                        onChange={(e) => setTokenInput(e.target.value)}
-                      />
-                      <button className="btn btn-sm" onClick={() => void saveLichessToken()} disabled={!tokenInput.trim()}>
-                        Speichern
-                      </button>
-                    </div>
-                  )}
-                </Row>
-              ) : (
-                <p className="tiny muted" style={{ marginTop: 12 }}>
-                  Lichess-Token-Verwaltung ist verfügbar, sobald der lokale Docker-Server erreichbar ist.
-                </p>
-              )}
+              <Row
+                title="Lichess"
+                sub={
+                  lichessPhase === 'offline'
+                    ? 'Die Lichess-Verbindung läuft über den Schachatelier-Server (Docker) – der ist gerade nicht erreichbar.'
+                    : lichessPhase === 'on' && lichessAccount && lichessValid !== false
+                      ? `Verbunden als ${lichessAccount.username}. Zugang verschlüsselt (AES-256-GCM) auf dem Server gespeichert.`
+                      : 'Nicht verbunden. Verbinde dein Konto, um echte Partien zu spielen, Wertungen zu sehen und gewertete Aufgaben zu lösen.'
+                }
+              >
+                <button className="btn btn-sm" onClick={() => navigate('/lichess')} disabled={lichessPhase === 'offline'}>
+                  <Icon name="globe" /> {lichessPhase === 'on' && lichessValid !== false ? 'Lichess-Bereich' : 'Verbinden'}
+                </button>
+              </Row>
             </div>
           ) : activeTab === 'sync' ? (
             <div className="card">
