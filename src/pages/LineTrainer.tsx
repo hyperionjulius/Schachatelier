@@ -100,6 +100,7 @@ interface LineProgress {
   course: string;
   lineId: string;
   side: 'white' | 'black';
+  requestedSide?: string | null;
   ply: number;
   mistakes: number[];
   done: boolean;
@@ -126,6 +127,7 @@ function readProgress(key: string): LineProgress | null {
       course: v.course,
       lineId: v.lineId,
       side: v.side,
+      requestedSide: v.requestedSide,
       ply: v.ply,
       mistakes: v.mistakes.filter((m): m is number => Number.isInteger(m) && m >= 0),
       done: v.done === true,
@@ -151,10 +153,12 @@ interface RestoredSession {
 }
 
 /** Baut die Queue und setzt einen gespeicherten Linien-Stand wieder ein, sofern er noch passt. */
-function restoreSession(courseId: string, lineId: string | null, mode: string): RestoredSession {
+function restoreSession(courseId: string, lineId: string | null, mode: string, side: string | null): RestoredSession {
   const queue = buildQueue(courseId, lineId, mode);
   const saved = readProgress(progressKey(courseId, lineId, mode));
-  if (!saved) return { queue, qi: 0, progress: null };
+  // Ein Seitenwechsel innerhalb der Runde darf beim Neuladen die Variante nicht zurücksetzen.
+  const changedSide = (side === 'white' || side === 'black') && side !== (saved?.requestedSide ?? saved?.side);
+  if (!saved || (saved.done && !lineId) || changedSide) return { queue, qi: 0, progress: null };
   let idx = queue.findIndex((q) => q.course.id === saved.course && q.line.id === saved.lineId);
   let nextQueue = queue;
   if (idx < 0) {
@@ -181,13 +185,13 @@ export default function LineTrainer() {
   const mode = (query.get('mode') ?? 'review') as 'learn' | 'review';
   const notation = useStore((s) => s.settings.notation);
 
+  const sideParam = query.get('side');
   const storageKey = progressKey(courseId, lineId, mode);
-  const [restored] = useState(() => restoreSession(courseId, lineId, mode));
+  const [restored] = useState(() => restoreSession(courseId, lineId, mode, sideParam));
   const [queue, setQueue] = useState<QueueItem[]>(restored.queue);
   const [qi, setQi] = useState(restored.qi);
   const item = queue[qi];
   const parsed = useMemo(() => (item ? parseCoursePgn(item.line.pgn) : null), [item]);
-  const sideParam = query.get('side');
   const [side, setSide] = useState<'white' | 'black'>(() =>
     restored.progress
       ? restored.progress.side
@@ -214,6 +218,7 @@ export default function LineTrainer() {
   const [done, setDone] = useState(restored.progress?.done ?? false);
   const [results, setResults] = useState<{ name: string; mistakes: number }[]>([]);
   const [opening, setOpening] = useState<string>('');
+  const moveList = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
 
   const moves = useMemo(() => parsed?.moves ?? [], [parsed]);
@@ -236,6 +241,11 @@ export default function LineTrainer() {
     setDone(false);
   }, []);
 
+  useEffect(() => {
+    const list = moveList.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [ply, done]);
+
   // Gegnerzüge automatisch spielen
   useEffect(() => {
     if (!parsed || finished || userTurn || done) return;
@@ -255,9 +265,9 @@ export default function LineTrainer() {
     const pristine = ply === 0 && mistakes.length === 0 && !done;
     writeProgress(
       storageKey,
-      pristine ? null : { course: item.course.id, lineId: item.line.id, side, ply, mistakes, done },
+      pristine ? null : { course: item.course.id, lineId: item.line.id, side, requestedSide: sideParam, ply, mistakes, done },
     );
-  }, [storageKey, item, side, ply, mistakes, done]);
+  }, [storageKey, item, side, sideParam, ply, mistakes, done]);
 
   // Linie abgeschlossen
   useEffect(() => {
@@ -336,6 +346,15 @@ export default function LineTrainer() {
 
   const handleFlipSide = (nextSide: 'white' | 'black') => {
     if (nextSide === side) return;
+    // Nur einen Direktlink ersetzen. Eine neue Route würde die laufende Runde neu mischen.
+    if (sideParam && lineId && item) {
+      const params = new URLSearchParams(query);
+      params.set('side', nextSide);
+      params.set('line', item.line.id);
+      writeProgress(storageKey, null);
+      navigate(`/openings-train?${params}`, { replace: true });
+      return;
+    }
     setSide(nextSide);
     resetLineState();
   };
@@ -353,7 +372,7 @@ export default function LineTrainer() {
   if (!item || !parsed) {
     return (
       <div className="page">
-        <div className="card empty">
+        <div className="empty">
           <div className="big" style={{ color: 'var(--accent)' }}>
             <Icon name="check" size={32} />
           </div>
@@ -383,7 +402,9 @@ export default function LineTrainer() {
   if (!comment && ply === 0 && parsed.intro) comment = { text: parsed.intro, ply: -1 };
   const commentNow = mode === 'learn' || done ? comment : null;
 
+  const variantNumber = item.course.lines.findIndex((l) => l.id === item.line.id) + 1;
   const isBlindRecall = mode === 'review' && !done;
+  const variantTitle = isBlindRecall ? `Variante ${variantNumber}` : item.line.name;
   const tutorAllowed = mode === 'learn' || done;
   const isLast = qi >= queue.length - 1;
   const uniqueMistakes = [...new Set(mistakes)].length;
@@ -392,59 +413,23 @@ export default function LineTrainer() {
   const playedMoves = moves.slice(0, ply);
 
   return (
-    <div className="page-studio">
+    <div className="page-studio line-trainer">
       <div className="desk" data-focus={deskFocus}>
         {/* Col 1: KI-Tutor oder Abruf-Schutz */}
         <div className="desk-tutor">
           {isBlindRecall ? (
-            <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+            <>
               <div className="tutor-title">
-                <div className="row" style={{ gap: 8 }}>
-                  <Icon name="bulb" size={16} />
-                  <h3 style={{ fontSize: 15, margin: 0 }}>KI-Tutor</h3>
-                </div>
-                <span className="badge gray">Pausiert</span>
+                <h3>KI-Tutor</h3>
+                <span className="small muted">Pausiert</span>
               </div>
-              <div
-                style={{
-                  flex: 1,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  textAlign: 'center',
-                  padding: '28px 24px',
-                  gap: 14,
-                }}
-              >
-                <div
-                  style={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: 10,
-                    border: '1px solid var(--line)',
-                    background: 'var(--panel-2)',
-                    color: 'var(--text-2)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Icon name="target" size={20} />
-                </div>
-                <p className="small muted" style={{ maxWidth: 270, lineHeight: 1.55, margin: 0 }}>
-                  Dein Zug zählt — Der Tutor pausiert während des Abrufs, damit nichts verraten wird.
-                </p>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={triggerHint}
-                  disabled={!userTurn || finished || showHint}
-                >
-                  <Icon name="bulb" size={14} /> Hinweis am Brett anzeigen
+              <div className="recall-pause">
+                <p className="small muted">Beim Abruf pausiert der Tutor. Du kannst dir den nächsten Zug am Brett zeigen lassen.</p>
+                <button className="btn btn-sm" onClick={triggerHint} disabled={!userTurn || finished || showHint}>
+                  <Icon name="bulb" /> Hinweis anzeigen
                 </button>
               </div>
-            </div>
+            </>
           ) : (
             <TutorDrawer
               mode="docked"
@@ -465,53 +450,13 @@ export default function LineTrainer() {
         {/* Col 2: Brett + segmentierter Zug-Fortschritt */}
         <div className="desk-stage">
           <div className="desk-stage-inner">
-            <div style={{ width: '100%', maxWidth: 'min(100%, 700px)', display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div className="spread" style={{ gap: 8 }}>
-                <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                  <span className="small" style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {item.line.name}
-                  </span>
-                  {opening && (
-                    <span className="tiny dim" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      · {opening}
-                    </span>
-                  )}
-                </div>
-                <span className="tiny muted" style={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
-                  {completedUserPlies} / {userPlies.length} Züge
-                </span>
+            <div className="trainer-progress">
+              <div className="spread small muted">
+                <span className="opening-ellipsis">{!isBlindRecall && opening ? opening : side === 'white' ? 'Du spielst Weiß' : 'Du spielst Schwarz'}</span>
+                <span>{completedUserPlies} / {userPlies.length} Züge</span>
               </div>
-              <div
-                aria-label="Fortschritt der Variante"
-                style={{
-                  display: 'flex',
-                  gap: 4,
-                  width: '100%',
-                  alignItems: 'center',
-                }}
-              >
-                {userPlies.map((p) => {
-                  const isCompleted = ply > p;
-                  const isActive = !done && ply === p;
-                  const bg = isCompleted
-                    ? 'var(--accent)'
-                    : isActive
-                      ? 'var(--text)'
-                      : 'var(--panel-3)';
-                  return (
-                    <div
-                      key={p}
-                      style={{
-                        flex: 1,
-                        height: 5,
-                        borderRadius: 99,
-                        background: bg,
-                        opacity: isActive ? 0.9 : 1,
-                        transition: 'background 0.2s ease',
-                      }}
-                    />
-                  );
-                })}
+              <div className="trainer-steps" aria-hidden="true">
+                {userPlies.map((p) => <i key={p} className={ply > p ? 'complete' : ply === p ? 'current' : undefined} />)}
               </div>
             </div>
 
@@ -534,14 +479,13 @@ export default function LineTrainer() {
         {/* Col 3: Studio-Steuerung, Kommentar, Zugtabelle & Aktionen */}
         <div className="desk-moves">
           <div className="side-heading">
-            <div className="col" style={{ gap: 2, minWidth: 0 }}>
-              <h3 style={{ fontSize: 15, margin: 0 }}>Eröffnungstraining</h3>
-              <span className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {item.course.name}
-                {queue.length > 1 ? ` · ${qi + 1}/${queue.length}` : ''}
-              </span>
+            <div className="grow">
+              <h3 className="opening-ellipsis" title={variantTitle}>{variantTitle}</h3>
+              <div className="tiny muted opening-ellipsis" title={item.course.name}>
+                {item.course.name}{queue.length > 1 && ` · ${qi + 1}/${queue.length}`}
+              </div>
             </div>
-            <div className="row" style={{ gap: 4, flexShrink: 0 }}>
+            <div className="icon-actions">
               <button
                 type="button"
                 className="btn btn-ghost btn-icon btn-sm"
@@ -553,7 +497,7 @@ export default function LineTrainer() {
               </button>
               <button
                 type="button"
-                className={`btn btn-ghost btn-icon btn-sm ${deskFocus === 'moves' ? 'on' : ''}`}
+                className={`btn btn-ghost btn-icon btn-sm only-desktop ${deskFocus === 'moves' ? 'on' : ''}`}
                 onClick={() => setFocus(deskFocus === 'moves' ? 'balanced' : 'moves')}
                 title={deskFocus === 'moves' ? 'Standardansicht' : 'Zugliste vergrößern'}
                 aria-label={deskFocus === 'moves' ? 'Zugliste verkleinern' : 'Zugliste vergrößern'}
@@ -564,185 +508,76 @@ export default function LineTrainer() {
             </div>
           </div>
 
-          {/* Flush Control Strip: Varianten-Auswahl + Seiten-Umschalter */}
-          <div
-            style={{
-              padding: '8px 14px 10px',
-              borderBottom: '1px solid var(--line)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-            }}
-          >
-            <div className="spread" style={{ gap: 8 }}>
-              <span className={`badge ${mode === 'learn' ? 'blue' : 'gold'}`}>
-                {mode === 'learn' ? 'Lernen' : 'Abruf'}
-              </span>
-              <Seg
-                value={side}
-                options={[
-                  { v: 'white', l: '♔ Weiß' },
-                  { v: 'black', l: '♚ Schwarz' },
-                ]}
-                onChange={handleFlipSide}
-              />
-            </div>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-              <span className="tiny dim">Variante</span>
-              <select
-                className="input"
-                value={item.line.id}
-                onChange={(e) => handleSelectLine(e.target.value)}
-                style={{ width: '100%', fontSize: 13, padding: '5px 10px' }}
-              >
-                {item.course.lines.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name}
-                  </option>
-                ))}
+          <div className="trainer-controls">
+            <span className="small muted">{mode === 'learn' ? 'Lernen' : 'Abruf'}</span>
+            <Seg
+              value={side}
+              options={[{ v: 'white', l: 'Weiß' }, { v: 'black', l: 'Schwarz' }]}
+              onChange={handleFlipSide}
+            />
+            <label className="trainer-variant">
+              <span aria-hidden="true"><span>Variante </span>{variantNumber}/{item.course.lines.length}</span>
+              <Icon name="down" size={14} />
+              <select aria-label="Variante" value={item.line.id} onChange={(e) => handleSelectLine(e.target.value)}>
+                {item.course.lines.map((l, i) => <option key={l.id} value={l.id}>{i + 1}. {l.name}</option>)}
               </select>
             </label>
           </div>
 
-          {/* Status / Feedback */}
-          {!done && wrong && (
-            <div
-              className="fade-in desk-note"
-              style={{
-                padding: '8px 14px',
-                borderBottom: '1px solid var(--line)',
-                background: 'rgba(230, 179, 77, 0.08)',
-              }}
-            >
-              <div className="small" style={{ fontWeight: 600, marginBottom: 2 }}>
-                {formatSan(wrong.san, notation)} weicht ab
-              </div>
-              <p className="tiny muted" style={{ margin: 0, lineHeight: 1.45 }}>
-                {mode === 'review'
-                  ? 'Legal, aber die gewählte Variante geht anders weiter. Versuche es noch einmal — oder nutze die Glühbirne für einen Hinweis.'
-                  : 'Folge dem markierten Zug auf dem Brett.'}
-              </p>
-            </div>
-          )}
-
-          {!done && !wrong && (
-            <div
-              style={{
-                padding: '7px 14px',
-                borderBottom: '1px solid var(--line)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-              }}
-            >
-              {userTurn ? (
-                <>
-                  <Icon name="target" size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-                  <span className="tiny muted">
-                    {mode === 'learn'
-                      ? 'Spiele den markierten Zug und lies die Erklärung.'
-                      : 'Spiele den nächsten Zug aus dem Gedächtnis.'}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span className="spinner" style={{ width: 13, height: 13, flexShrink: 0 }} />
-                  <span className="tiny muted">Gegner zieht …</span>
-                </>
-              )}
-            </div>
-          )}
-
-          {done && (
-            <div
-              className="fade-in desk-note"
-              style={{
-                padding: '8px 14px',
-                borderBottom: '1px solid var(--line)',
-                background: uniqueMistakes ? 'rgba(230, 179, 77, 0.08)' : 'rgba(92, 184, 128, 0.1)',
-              }}
-            >
-              <div className="row" style={{ gap: 6, marginBottom: 2 }}>
-                <Icon name={uniqueMistakes ? 'info' : 'check'} size={15} style={{ color: uniqueMistakes ? 'var(--gold)' : 'var(--accent)' }} />
-                <span className="small" style={{ fontWeight: 650 }}>
-                  {uniqueMistakes
-                    ? `Linie beendet · ${uniqueMistakes} ${uniqueMistakes === 1 ? 'Hinweis/Fehler' : 'Hinweise/Fehler'}`
-                    : mode === 'learn'
-                      ? 'Linie gelernt'
-                      : 'Fehlerfrei abgerufen'}
-                </span>
-              </div>
-              <p className="tiny muted" style={{ margin: 0, lineHeight: 1.45 }}>
-                {uniqueMistakes
-                  ? 'Diese Variante kommt bald wieder dran. Du kannst jetzt auch direkt gegen Stockfish weiterspielen.'
-                  : 'Der nächste Wiederholungstermin wurde nach hinten verschoben.'}
-              </p>
-            </div>
-          )}
-
-          {/* Flush Kommentar / Anleitung (im Lernmodus oder nach Abschluss) */}
+          <div className="trainer-feedback small" role="status">
+            {done ? (
+              <>
+                <b className={uniqueMistakes ? 'opening-due' : 'up'}>
+                  {uniqueMistakes ? `Linie beendet · ${uniqueMistakes} ${uniqueMistakes === 1 ? 'Zug' : 'Züge'} mit Hilfe oder Fehler` : mode === 'learn' ? 'Linie gelernt' : 'Fehlerfrei abgerufen'}
+                </b>
+                <p className="muted">{uniqueMistakes ? 'Diese Variante kommt bald wieder dran.' : 'Die nächste Wiederholung ist eingeplant.'}</p>
+              </>
+            ) : wrong ? (
+              <>
+                <b className="opening-due">{formatSan(wrong.san, notation)} weicht ab</b>
+                <p className="muted">{mode === 'learn' || showHint ? 'Folge dem Pfeil auf dem Brett.' : 'Versuch es noch einmal oder nutze den Hinweis.'}</p>
+              </>
+            ) : !userTurn ? 'Gegner zieht …' : mode === 'learn' || showHint ? 'Spiele den markierten Zug.' : 'Welcher Zug folgt?'}
+          </div>
           {commentNow && (
-            <div
-              key={commentNow.ply}
-              className="fade-in desk-note"
-              style={{
-                padding: '8px 14px',
-                borderBottom: '1px solid var(--line)',
-                fontSize: 13,
-                lineHeight: 1.5,
-                color: 'var(--text-2)',
-              }}
-            >
-              {commentNow.ply >= 0 && (
-                <b style={{ color: 'var(--text)' }}>{formatSan(moves[commentNow.ply].san, notation)}: </b>
-              )}
+            <div key={commentNow.ply} className="desk-note trainer-comment small muted">
+              {commentNow.ply >= 0 && <b>{formatSan(moves[commentNow.ply].san, notation)} </b>}
               {commentNow.text}
             </div>
           )}
 
-          {/* Flush 2-Spalten Zugtabelle */}
-          <div className="desk-scroll">
-            <div className="moves" style={{ border: 0, borderRadius: 0 }}>
-              <div className="moves-grid">
-                <div className="num tiny dim moves-head">Nr.</div>
-                <div className="tiny dim moves-head">Weiß</div>
-                <div className="tiny dim moves-head">Schwarz</div>
+          <div className="desk-scroll" ref={moveList}>
+            <table className="trainer-table" aria-label="Gespielte Züge">
+              <thead>
+                <tr><th>Nr.</th><th>Weiß</th><th>Schwarz</th></tr>
+              </thead>
+              <tbody>
                 {Array.from({ length: Math.ceil(playedMoves.length / 2) }, (_, i) => (
-                  <div key={i} style={{ display: 'contents' }}>
-                    <div className="num">{i + 1}.</div>
+                  <tr key={i}>
+                    <th scope="row">{i + 1}.</th>
                     {[0, 1].map((k) => {
                       const idx = i * 2 + k;
-                      if (idx >= playedMoves.length) return <div key={k} />;
-                      const isLatest = idx === playedMoves.length - 1;
-                      const hadMistake = mistakes.includes(idx);
+                      const move = playedMoves[idx];
                       return (
-                        <div
-                          key={k}
-                          className={`mv ${isLatest ? 'active' : ''}`}
-                          style={{ color: hadMistake ? 'var(--gold)' : undefined, cursor: 'default' }}
-                        >
-                          {formatSan(playedMoves[idx].san, notation)}
-                        </div>
+                        <td key={k} aria-current={idx === ply - 1 ? 'step' : undefined} className={mistakes.includes(idx) ? 'opening-due' : undefined}>
+                          {move && formatSan(move.san, notation)}
+                        </td>
                       );
                     })}
-                  </div>
+                  </tr>
                 ))}
-              </div>
-              {!playedMoves.length && (
-                <div className="small dim" style={{ padding: '10px 14px' }}>
-                  {side === 'white' ? 'Du beginnst.' : 'Gegner beginnt …'}
-                </div>
-              )}
-            </div>
+              </tbody>
+            </table>
+            {!playedMoves.length && <p className="small muted trainer-empty">{side === 'white' ? 'Du beginnst.' : 'Gegner beginnt …'}</p>}
           </div>
 
           {results.length > 1 && done && isLast && (
-            <div className="desk-note" style={{ padding: '8px 14px', borderTop: '1px solid var(--line)' }}>
-              <div className="tiny dim" style={{ fontWeight: 600, marginBottom: 6 }}>
+            <div className="desk-note trainer-results">
+              <div className="small muted">
                 Sitzung
               </div>
               {results.map((r, i) => (
-                <div key={i} className="spread tiny" style={{ padding: '2px 0' }}>
+                <div key={i} className="spread tiny">
                   <span>{r.name}</span>
                   <span className={r.mistakes ? 'down' : 'up'}>{r.mistakes ? `${r.mistakes} Fehler` : 'Fehlerfrei'}</span>
                 </div>
@@ -774,33 +609,28 @@ export default function LineTrainer() {
                 className="btn wide"
                 onClick={() => {
                   writeProgress(progressKey(item.course.id, item.line.id, 'review'), null);
-                  navigate(`/openings-train?course=${item.course.id}&mode=review&line=${item.line.id}&r=${Date.now()}`);
+                  navigate(`/openings-train?course=${item.course.id}&mode=review&line=${item.line.id}&side=${side}&r=${Date.now()}`);
                 }}
               >
                 <Icon name="repeat" size={14} /> Gleich abrufen
               </button>
             )}
 
-            <div className="row" style={{ gap: 8 }}>
-              <button
-                type="button"
-                className="btn grow"
-                onClick={triggerHint}
-                disabled={done || mode === 'learn' || !userTurn || finished || showHint}
-                title="Hinweis am Brett anzeigen"
-              >
-                <Icon name="bulb" size={15} /> Hinweis
+            <div className="row wrap">
+              {isBlindRecall && (
+                <button className="btn grow" onClick={triggerHint} disabled={!userTurn || finished || showHint} title="Hinweis am Brett anzeigen">
+                  <Icon name="bulb" /> Hinweis
+                </button>
+              )}
+              <button className="btn grow" onClick={restart} title="Linie von vorne beginnen">
+                <Icon name="refresh" /> Wiederholen
               </button>
-              <button type="button" className="btn grow" onClick={restart} title="Linie von vorne beginnen">
-                <Icon name="refresh" size={15} /> Wiederholen
-              </button>
+              {tutorAllowed && (
+                <button className="btn only-narrow grow" onClick={() => setTutorOpen(true)}>
+                  <Icon name="bulb" /> KI-Tutor
+                </button>
+              )}
             </div>
-
-            {tutorAllowed && (
-              <button type="button" className="btn only-narrow wide" onClick={() => setTutorOpen(true)}>
-                <Icon name="bulb" size={15} /> KI-Tutor
-              </button>
-            )}
           </div>
         </div>
       </div>

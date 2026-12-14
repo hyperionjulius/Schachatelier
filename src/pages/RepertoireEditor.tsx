@@ -24,16 +24,12 @@ function fromPgn(pgn: string): DraftMove[] {
   return parseCoursePgn(pgn).moves.map((m) => ({ san: m.san, comment: m.comment ?? '' }));
 }
 
-const COLORS = ['#81c35a', '#4ea1f3', '#f4b740', '#ef5b57', '#a984f5', '#26c2a3', '#f2973c'];
-const EMOJIS = ['📘', '⚡', '🛡️', '🔥', '🎯', '🌟', '🐉', '🏰'];
-
 export default function RepertoireEditor({ id }: { id: string }) {
   const existing = id !== 'new' ? findCourse(id) : undefined;
   const notation = useStore((s) => s.settings.notation);
   const [name, setName] = useState(existing?.name ?? '');
   const [side, setSide] = useState<'white' | 'black'>(existing?.side ?? 'white');
   const [desc, setDesc] = useState(existing?.description ?? '');
-  const [emoji, setEmoji] = useState(existing?.emoji ?? EMOJIS[0]);
   const [lines, setLines] = useState<CourseLine[]>(existing?.lines ?? []);
   const [editing, setEditing] = useState<number | null>(existing ? null : -1);
   const [lineName, setLineName] = useState('');
@@ -59,6 +55,7 @@ export default function RepertoireEditor({ id }: { id: string }) {
 
   const startLine = (idx: number) => {
     setEditing(idx);
+    setPgnText('');
     if (idx >= 0) {
       setLineName(lines[idx].name);
       setMoves(fromPgn(lines[idx].pgn));
@@ -86,7 +83,7 @@ export default function RepertoireEditor({ id }: { id: string }) {
       setMoves(c.history().map((san) => ({ san, comment: '' })));
       setPgnText('');
     } catch {
-      toast({ icon: '⚠️', title: 'Züge nicht erkannt', text: 'Beispiel: 1. e4 e5 2. Nf3 Nc6' });
+      toast({ icon: '', title: 'Züge nicht erkannt', text: 'Beispiel: 1. e4 e5 2. Nf3 Nc6' });
     }
   };
 
@@ -100,7 +97,7 @@ export default function RepertoireEditor({ id }: { id: string }) {
 
   const saveCourse = () => {
     if (!name.trim() || !lines.length) {
-      toast({ icon: '✍️', title: 'Fast fertig', text: 'Gib einen Namen ein und füge mindestens eine Linie hinzu.' });
+      toast({ icon: '', title: 'Fast fertig', text: 'Gib einen Namen ein und füge mindestens eine Linie hinzu.' });
       return;
     }
     const course: Course = {
@@ -109,8 +106,8 @@ export default function RepertoireEditor({ id }: { id: string }) {
       side,
       level: 2,
       eco: '–',
-      emoji,
-      color: existing?.color ?? COLORS[Math.floor(Math.random() * COLORS.length)],
+      emoji: existing?.emoji ?? '',
+      color: existing?.color ?? 'var(--accent)',
       tagline: desc.trim().slice(0, 90) || `Eigenes Repertoire mit ${lines.length} Linien`,
       description: desc.trim() || 'Mein eigenes Repertoire.',
       ideas: [],
@@ -118,14 +115,14 @@ export default function RepertoireEditor({ id }: { id: string }) {
       custom: true,
     };
     useStore.getState().saveCourse(course);
-    toast({ icon: '✅', title: 'Repertoire gespeichert' });
+    toast({ icon: '', title: 'Repertoire gespeichert' });
     navigate(`/openings/${course.id}`);
   };
 
   const last = moves[moves.length - 1];
 
   return (
-    <div className="page page-wide">
+    <div className="page page-wide opening-workspace repertoire-editor">
       <div className="board-layout">
         <div className="board-col">
           <div className="board-size no-eval">
@@ -133,113 +130,108 @@ export default function RepertoireEditor({ id }: { id: string }) {
           </div>
         </div>
         <div className="side-panel">
-          <div className="card col">
+          <header className="col">
             <div className="spread">
               <h2>{existing ? 'Repertoire bearbeiten' : 'Neues Repertoire'}</h2>
-              <button className="btn btn-ghost btn-sm" onClick={() => navigate(existing ? `/openings/${existing.id}` : '/openings')}>
+              <button className="btn btn-ghost btn-icon btn-sm" aria-label="Editor schließen" onClick={() => navigate(existing ? `/openings/${existing.id}` : '/openings')}>
                 <Icon name="x" />
               </button>
             </div>
-            <div className="row">
-              <select className="input" style={{ width: 70, fontSize: 18, padding: '6px' }} value={emoji} onChange={(e) => setEmoji(e.target.value)}>
-                {EMOJIS.map((e) => (
-                  <option key={e}>{e}</option>
-                ))}
-              </select>
-              <input className="input" placeholder="Name, z. B. „Mein Sizilianisch“" value={name} onChange={(e) => setName(e.target.value)} />
-            </div>
+            <label className="setup-field">
+              <span className="setup-label">Name des Repertoires</span>
+              <input className="input" placeholder="Mein Sizilianisch" value={name} onChange={(e) => setName(e.target.value)} />
+            </label>
             <div className="spread">
               <span className="small muted">Ich spiele</span>
               <Seg value={side} options={[{ v: 'white', l: '♔ Weiß' }, { v: 'black', l: '♚ Schwarz' }]} onChange={setSide} />
             </div>
-            <textarea className="input" style={{ fontFamily: 'inherit', minHeight: 54 }} placeholder="Beschreibung (optional)" value={desc} onChange={(e) => setDesc(e.target.value)} />
-          </div>
+            <textarea className="input" rows={2} aria-label="Beschreibung" placeholder="Beschreibung (optional)" value={desc} onChange={(e) => setDesc(e.target.value)} />
+          </header>
 
           {editing === null ? (
-            <div className="card">
-              <div className="spread" style={{ marginBottom: 8 }}>
+            <section className="block">
+              <div className="block-head">
                 <h3>Linien ({lines.length})</h3>
-                <button className="btn btn-sm" onClick={() => startLine(-1)}>
-                  <Icon name="plus" /> Linie
+                <button className="btn btn-ghost btn-sm" onClick={() => startLine(-1)}>
+                  <Icon name="plus" /> Neue Linie
                 </button>
               </div>
-              <div className="col" style={{ gap: 6 }}>
-                {lines.map((l, i) => (
-                  <div key={l.id} className="line-item" style={{ padding: '8px 10px' }} onClick={() => startLine(i)}>
-                    <div className="grow">
-                      <div className="small" style={{ fontWeight: 650 }}>
-                        {l.name}
-                      </div>
-                      <div className="tiny dim">{parseCoursePgn(l.pgn).moves.length} Halbzüge</div>
-                    </div>
-                    <button
-                      className="btn btn-ghost btn-sm btn-icon"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setLines((ls) => ls.filter((_, k) => k !== i));
-                      }}
-                    >
-                      <Icon name="trash" />
-                    </button>
-                  </div>
-                ))}
-                {!lines.length && <div className="small dim">Noch keine Linien. Füge die erste hinzu.</div>}
-              </div>
-            </div>
-          ) : (
-            <div className="card col">
-              <div className="spread">
-                <h3>{editing >= 0 ? 'Linie bearbeiten' : 'Neue Linie'}</h3>
-                {opening && <span className="tiny dim">📖 {opening}</span>}
-              </div>
-              <input className="input" placeholder={opening || 'Name der Linie'} value={lineName} onChange={(e) => setLineName(e.target.value)} />
-              <div className="small muted">Spiele die Züge beider Seiten auf dem Brett.</div>
-              <div className="moves" style={{ padding: 8, maxHeight: 160 }}>
-                <div className="row wrap" style={{ gap: 2 }}>
-                  {moves.map((m, i) => (
-                    <span key={i} className="mv-inline" title={m.comment}>
-                      {i % 2 === 0 && <span className="dim">{i / 2 + 1}.</span>}
-                      {formatSan(m.san, notation)}
-                      {m.comment && '💬'}
+              {lines.map((l, i) => (
+                <div key={l.id} className="hair-row variant-row">
+                  <button className="opening-link grow" onClick={() => startLine(i)}>
+                    <span className="grow">
+                      <span className="title">{l.name}</span>
+                      <span className="sub">{parseCoursePgn(l.pgn).moves.length} Halbzüge</span>
                     </span>
-                  ))}
-                  {!moves.length && <span className="small dim">–</span>}
-                </div>
-              </div>
-              {last && (
-                <textarea
-                  className="input"
-                  style={{ fontFamily: 'inherit', minHeight: 54 }}
-                  placeholder={`Erklärung zu ${formatSan(last.san, notation)} (optional)`}
-                  value={last.comment}
-                  onChange={(e) => setMoves((ms) => ms.map((m, i) => (i === ms.length - 1 ? { ...m, comment: e.target.value } : m)))}
-                />
-              )}
-              {!moves.length && (
-                <div className="row">
-                  <input className="input" placeholder="…oder Züge einfügen: 1. e4 c5 2. Nf3" value={pgnText} onChange={(e) => setPgnText(e.target.value)} />
-                  <button className="btn btn-sm" onClick={importPgn}>
-                    OK
+                    <Icon name="edit" className="chev" />
+                  </button>
+                  <button
+                    className="btn btn-ghost btn-sm btn-icon"
+                    aria-label={`${l.name} entfernen`}
+                    onClick={() => setLines((ls) => ls.filter((_, k) => k !== i))}
+                  >
+                    <Icon name="trash" />
                   </button>
                 </div>
+              ))}
+              {!lines.length && <p className="small muted block-body">Füge die erste Linie hinzu, um das Repertoire zu speichern.</p>}
+            </section>
+          ) : (
+            <section className="col">
+              <div className="block-head">
+                <h3>{editing >= 0 ? 'Linie bearbeiten' : 'Neue Linie'}</h3>
+                {opening && <span className="tiny muted">{opening}</span>}
+              </div>
+              <input className="input" aria-label="Name der Linie" placeholder={opening || 'Name der Linie'} value={lineName} onChange={(e) => setLineName(e.target.value)} />
+              {last ? (
+                <>
+                  <div className="opening-notation">
+                    {moves.map((m, i) => (
+                      <span key={i} className={i === moves.length - 1 ? 'mv-inline active' : 'mv-inline'} title={m.comment}>
+                        {i % 2 === 0 && <span className="muted">{i / 2 + 1}.</span>}
+                        {formatSan(m.san, notation)}
+                        {m.comment && <Icon name="edit" size={12} />}
+                      </span>
+                    ))}
+                  </div>
+                  <label className="setup-field">
+                    <span className="setup-label">Erklärung zu {formatSan(last.san, notation)} (optional)</span>
+                    <textarea
+                      className="input"
+                      rows={2}
+                      value={last.comment}
+                      onChange={(e) => setMoves((ms) => ms.map((m, i) => i === ms.length - 1 ? { ...m, comment: e.target.value } : m))}
+                    />
+                  </label>
+                </>
+              ) : (
+                <>
+                  <p className="small muted">Spiele beide Seiten am Brett oder füge die Züge als PGN ein.</p>
+                  <div className="row">
+                    <input className="input grow" aria-label="Züge als PGN" placeholder="1. e4 c5 2. Nf3" value={pgnText} onChange={(e) => setPgnText(e.target.value)} />
+                    <button className="btn" onClick={importPgn} disabled={!pgnText.trim()}>Einfügen</button>
+                  </div>
+                </>
               )}
-              <div className="row">
-                <button className="btn btn-sm" onClick={() => setMoves((ms) => ms.slice(0, -1))} disabled={!moves.length}>
-                  <Icon name="undo" /> Zurück
+              <div className="row wrap editor-actions">
+                <button className="btn btn-sm btn-icon" title="Zug zurück" aria-label="Zug zurück" onClick={() => setMoves((ms) => ms.slice(0, -1))} disabled={!moves.length}>
+                  <Icon name="undo" />
                 </button>
-                <button className="btn btn-sm" onClick={() => setEditing(null)}>
+                <button className="btn btn-sm btn-ghost" onClick={() => { setEditing(null); setMoves([]); }}>
                   Abbrechen
                 </button>
-                <button className="btn btn-sm btn-primary grow" onClick={saveLine} disabled={!moves.length}>
+                <button className="btn btn-primary grow" onClick={saveLine} disabled={!moves.length}>
                   <Icon name="check" /> Linie übernehmen
                 </button>
               </div>
-            </div>
+            </section>
           )}
 
-          <button className="btn btn-primary btn-lg" onClick={saveCourse} disabled={editing !== null}>
-            <Icon name="check" /> Repertoire speichern
-          </button>
+          {editing === null && (
+            <button className="btn btn-primary" onClick={saveCourse} disabled={!lines.length}>
+              <Icon name="check" /> Repertoire speichern
+            </button>
+          )}
         </div>
       </div>
     </div>

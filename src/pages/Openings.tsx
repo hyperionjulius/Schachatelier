@@ -31,15 +31,14 @@ export function recommendedLevel(rating: number): number {
   return 4;
 }
 
-const fenCache = new Map<string, string>();
+const fenCache = new WeakMap<Course, string>();
 
 /** Stellung, die einen Kurs repräsentiert: gemeinsamer Anfang aller Linien */
 export function courseFen(c: Course): string {
-  const key = `${c.id}|${c.lines.length}|${c.lines[0]?.pgn.length ?? 0}`;
-  let fen = fenCache.get(key);
+  let fen = fenCache.get(c);
   if (!fen) {
     fen = computeCourseFen(c);
-    fenCache.set(key, fen);
+    fenCache.set(c, fen);
   }
   return fen;
 }
@@ -56,101 +55,33 @@ function computeCourseFen(c: Course): string {
   return fenAfterSans(n ? common.slice(0, n) : all[0].slice(0, 4));
 }
 
-function CourseRow({ c, isLast, recommended }: { c: Course; isLast: boolean; recommended?: boolean }) {
-  const lines = useStore((s) => s.lines);
-  const p = courseProgress(c, lines);
-  const pct = (p.learned / Math.max(1, p.total)) * 100;
-  const hasUnlearned = p.learned < p.total;
-  const hasLearned = p.learned > 0;
+function CourseRow({ course, progress }: { course: Course; progress: ReturnType<typeof courseProgress> }) {
+  const { learned, total, due } = progress;
+  const train = (mode: 'learn' | 'review') => navigate(`/openings-train?course=${course.id}&mode=${mode}`);
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={() => navigate(`/openings/${c.id}`)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          navigate(`/openings/${c.id}`);
-        }
-      }}
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 14,
-        padding: '11px 16px',
-        borderBottom: isLast ? 'none' : '1px solid var(--line)',
-        cursor: 'pointer',
-        flexWrap: 'wrap',
-      }}
-    >
-      <div style={{ width: 56, height: 56, flex: 'none', borderRadius: 4, overflow: 'hidden', border: '1px solid var(--line)' }}>
-        <MiniBoard fen={courseFen(c)} orientation={c.side} />
-      </div>
-
-      <div style={{ flex: '1 1 240px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
-        <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
-          <span style={{ fontWeight: 650, fontSize: 14.5, color: 'var(--text)' }}>{c.name}</span>
-          {c.eco && (
-            <span className="tiny dim" style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
-              {c.eco}
-            </span>
-          )}
-          <span className="tiny dim">· {c.side === 'white' ? 'Weiß' : 'Schwarz'}{c.custom ? ' · Eigenes' : ''}</span>
-          {recommended && <span className="badge green">Empfohlen</span>}
-        </div>
-        <div
-          className="tiny muted"
-          style={{
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {c.tagline}
-        </div>
-      </div>
-
-      <div style={{ width: 150, flex: '0 0 150px', display: 'flex', flexDirection: 'column', gap: 5 }}>
-        <div className="spread tiny" style={{ gap: 6 }}>
-          <span className="muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
-            {p.learned}/{p.total}
+    <div className="hair-row course-row">
+      <button className="opening-link course-link" onClick={() => navigate(`/openings/${course.id}`)}>
+        <MiniBoard fen={courseFen(course)} orientation={course.side} />
+        <span className="grow">
+          <span className="title">{course.name}</span>
+          <span className="sub">
+            {!course.custom && course.eco && `${course.eco} · `}
+            {course.side === 'white' ? 'Weiß' : 'Schwarz'}
+            {course.tagline && <span className="course-tagline"> · {course.tagline}</span>}
           </span>
-          {p.due > 0 && <span className="badge gold">{p.due} fällig</span>}
+        </span>
+      </button>
+      <div className="course-meter">
+        <div className="spread tiny muted">
+          <span>{learned}/{total} gelernt</span>
+          {due > 0 && <span className="opening-due">{due} fällig</span>}
         </div>
-        <div className="progress" style={{ height: 5 }}>
-          <div style={{ width: `${pct}%` }} />
-        </div>
+        <div className="progress"><div style={{ width: `${100 * learned / Math.max(1, total)}%` }} /></div>
       </div>
-
-      <div
-        className="row"
-        style={{ gap: 6, flexShrink: 0 }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <button
-          type="button"
-          className="btn btn-sm"
-          disabled={!hasUnlearned}
-          onClick={() => navigate(`/openings-train?course=${c.id}&mode=learn`)}
-        >
-          Lernen
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm"
-          disabled={!hasLearned}
-          onClick={() => navigate(`/openings-train?course=${c.id}&mode=review`)}
-        >
-          Abruf
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={() => navigate(`/openings/${c.id}`)}
-        >
-          Details
-        </button>
+      <div className="home-actions" role="group" aria-label={course.name}>
+        <button className="btn btn-sm" disabled={learned === total} onClick={() => train('learn')}>Lernen</button>
+        <button className="btn btn-sm btn-ghost" disabled={!learned} onClick={() => train('review')}>Abruf</button>
       </div>
     </div>
   );
@@ -161,125 +92,90 @@ export default function Openings() {
   const lines = useStore((s) => s.lines);
   useStore((s) => s.customCourses);
   const [side, setSide] = useState<'all' | 'white' | 'black'>('all');
+  const [search, setSearch] = useState('');
 
-  const courses = allCourses();
   const rec = recommendedLevel(rating);
-  const builtin = courses.filter((c) => !c.custom && (side === 'all' || c.side === side));
-  const custom = courses.filter((c) => c.custom && (side === 'all' || c.side === side));
-  const recommendedIds = new Set(
-    courses
-      .filter((c) => !c.custom && (c.level === rec || c.level === rec + 1) && courseProgress(c, lines).learned < c.lines.length)
-      .slice(0, 3)
-      .map((c) => c.id),
+  const courses = allCourses().map((course) => ({ course, progress: courseProgress(course, lines) }));
+  const totalDue = courses.reduce((n, c) => n + c.progress.due, 0);
+  const totalLearned = courses.reduce((n, c) => n + c.progress.learned, 0);
+  const query = search.trim().toLowerCase();
+  const visible = courses.filter(({ course: c }) =>
+    (side === 'all' || c.side === side) &&
+    (!query || [c.name, c.eco, ...c.lines.map((l) => l.name)].some((s) => s.toLowerCase().includes(query))),
   );
-  const totalDue = courses.reduce((n, c) => n + courseProgress(c, lines).due, 0);
-  const totalLearned = courses.reduce((n, c) => n + courseProgress(c, lines).learned, 0);
+  const unfinished = visible.filter(({ progress: p }) => p.learned < p.total);
+  const next = unfinished.find(({ progress }) => progress.learned)
+    ?? unfinished.find(({ course }) => !course.custom && course.level === rec)
+    ?? unfinished[0];
+  const groups = [1, 2, 3, 4, 0].map((level) => ({
+    level,
+    rows: visible.filter(({ course }) => (course.custom ? 0 : course.level) === level),
+  }));
 
   return (
-    <div className="page">
-      <div className="page-header">
+    <div className="page opening-library">
+      <header className="home-head">
         <div>
           <h1>Eröffnungen</h1>
-          <p>
-            {totalLearned} Linien gelernt · {totalDue ? `${totalDue} fällig` : 'alles aktuell'} · Empfohlen: {LEVELS[rec].name} ({LEVELS[rec].range})
+          <p className="status">
+            {totalLearned} {totalLearned === 1 ? 'Linie' : 'Linien'} gelernt · {totalDue ? `${totalDue} fällig` : 'Alles aktuell'}
           </p>
         </div>
         <button
-          type="button"
-          className={`btn ${totalDue > 0 ? 'btn-primary' : ''}`}
-          disabled={!totalDue}
-          onClick={() => navigate('/openings-train?course=all&mode=review')}
+          className="btn btn-primary"
+          disabled={!totalDue && !next}
+          title={!totalDue ? next?.course.name : undefined}
+          onClick={() => navigate(totalDue ? '/openings-train?course=all&mode=review' : `/openings-train?course=${next.course.id}&mode=learn`)}
         >
-          <Icon name="repeat" /> Fällige wiederholen{totalDue > 0 ? ` (${totalDue})` : ''}
+          <Icon name={totalDue ? 'repeat' : 'cap'} /> {totalDue ? 'Fällige wiederholen' : 'Nächste lernen'}
         </button>
-      </div>
+      </header>
 
-      <div className="spread wrap" style={{ gap: 12, marginBottom: 28 }}>
+      <div className="opening-tools">
+        <label className="opening-search">
+          <Icon name="search" size={16} />
+          <input type="search" className="input" placeholder="Eröffnung suchen…" aria-label="Eröffnung suchen" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </label>
         <Seg
           value={side}
-          options={[
-            { v: 'all', l: 'Alle' },
-            { v: 'white', l: 'Weiß' },
-            { v: 'black', l: 'Schwarz' },
-          ]}
+          options={[{ v: 'all', l: 'Alle' }, { v: 'white', l: 'Weiß' }, { v: 'black', l: 'Schwarz' }]}
           onChange={setSide}
         />
         <div className="toolbar">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/repertoire/new')}>
-            <Icon name="plus" /> Repertoire-Editor
-          </button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/explorer')}>
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate('/explorer')}>
             <Icon name="tree" /> Eröffnungsbaum
+          </button>
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate('/repertoire/new')}>
+            <Icon name="plus" /> Eigenes Repertoire
           </button>
         </div>
       </div>
 
-      {/* Kurse nach Niveau */}
-      <div className="stack-md">
-        {[1, 2, 3, 4].map((lvl) => {
-          const list = builtin.filter((c) => c.level === lvl);
-          if (!list.length) return null;
+      <div className="stack-lg">
+        {!visible.length && (
+          <div className="row wrap small muted" role="status">
+            Keine passenden Kurse.
+            <button className="btn btn-sm" onClick={() => { setSearch(''); setSide('all'); }}>Filter zurücksetzen</button>
+          </div>
+        )}
+        {groups.map(({ level, rows }) => {
+          if (!rows.length && (level || query || side !== 'all')) return null;
           return (
-            <div key={lvl} className="col" style={{ gap: 8 }}>
-              <div className="row" style={{ gap: 8, alignItems: 'center' }}>
-                <span className="small" style={{ fontWeight: 650, color: 'var(--text-2)' }}>
-                  {LEVELS[lvl].name}
-                </span>
-                <span className="tiny dim">{LEVELS[lvl].range}</span>
+            <section key={level} className="block">
+              <div className="block-head">
+                <h2>{level ? LEVELS[level].name : 'Eigene Repertoires'}</h2>
+                {level > 0 && <span className="tiny muted">{level === rec && <span className="up">Empfohlen · </span>}{LEVELS[level].range}</span>}
               </div>
-              <div className="list-panel">
-                {list.map((c, idx) => (
-                  <CourseRow
-                    key={c.id}
-                    c={c}
-                    isLast={idx === list.length - 1}
-                    recommended={recommendedIds.has(c.id)}
-                  />
-                ))}
-              </div>
-            </div>
+              {rows.map((entry) => <CourseRow key={entry.course.id} {...entry} />)}
+              {!rows.length && (
+                <div className="row wrap block-body small muted">
+                  Spiele eigene Linien ein und ergänze Erklärungen zu einzelnen Zügen.
+                  <button className="btn btn-sm" onClick={() => navigate('/repertoire/new')}>Repertoire erstellen</button>
+                </div>
+              )}
+            </section>
           );
         })}
-
-        {/* Eigene Repertoires */}
-        <div className="col" style={{ gap: 8 }}>
-          <div className="spread">
-            <span className="small" style={{ fontWeight: 650, color: 'var(--text-2)' }}>
-              Eigene Repertoires
-            </span>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/repertoire/new')}>
-              <Icon name="plus" size={14} /> Neu
-            </button>
-          </div>
-          {custom.length > 0 ? (
-            <div className="list-panel">
-              {custom.map((c, idx) => (
-                <CourseRow key={c.id} c={c} isLast={idx === custom.length - 1} />
-              ))}
-            </div>
-          ) : (
-            <div
-              className="list-panel"
-              style={{
-                padding: '16px 20px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 14,
-                flexWrap: 'wrap',
-              }}
-            >
-              <div className="row" style={{ gap: 10 }}>
-                <span className="small muted">
-                  Noch keine eigenen Repertoires angelegt. Erstelle Linien mit Kommentaren und trainiere sie im selben Ablauf.
-                </span>
-              </div>
-              <button type="button" className="btn btn-sm" onClick={() => navigate('/repertoire/new')}>
-                <Icon name="plus" size={14} /> Repertoire-Editor öffnen
-              </button>
-            </div>
-          )}
-        </div>
       </div>
     </div>
   );
