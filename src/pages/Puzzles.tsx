@@ -73,136 +73,101 @@ export default function Puzzles() {
 
   return (
     <div className="page">
-      {/* Studio Header & Quick-Launch Bar */}
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 14,
-          paddingBottom: 18,
-          borderBottom: '1px solid var(--line)',
-          marginBottom: 18,
-        }}
-      >
-        <div className="spread wrap" style={{ gap: 12, alignItems: 'flex-end' }}>
-          <div>
-            <h1 style={{ margin: 0 }}>Training &amp; Taktik</h1>
-            <p className="small muted" style={{ margin: '4px 0 0' }}>
-              Adaptive Lichess-Aufgaben, Fehlerwiederholung und Spezialtraining an einem Ort.
-            </p>
-          </div>
-          <button type="button" className="btn btn-primary" onClick={() => navigate('/puzzles/train')}>
-            <Icon name="play" size={15} /> Taktik starten
-          </button>
+      <div className="page-header">
+        <div>
+          <h1>Training &amp; Taktik</h1>
+          <p>Adaptive Lichess-Aufgaben, Fehlerwiederholung und Spezialtraining an einem Ort.</p>
         </div>
-
-        <div className="row wrap" style={{ gap: 8 }}>
-          <button type="button" className="btn btn-sm" onClick={() => navigate('/puzzles/train?mode=daily')}>
-            <Icon name="sparkle" size={14} /> Tagesaufgabe
-          </button>
-          <button type="button" className="btn btn-sm" onClick={() => navigate('/mistakes')}>
-            <Icon name="refresh" size={14} /> Partiefehler
-            {dueMistakes > 0 && (
-              <span className="badge gold" style={{ marginLeft: 4 }}>
-                {dueMistakes}
-              </span>
-            )}
-          </button>
-          <button type="button" className="btn btn-sm" onClick={() => navigate('/storm')}>
-            <Icon name="zap" size={14} /> Aufgaben-Sturm
-            {storm.best > 0 && (
-              <span className="tiny dim" style={{ marginLeft: 4, fontVariantNumeric: 'tabular-nums' }}>
-                ({storm.best})
-              </span>
-            )}
-          </button>
-          <button type="button" className="btn btn-sm" onClick={() => navigate('/lichess/puzzles')}>
-            <Icon name="globe" size={14} /> Lichess-Aufgaben (gewertet)
-          </button>
-          <button type="button" className="btn btn-sm" onClick={() => navigate('/coordinates')}>
-            <Icon name="grid" size={14} /> Koordinaten
-          </button>
-          <button type="button" className="btn btn-sm" onClick={() => navigate('/endgames')}>
-            <Icon name="crown" size={14} /> Endspiele
-          </button>
-          <button type="button" className="btn btn-sm" onClick={() => navigate('/blindfold')}>
-            <Icon name="eye" size={14} /> Blindschach
-          </button>
-        </div>
+        <button type="button" className="btn btn-primary" onClick={() => navigate('/puzzles/train')}>
+          <Icon name="play" /> Taktik starten
+        </button>
       </div>
 
-      {/* Flush KPI Strip */}
-      <div className="kpi-strip" style={{ borderRadius: 10, overflow: 'hidden', marginBottom: 20 }}>
-        <div>
-          <div className="tiny muted">Taktikwertung</div>
-          <div style={{ fontSize: 24, fontWeight: 750, lineHeight: 1.2, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
+      <div className="toolbar" style={{ marginBottom: 20 }}>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/puzzles/train?mode=daily')}>
+          <Icon name="sparkle" /> Tagesaufgabe
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/mistakes')}>
+          <Icon name="refresh" /> Partiefehler
+          {dueMistakes > 0 && <span className="badge gold">{dueMistakes}</span>}
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/storm')}>
+          <Icon name="zap" /> Aufgaben-Sturm
+          {storm.best > 0 && (
+            <span className="tiny dim" style={{ fontVariantNumeric: 'tabular-nums' }}>
+              ({storm.best})
+            </span>
+          )}
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/lichess/puzzles')}>
+          <Icon name="globe" /> Lichess-Aufgaben (gewertet)
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/coordinates')}>
+          <Icon name="grid" /> Koordinaten
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/endgames')}>
+          <Icon name="crown" /> Endspiele
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/blindfold')}>
+          <Icon name="eye" /> Blindschach
+        </button>
+      </div>
+
+      <div className="kpi-strip" style={{ marginBottom: 36 }}>
+        <div className="stat">
+          <span className="l">Taktikwertung</span>
+          <span className="v">
             {Math.round(rating.r)}
             <span className="tiny dim" style={{ fontWeight: 500, marginLeft: 6 }}>
               ±{Math.round(rating.rd)}
             </span>
-          </div>
+          </span>
         </div>
-        <div>
-          <div className="tiny muted">Trefferquote</div>
-          <div style={{ fontSize: 24, fontWeight: 750, lineHeight: 1.2, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
+        <div className="stat">
+          <span className="l">Trefferquote</span>
+          <span className="v">
             {winRate}%
             <span className="tiny dim" style={{ fontWeight: 500, marginLeft: 6 }}>
               {log.length} gesamt
             </span>
-          </div>
+          </span>
         </div>
-        <div>
-          <div className="tiny muted">Heute gelöst</div>
-          <div style={{ fontSize: 24, fontWeight: 750, lineHeight: 1.2, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
+        <div className="stat">
+          <span className="l">Heute gelöst</span>
+          <span className="v">
             {todaySolved}
             <span className="tiny dim" style={{ fontWeight: 500, marginLeft: 6 }}>
               / {today.length} versucht
             </span>
-          </div>
+          </span>
         </div>
-        <div>
-          <div className="tiny muted">Fällige Partiefehler</div>
-          <div style={{ fontSize: 24, fontWeight: 750, lineHeight: 1.2, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
+        <div className="stat">
+          <span className="l">Fällige Partiefehler</span>
+          <span className="v">
             {dueMistakes}
             <span className="tiny dim" style={{ fontWeight: 500, marginLeft: 6 }}>
               {mistakes.length} gesammelt
             </span>
-          </div>
+          </span>
         </div>
       </div>
 
-      {/* 2-Column Flush Studio Layout */}
-      <div className="split split-side" style={{ gap: 20 }}>
-        {/* Linke Spalte: Tagesaufgabe, Wiederholungs-Queue, Baustellen */}
-        <div className="col" style={{ gap: 16 }}>
-          {/* Tagesaufgabe */}
-          <div
-            style={{
-              background: 'var(--panel)',
-              border: '1px solid var(--line)',
-              borderRadius: 10,
-              overflow: 'hidden',
-            }}
-          >
-            <div className="spread" style={{ padding: '12px 14px', borderBottom: '1px solid var(--line)' }}>
-              <div className="row" style={{ gap: 8 }}>
-                <Icon name="sparkle" size={15} style={{ color: 'var(--text-2)' }} />
-                <h2 style={{ fontSize: 15, margin: 0 }}>Tagesaufgabe</h2>
-              </div>
-              {daily && (
-                <span className="tiny muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                  Wertung {daily.rating}
-                </span>
-              )}
+      <div className="split split-side" style={{ gap: 32 }}>
+        {/* Linke Spalte: Tagesaufgabe, Wiederholungen, Baustellen */}
+        <div className="stack-lg">
+          <section className="block">
+            <div className="block-head">
+              <h2>Tagesaufgabe</h2>
+              {daily && <span className="meta">Wertung {daily.rating}</span>}
             </div>
-            <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="block-body col" style={{ gap: 12 }}>
               {daily ? (
                 <>
                   <MiniBoard fen={daily.fen} orientation={dailyOrientation} />
                   <div className="spread" style={{ gap: 8 }}>
                     <span className="small muted">{dailyOrientation === 'white' ? 'Weiß' : 'Schwarz'} am Zug</span>
-                    <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate('/puzzles/train?mode=daily')}>
-                      Jetzt lösen <Icon name="right" size={14} />
+                    <button type="button" className="btn btn-sm" onClick={() => navigate('/puzzles/train?mode=daily')}>
+                      Jetzt lösen <Icon name="right" />
                     </button>
                   </div>
                 </>
@@ -212,211 +177,129 @@ export default function Puzzles() {
                 </div>
               )}
             </div>
-          </div>
+          </section>
 
-          {/* Wiederholungs-Queue */}
           {retry.length > 0 && (
-            <div
-              style={{
-                background: 'var(--panel)',
-                border: '1px solid var(--line)',
-                borderRadius: 10,
-                overflow: 'hidden',
-              }}
-            >
-              <div className="spread" style={{ padding: '12px 14px', borderBottom: '1px solid var(--line)' }}>
-                <div className="row" style={{ gap: 8 }}>
-                  <Icon name="repeat" size={15} style={{ color: 'var(--text-2)' }} />
-                  <h2 style={{ fontSize: 15, margin: 0 }}>Wiederholungs-Queue</h2>
-                </div>
+            <section className="block">
+              <div className="block-head">
+                <h2>Wiederholungen</h2>
                 <span className="badge gold" style={{ fontVariantNumeric: 'tabular-nums' }}>
                   {retry.length}
                 </span>
               </div>
-              <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <p className="small muted" style={{ margin: 0, lineHeight: 1.45 }}>
+              <div className="block-body col" style={{ gap: 10, alignItems: 'flex-start' }}>
+                <p className="small muted" style={{ lineHeight: 1.45 }}>
                   {retry.length === 1
                     ? '1 verpatzte Aufgabe wartet auf einen zweiten Versuch.'
                     : `${retry.length} verpatzte Aufgaben warten auf einen zweiten Versuch.`}
                 </p>
                 <button type="button" className="btn btn-sm" onClick={() => navigate('/puzzles/train?mode=retry')}>
-                  <Icon name="repeat" size={14} /> Jetzt wiederholen
+                  <Icon name="repeat" /> Jetzt wiederholen
                 </button>
               </div>
-            </div>
+            </section>
           )}
 
-          {/* Baustellen */}
           {weak.length > 0 && (
-            <div
-              style={{
-                background: 'var(--panel)',
-                border: '1px solid var(--line)',
-                borderRadius: 10,
-                overflow: 'hidden',
-              }}
-            >
-              <div className="spread" style={{ padding: '12px 14px', borderBottom: '1px solid var(--line)' }}>
-                <div className="row" style={{ gap: 8 }}>
-                  <Icon name="target" size={15} style={{ color: 'var(--text-2)' }} />
-                  <h2 style={{ fontSize: 15, margin: 0 }}>Baustellen</h2>
-                </div>
-                <span className="tiny dim">niedrigste Quote</span>
+            <section className="block">
+              <div className="block-head">
+                <h2>Baustellen</h2>
+                <span className="meta">niedrigste Quote</span>
               </div>
-              <div>
-                {weak.map((w, idx) => (
-                  <div
-                    key={w.theme}
-                    style={{
-                      padding: '10px 14px',
-                      borderTop: idx > 0 ? '1px solid var(--line)' : undefined,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                    }}
-                  >
-                    <div style={{ minWidth: 0 }}>
-                      <div className="small" style={{ fontWeight: 650 }}>
-                        {THEMES[w.theme].name}
-                      </div>
-                      <div className="tiny dim" style={{ fontVariantNumeric: 'tabular-nums' }}>
+              <div className="hair-list">
+                {weak.map((w) => (
+                  <div key={w.theme} className="hair-row">
+                    <div className="grow">
+                      <div className="title">{THEMES[w.theme].name}</div>
+                      <div className="sub" style={{ fontVariantNumeric: 'tabular-nums' }}>
                         {w.att} Versuche · {Math.round(w.rate * 100)}%
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => navigate(`/puzzles/train?mode=theme&theme=${w.theme}`)}
-                    >
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate(`/puzzles/train?mode=theme&theme=${w.theme}`)}>
                       Üben
                     </button>
                   </div>
                 ))}
               </div>
-            </div>
+            </section>
           )}
         </div>
 
-        {/* Rechte Spalte: Flush Searchable Theme Table */}
-        <div
-          style={{
-            background: 'var(--panel)',
-            border: '1px solid var(--line)',
-            borderRadius: 10,
-            overflow: 'hidden',
-            minWidth: 0,
-          }}
-        >
-          <div
-            style={{
-              padding: '12px 16px',
-              borderBottom: '1px solid var(--line)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
-          >
-            <div className="spread wrap" style={{ gap: 10 }}>
-              <div className="row" style={{ gap: 8 }}>
-                <h2 style={{ fontSize: 15, margin: 0 }}>Nach Motiv trainieren</h2>
-                <span className="tiny dim" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                  {themeList.length} Motive
-                </span>
-              </div>
-              <div className="seg">
-                {(['alle', 'motiv', 'matt', 'phase'] as const).map((f) => (
-                  <button key={f} type="button" className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>
-                    {{ alle: 'Alle', motiv: 'Motive', matt: 'Mattbilder', phase: 'Phasen' }[f]}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div style={{ position: 'relative' }}>
-              <Icon
-                name="search"
-                size={14}
-                style={{
-                  position: 'absolute',
-                  left: 11,
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  color: 'var(--text-2)',
-                  pointerEvents: 'none',
-                }}
-              />
-              <input
-                type="search"
-                className="input"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Motiv suchen…"
-                aria-label="Motiv suchen"
-                style={{ paddingLeft: 32, height: 36, fontSize: 13 }}
-              />
+        {/* Rechte Spalte: durchsuchbare Motivliste */}
+        <section className="block">
+          <div className="block-head" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <h2>
+              Nach Motiv trainieren{' '}
+              <span className="meta" style={{ fontWeight: 500, marginLeft: 4 }}>
+                {themeList.length} Motive
+              </span>
+            </h2>
+            <div className="seg">
+              {(['alle', 'motiv', 'matt', 'phase'] as const).map((f) => (
+                <button key={f} type="button" className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>
+                  {{ alle: 'Alle', motiv: 'Motive', matt: 'Mattbilder', phase: 'Phasen' }[f]}
+                </button>
+              ))}
             </div>
           </div>
 
+          <div style={{ position: 'relative', margin: '14px 0 4px' }}>
+            <Icon
+              name="search"
+              size={14}
+              style={{
+                position: 'absolute',
+                left: 11,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                color: 'var(--text-3)',
+                pointerEvents: 'none',
+              }}
+            />
+            <input
+              type="search"
+              className="input"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Motiv suchen…"
+              aria-label="Motiv suchen"
+              style={{ paddingLeft: 32 }}
+            />
+          </div>
+
           {themeList.length === 0 ? (
-            <div className="small muted" style={{ padding: '28px 16px', textAlign: 'center' }}>
+            <div className="small muted" style={{ padding: '28px 0', textAlign: 'center' }}>
               {index ? 'Kein passendes Motiv gefunden.' : 'Motive werden geladen…'}
             </div>
           ) : (
-            <div>
-              {themeList.map((t, idx) => {
+            <div className="hair-list">
+              {themeList.map((t) => {
                 const s = stats[t];
                 const rate = s && s.att ? Math.round((s.win / s.att) * 100) : null;
                 const count = index?.themes[t];
                 return (
-                  <div
-                    key={t}
-                    style={{
-                      padding: '10px 16px',
-                      borderTop: idx > 0 ? '1px solid var(--line)' : undefined,
-                      display: 'grid',
-                      gridTemplateColumns: 'minmax(0, 1fr) auto auto',
-                      alignItems: 'center',
-                      gap: 12,
-                    }}
-                  >
-                    <div style={{ minWidth: 0 }}>
+                  <div key={t} className="hair-row">
+                    <div className="grow">
                       <div className="row" style={{ gap: 8, alignItems: 'baseline' }}>
-                        <span className="small" style={{ fontWeight: 650 }}>
-                          {THEMES[t].name}
-                        </span>
+                        <span className="title">{THEMES[t].name}</span>
                         {count !== undefined && (
                           <span className="tiny dim" style={{ fontVariantNumeric: 'tabular-nums' }}>
                             {count.toLocaleString('de-DE')}
                           </span>
                         )}
                       </div>
-                      <div
-                        className="tiny muted"
-                        style={{
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                          marginTop: 2,
-                        }}
-                      >
-                        {THEMES[t].desc}
-                      </div>
+                      <div className="sub">{THEMES[t].desc}</div>
                     </div>
 
-                    <div style={{ minWidth: 48, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                    <div className="num" style={{ minWidth: 44, textAlign: 'right' }}>
                       {rate !== null ? (
-                        <span className={`badge ${rate >= 70 ? 'green' : rate >= 50 ? 'gold' : 'red'}`}>{rate}%</span>
+                        <span style={{ color: rate >= 70 ? 'var(--accent)' : rate >= 50 ? 'var(--gold)' : 'var(--red)', fontWeight: 650 }}>{rate}%</span>
                       ) : (
-                        <span className="tiny dim">—</span>
+                        <span className="dim">—</span>
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => navigate(`/puzzles/train?mode=theme&theme=${t}`)}
-                    >
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate(`/puzzles/train?mode=theme&theme=${t}`)}>
                       Üben
                     </button>
                   </div>
@@ -424,7 +307,7 @@ export default function Puzzles() {
               })}
             </div>
           )}
-        </div>
+        </section>
       </div>
     </div>
   );

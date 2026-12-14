@@ -96,10 +96,8 @@ function CourseRow({ c, isLast, recommended }: { c: Course; isLast: boolean; rec
               {c.eco}
             </span>
           )}
-          <span className={`badge ${c.side === 'white' ? 'gray' : 'purple'}`}>{c.side === 'white' ? 'Weiß' : 'Schwarz'}</span>
-          {!c.custom && <span className={`badge ${LEVELS[c.level].color}`}>{LEVELS[c.level].name}</span>}
-          {c.custom && <span className="badge gold">Eigenes</span>}
-          {recommended && <span className="badge blue">Empfohlen</span>}
+          <span className="tiny dim">· {c.side === 'white' ? 'Weiß' : 'Schwarz'}{c.custom ? ' · Eigenes' : ''}</span>
+          {recommended && <span className="badge green">Empfohlen</span>}
         </div>
         <div
           className="tiny muted"
@@ -121,7 +119,7 @@ function CourseRow({ c, isLast, recommended }: { c: Course; isLast: boolean; rec
           {p.due > 0 && <span className="badge gold">{p.due} fällig</span>}
         </div>
         <div className="progress" style={{ height: 5 }}>
-          <div style={{ width: `${pct}%`, background: c.color }} />
+          <div style={{ width: `${pct}%` }} />
         </div>
       </div>
 
@@ -132,7 +130,7 @@ function CourseRow({ c, isLast, recommended }: { c: Course; isLast: boolean; rec
       >
         <button
           type="button"
-          className={`btn btn-sm ${hasUnlearned && !p.due ? 'btn-primary' : ''}`}
+          className="btn btn-sm"
           disabled={!hasUnlearned}
           onClick={() => navigate(`/openings-train?course=${c.id}&mode=learn`)}
         >
@@ -140,7 +138,7 @@ function CourseRow({ c, isLast, recommended }: { c: Course; isLast: boolean; rec
         </button>
         <button
           type="button"
-          className={`btn btn-sm ${p.due > 0 ? 'btn-primary' : ''}`}
+          className="btn btn-sm"
           disabled={!hasLearned}
           onClick={() => navigate(`/openings-train?course=${c.id}&mode=review`)}
         >
@@ -179,53 +177,45 @@ export default function Openings() {
 
   return (
     <div className="page">
-      {/* Studio Bar */}
-      <div
-        className="spread wrap"
-        style={{
-          gap: 12,
-          paddingBottom: 16,
-          marginBottom: 18,
-          borderBottom: '1px solid var(--line)',
-          alignItems: 'center',
-        }}
-      >
-        <div className="col" style={{ gap: 2 }}>
-          <h1 style={{ margin: 0, fontSize: 22 }}>Eröffnungen</h1>
-          <div className="tiny muted">
-            {totalLearned} Linien gelernt · {totalDue ? `${totalDue} fällig` : 'Alles aktuell'} · Empfohlen: {LEVELS[rec].name} ({LEVELS[rec].range})
-          </div>
+      <div className="page-header">
+        <div>
+          <h1>Eröffnungen</h1>
+          <p>
+            {totalLearned} Linien gelernt · {totalDue ? `${totalDue} fällig` : 'alles aktuell'} · Empfohlen: {LEVELS[rec].name} ({LEVELS[rec].range})
+          </p>
         </div>
+        <button
+          type="button"
+          className={`btn ${totalDue > 0 ? 'btn-primary' : ''}`}
+          disabled={!totalDue}
+          onClick={() => navigate('/openings-train?course=all&mode=review')}
+        >
+          <Icon name="repeat" /> Fällige wiederholen{totalDue > 0 ? ` (${totalDue})` : ''}
+        </button>
+      </div>
 
-        <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
-          <Seg
-            value={side}
-            options={[
-              { v: 'all', l: 'Alle' },
-              { v: 'white', l: 'Weiß' },
-              { v: 'black', l: 'Schwarz' },
-            ]}
-            onChange={setSide}
-          />
-          <button type="button" className="btn btn-sm" onClick={() => navigate('/repertoire/new')}>
-            <Icon name="plus" size={14} /> Repertoire-Editor
+      <div className="spread wrap" style={{ gap: 12, marginBottom: 28 }}>
+        <Seg
+          value={side}
+          options={[
+            { v: 'all', l: 'Alle' },
+            { v: 'white', l: 'Weiß' },
+            { v: 'black', l: 'Schwarz' },
+          ]}
+          onChange={setSide}
+        />
+        <div className="toolbar">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/repertoire/new')}>
+            <Icon name="plus" /> Repertoire-Editor
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => navigate('/explorer')}>
-            <Icon name="tree" size={14} /> Eröffnungsbaum
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${totalDue > 0 ? 'btn-primary' : ''}`}
-            disabled={!totalDue}
-            onClick={() => navigate('/openings-train?course=all&mode=review')}
-          >
-            <Icon name="repeat" size={14} /> Alle fälligen wiederholen{totalDue > 0 ? ` (${totalDue})` : ''}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/explorer')}>
+            <Icon name="tree" /> Eröffnungsbaum
           </button>
         </div>
       </div>
 
       {/* Kurse nach Niveau */}
-      <div className="col" style={{ gap: 20 }}>
+      <div className="stack-md">
         {[1, 2, 3, 4].map((lvl) => {
           const list = builtin.filter((c) => c.level === lvl);
           if (!list.length) return null;
@@ -237,14 +227,7 @@ export default function Openings() {
                 </span>
                 <span className="tiny dim">{LEVELS[lvl].range}</span>
               </div>
-              <div
-                style={{
-                  background: 'var(--panel)',
-                  border: '1px solid var(--line)',
-                  borderRadius: 10,
-                  overflow: 'hidden',
-                }}
-              >
+              <div className="list-panel">
                 {list.map((c, idx) => (
                   <CourseRow
                     key={c.id}
@@ -269,25 +252,16 @@ export default function Openings() {
             </button>
           </div>
           {custom.length > 0 ? (
-            <div
-              style={{
-                background: 'var(--panel)',
-                border: '1px solid var(--line)',
-                borderRadius: 10,
-                overflow: 'hidden',
-              }}
-            >
+            <div className="list-panel">
               {custom.map((c, idx) => (
                 <CourseRow key={c.id} c={c} isLast={idx === custom.length - 1} />
               ))}
             </div>
           ) : (
             <div
+              className="list-panel"
               style={{
-                background: 'var(--panel)',
-                border: '1px solid var(--line)',
-                borderRadius: 10,
-                padding: '18px 20px',
+                padding: '16px 20px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -296,7 +270,6 @@ export default function Openings() {
               }}
             >
               <div className="row" style={{ gap: 10 }}>
-                <Icon name="book" size={18} style={{ color: 'var(--text-3)' }} />
                 <span className="small muted">
                   Noch keine eigenen Repertoires angelegt. Erstelle Linien mit Kommentaren und trainiere sie im selben Ablauf.
                 </span>

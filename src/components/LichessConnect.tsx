@@ -199,28 +199,25 @@ export function LichessSummaryCard() {
   const incoming = challenges.filter((c) => c.direction === 'in').length;
   const p = account.perfs ?? {};
   return (
-    <div className="card" style={{ cursor: 'pointer' }} onClick={() => navigate('/lichess')}>
-      <div className="spread" style={{ marginBottom: 10 }}>
-        <div className="row" style={{ gap: 8 }}>
-          <Icon name="link" size={16} style={{ color: 'var(--accent)' }} />
-          <b>Lichess · {account.username}</b>
-        </div>
-        <div className="row" style={{ gap: 6 }}>
+    <section className="block">
+      <div className="block-head">
+        <h2>Lichess · {account.username}</h2>
+        <span className="row" style={{ gap: 6 }}>
           {myTurn > 0 && <span className="badge green">{myTurn} am Zug</span>}
           {incoming > 0 && <span className="badge gold">{incoming} Herausforderung{incoming > 1 ? 'en' : ''}</span>}
-          {games.length > 0 && !myTurn && <span className="badge gray">{games.length} läuft</span>}
-        </div>
+          {games.length > 0 && !myTurn && <span className="meta">{games.length} läuft</span>}
+        </span>
       </div>
-      <div className="row wrap" style={{ gap: 18 }}>
+      <div className="stat-row block-body" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
         {(['blitz', 'rapid', 'classical', 'puzzle'] as const).map((k) => (
-          <div key={k} className="stat">
+          <button key={k} type="button" className="stat" onClick={() => navigate('/lichess')}>
             <span className="l">{PERF_LABEL[k]}</span>
-            <span className="v" style={{ fontSize: 20 }}>
+            <span className="v" style={{ fontSize: 18 }}>
               {p[k]?.rating ?? '–'}
             </span>
-          </div>
+          </button>
         ))}
       </div>
-    </div>
+    </section>
   );
 }

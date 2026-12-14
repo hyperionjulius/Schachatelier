@@ -14,6 +14,7 @@ const PATHS: Record<string, string> = {
   flip: 'M7 4v16M7 4 3 8M7 4l4 4M17 20V4M17 20l-4-4M17 20l4-4',
   left: 'M15 18l-6-6 6-6',
   right: 'M9 18l6-6-6-6',
+  down: 'M6 9l6 6 6-6',
   first: 'M17 18l-6-6 6-6M7 6v12',
   last: 'M7 18l6-6-6-6M17 6v12',
   play: 'M6 4l14 8-14 8z',

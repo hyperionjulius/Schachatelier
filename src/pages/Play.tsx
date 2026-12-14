@@ -100,30 +100,32 @@ export default function Play() {
           <h1>Gegen Bots spielen</h1>
           <p>13 Persönlichkeiten von 250 bis 3200 Elo – plus ein Coach, der sich deinem Niveau anpasst.</p>
         </div>
-        <div className="card-flat row" style={{ padding: '10px 16px' }}>
-          <div className="stat">
-            <span className="v" style={{ fontSize: 22 }}>{Math.round(playElo.r)}</span>
-            <span className="l">Deine Spielstärke{playElo.games < 5 ? ' (vorläufig)' : ''}</span>
-          </div>
+        <div className="stat" style={{ textAlign: 'right' }}>
+          <span className="l">Deine Spielstärke{playElo.games < 5 ? ' (vorläufig)' : ''}</span>
+          <span className="v" style={{ fontSize: 22 }}>{Math.round(playElo.r)}</span>
         </div>
       </div>
 
-      {active && <ResumeCard />}
+      {active && (
+        <div style={{ marginBottom: 20 }}>
+          <ResumeCard />
+        </div>
+      )}
 
       <div className="split split-aside">
         <div className="col" style={{ gap: 16 }}>
           <div className="row wrap" style={{ gap: 12 }}>
-            <div className={`tile grow ${sel === 'coach' ? 'sel' : ''}`} style={{ minWidth: 260, flexDirection: 'row', alignItems: 'center', borderColor: sel === 'coach' ? 'var(--accent)' : undefined }} onClick={() => select('coach')}>
+            <div className={`tile grow ${sel === 'coach' ? 'sel' : ''}`} style={{ minWidth: 260, flexDirection: 'row', alignItems: 'center' }} onClick={() => select('coach')}>
               <Avatar bot={coach} size="lg" />
               <div>
                 <div className="row" style={{ gap: 6 }}>
                   <h3>Coach Theo</h3>
-                  <span className="badge green">Empfohlen</span>
+                  <span className="badge gray">Empfohlen</span>
                 </div>
                 <div className="small muted">Spielt genau auf deinem Niveau (~{Math.round(playElo.r)}) und wächst mit dir.</div>
               </div>
             </div>
-            <div className="tile grow" style={{ minWidth: 260, flexDirection: 'row', alignItems: 'center', borderColor: sel === nextOpponent.id ? 'var(--accent)' : undefined }} onClick={() => select(nextOpponent.id)}>
+            <div className={`tile grow ${sel === nextOpponent.id ? 'sel' : ''}`} style={{ minWidth: 260, flexDirection: 'row', alignItems: 'center' }} onClick={() => select(nextOpponent.id)}>
               <Avatar bot={nextOpponent} size="lg" />
               <div>
                 <div className="row" style={{ gap: 6 }}>
@@ -140,7 +142,7 @@ export default function Play() {
             {BOTS.map((b) => {
               const r = results[b.id];
               return (
-                <div key={b.id} className="tile" style={{ alignItems: 'center', textAlign: 'center', borderColor: sel === b.id ? b.color : undefined, background: sel === b.id ? 'var(--panel-2)' : undefined }} onClick={() => select(b.id)}>
+                <div key={b.id} className={`tile ${sel === b.id ? 'sel' : ''}`} style={{ alignItems: 'center', textAlign: 'center' }} onClick={() => select(b.id)}>
                   <Avatar bot={b} size="lg" />
                   <div style={{ fontWeight: 700 }}>{b.name}</div>
                   <div className="tiny muted">{b.title}</div>
@@ -160,7 +162,7 @@ export default function Play() {
                 </div>
               );
             })}
-            <div className="tile" style={{ alignItems: 'center', textAlign: 'center', borderColor: sel === 'custom' ? 'var(--accent)' : undefined }} onClick={() => select('custom')}>
+            <div className={`tile ${sel === 'custom' ? 'sel' : ''}`} style={{ alignItems: 'center', textAlign: 'center' }} onClick={() => select('custom')}>
               <div className="avatar lg" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
                 <Icon name="settings" size={22} />
               </div>
@@ -234,58 +236,29 @@ export default function Play() {
         </div>
       </div>
 
-      <div className="section">
-        <div className="section-title">
+      <section className="block section">
+        <div className="block-head">
           <h2>Mehr zum Spielen</h2>
         </div>
-        <div className="feature-grid">
-          <div className="feature-tile" onClick={() => navigate('/lichess')}>
-            <div className="icon-box" style={{ background: 'var(--accent-soft)', border: '1px solid var(--line-2)', color: 'var(--accent)' }}>
-              <Icon name="globe" size={18} />
+        <div className="hair-grid">
+          {[
+            { to: '/lichess', icon: 'globe', title: 'Auf Lichess spielen', sub: 'Echte Gegner, Freunde oder Lichess-KI – mit Auswertung danach' },
+            { to: '/local', icon: 'users', title: 'Zu zweit', sub: 'Am selben Gerät gegeneinander, mit Uhr' },
+            { to: '/clock', icon: 'clock', title: 'Schachuhr', sub: 'Fürs echte Brett – Handy in die Mitte legen' },
+            { to: '/import', icon: 'download', title: 'Partien importieren', sub: 'Von Lichess, Chess.com oder als PGN analysieren' },
+            { to: '/games', icon: 'grid', title: 'Meine Partien', sub: games.length ? `${games.length} gespeichert` : 'Noch keine Partien' },
+          ].map((f) => (
+            <div key={f.to} className="hair-row" role="button" tabIndex={0} onClick={() => navigate(f.to)} onKeyDown={(e) => e.key === 'Enter' && navigate(f.to)}>
+              <Icon name={f.icon} size={18} style={{ color: 'var(--text-3)', flex: 'none' }} />
+              <div className="grow">
+                <div className="title">{f.title}</div>
+                <div className="sub">{f.sub}</div>
+              </div>
+              <Icon name="right" className="chev" />
             </div>
-            <div className="grow">
-              <div style={{ fontWeight: 650 }}>Auf Lichess spielen</div>
-              <div className="tiny muted">Echte Gegner, Freunde oder Lichess-KI – mit Auswertung danach</div>
-            </div>
-          </div>
-          <div className="feature-tile" onClick={() => navigate('/local')}>
-            <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
-              <Icon name="users" size={18} />
-            </div>
-            <div className="grow">
-              <div style={{ fontWeight: 650 }}>Zu zweit</div>
-              <div className="tiny muted">Am selben Gerät gegeneinander, mit Uhr</div>
-            </div>
-          </div>
-          <div className="feature-tile" onClick={() => navigate('/clock')}>
-            <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
-              <Icon name="clock" size={18} />
-            </div>
-            <div className="grow">
-              <div style={{ fontWeight: 650 }}>Schachuhr</div>
-              <div className="tiny muted">Fürs echte Brett – Handy in die Mitte legen</div>
-            </div>
-          </div>
-          <div className="feature-tile" onClick={() => navigate('/import')}>
-            <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
-              <Icon name="download" size={18} />
-            </div>
-            <div className="grow">
-              <div style={{ fontWeight: 650 }}>Partien importieren</div>
-              <div className="tiny muted">Von Lichess, Chess.com oder als PGN analysieren</div>
-            </div>
-          </div>
-          <div className="feature-tile" onClick={() => navigate('/games')}>
-            <div className="icon-box" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)', color: 'var(--text-2)' }}>
-              <Icon name="grid" size={18} />
-            </div>
-            <div className="grow">
-              <div style={{ fontWeight: 650 }}>Meine Partien</div>
-              <div className="tiny muted">{games.length ? `${games.length} gespeichert` : 'Noch keine Partien'}</div>
-            </div>
-          </div>
+          ))}
         </div>
-      </div>
+      </section>
     </div>
   );
 }
@@ -297,7 +270,7 @@ export function ResumeCard() {
   const bot = botById(a.botId, a.botElo);
   const moves = Math.ceil(a.sans.length / 2);
   return (
-    <div className="resume-card" style={{ marginBottom: 16 }} onClick={() => navigate(gameLink(a.botId, { color: a.userColor, tc: a.tc, assist: a.assist, course: a.courseId, resume: true }))}>
+    <div className="resume-card" onClick={() => navigate(gameLink(a.botId, { color: a.userColor, tc: a.tc, assist: a.assist, course: a.courseId, resume: true }))}>
       <Avatar bot={bot} />
       <div className="grow">
         <div style={{ fontWeight: 700 }}>Partie fortsetzen</div>

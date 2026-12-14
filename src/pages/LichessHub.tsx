@@ -249,15 +249,13 @@ function ChallengeRow({ c }: { c: ChallengeInfo }) {
       .then(() => a === 'decline' && toast({ icon: '✓', title: 'Abgelehnt' }))
       .catch((e: Error) => toast({ icon: '!', title: 'Nicht möglich', text: e.message }));
   return (
-    <div className="line-item" style={{ cursor: 'default' }}>
-      <div className="status" style={{ background: 'var(--panel-3)' }}>
-        <Icon name={incoming ? 'sword' : 'clock'} size={15} />
-      </div>
-      <div className="grow" style={{ minWidth: 0 }}>
-        <div style={{ fontWeight: 650 }}>
+    <div className="hair-row">
+      <Icon name={incoming ? 'sword' : 'clock'} size={16} style={{ color: 'var(--text-3)', flex: 'none' }} />
+      <div className="grow">
+        <div className="title">
           {incoming ? 'Von' : 'An'} {other ? `${other.title ? `${other.title} ` : ''}${other.name}${other.rating ? ` (${other.rating})` : ''}` : 'offen'}
         </div>
-        <div className="tiny dim">
+        <div className="sub">
           {tcLabel(c.timeControl)} · {c.rated ? 'gewertet' : 'ungewertet'} · {PERF_LABEL[c.speed] ?? c.speed}
           {c.color !== 'random' ? ` · ${incoming ? (c.color === 'white' ? 'du Schwarz' : 'du Weiß') : c.color === 'white' ? 'du Weiß' : 'du Schwarz'}` : ''}
         </div>
@@ -323,35 +321,39 @@ function StudyExport() {
   };
 
   return (
-    <div className="card col" style={{ gap: 10 }}>
-      <h3>Repertoire als Lichess-Studie</h3>
-      <p className="tiny muted">Legt eine private Studie auf Lichess an – jede Linie wird ein Kapitel, Kommentare bleiben erhalten.</p>
-      <select className="input" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
-        {courses.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.custom ? '★ ' : ''}
-            {c.name} ({c.side === 'white' ? 'Weiß' : 'Schwarz'}, {c.lines.length} Linien)
-          </option>
-        ))}
-      </select>
-      {course && !course.custom && (
-        <div className="spread">
-          <span className="small">Nur gelernte Linien</span>
-          <Toggle on={onlyLearned} onChange={setOnlyLearned} />
-        </div>
-      )}
-      <button className="btn" onClick={() => void exportNow()} disabled={busy || !course}>
-        {busy ? <span className="spinner" /> : <Icon name="upload" />} Als Studie exportieren
-      </button>
-      {result && (
-        <div className="small">
-          {result.imported} Kapitel exportiert{result.failed ? `, ${result.failed} fehlgeschlagen` : ''} ·{' '}
-          <a href={result.url} target="_blank" rel="noreferrer">
-            Studie öffnen
-          </a>
-        </div>
-      )}
-    </div>
+    <section className="block">
+      <div className="block-head">
+        <h2>Repertoire als Lichess-Studie</h2>
+      </div>
+      <div className="block-body col" style={{ gap: 10 }}>
+        <p className="small muted">Legt eine private Studie auf Lichess an – jede Linie wird ein Kapitel, Kommentare bleiben erhalten.</p>
+        <select className="input" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
+          {courses.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.custom ? '★ ' : ''}
+              {c.name} ({c.side === 'white' ? 'Weiß' : 'Schwarz'}, {c.lines.length} Linien)
+            </option>
+          ))}
+        </select>
+        {course && !course.custom && (
+          <div className="spread">
+            <span className="small">Nur gelernte Linien</span>
+            <Toggle on={onlyLearned} onChange={setOnlyLearned} />
+          </div>
+        )}
+        <button className="btn" style={{ alignSelf: 'flex-start' }} onClick={() => void exportNow()} disabled={busy || !course}>
+          {busy ? <span className="spinner" /> : <Icon name="upload" />} Als Studie exportieren
+        </button>
+        {result && (
+          <div className="small">
+            {result.imported} Kapitel exportiert{result.failed ? `, ${result.failed} fehlgeschlagen` : ''} ·{' '}
+            <a href={result.url} target="_blank" rel="noreferrer">
+              Studie öffnen
+            </a>
+          </div>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -464,12 +466,9 @@ export default function LichessHub() {
             </div>
           )}
 
-          <div className="card" style={{ marginBottom: 16 }}>
-            <div className="spread wrap" style={{ gap: 10, marginBottom: 12 }}>
+          <section className="block" style={{ marginBottom: 36 }}>
+            <div className="spread wrap" style={{ gap: 10, marginBottom: 14 }}>
               <div className="row" style={{ gap: 10 }}>
-                <div className="avatar lg" style={{ background: 'var(--panel-2)', border: '1px solid var(--line-2)' }}>
-                  <Icon name="user" size={20} />
-                </div>
                 <div>
                   <h2 style={{ fontSize: 20 }}>
                     {account.title ? <span style={{ color: 'var(--gold)' }}>{account.title} </span> : null}
@@ -494,119 +493,112 @@ export default function LichessHub() {
               <LichessRatingChart username={account.username} perf={perf} />
             </div>
             {meta?.expiresAt ? <div className="tiny dim" style={{ marginTop: 8 }}>Zugang gültig bis {new Date(meta.expiresAt).toLocaleDateString('de-DE')}</div> : null}
-          </div>
+          </section>
 
           {(live.games.length > 0 || live.challenges.length > 0) && (
-            <div className="section" style={{ marginTop: 0 }}>
+            <div className="stack-lg" style={{ marginBottom: 36 }}>
               {live.games.length > 0 && (
-                <>
-                  <div className="section-title">
+                <section className="block">
+                  <div className="block-head">
                     <h2>Laufende Partien</h2>
                   </div>
-                  <div className="col" style={{ gap: 8, marginBottom: 16 }}>
+                  <div className="hair-list">
                     {live.games.map((g) => (
-                      <div key={g.gameId} className="line-item" onClick={() => navigate(`/lichess/game/${g.gameId}`)}>
-                        <div className="status" style={{ background: g.color === 'white' ? '#e9ebee' : '#15171c', color: g.color === 'white' ? '#111' : '#eee', border: '1px solid var(--line-2)' }}>
-                          {g.color === 'white' ? '♔' : '♚'}
-                        </div>
-                        <div className="grow" style={{ minWidth: 0 }}>
-                          <div style={{ fontWeight: 650 }}>gegen {opponentLabel(g)}</div>
-                          <div className="tiny dim">
+                      <div key={g.gameId} className="hair-row" role="button" tabIndex={0} onClick={() => navigate(`/lichess/game/${g.gameId}`)} onKeyDown={(e) => e.key === 'Enter' && navigate(`/lichess/game/${g.gameId}`)}>
+                        <span className={`lead ${g.color === 'white' ? 'w' : 'b'}`}>{g.color === 'white' ? '♔' : '♚'}</span>
+                        <div className="grow">
+                          <div className="title">gegen {opponentLabel(g)}</div>
+                          <div className="sub">
                             {PERF_LABEL[g.speed ?? ''] ?? g.speed} · {g.rated ? 'gewertet' : 'ungewertet'}
                           </div>
                         </div>
-                        {g.isMyTurn ? <span className="badge green">Du bist am Zug</span> : <span className="badge gray">Gegner am Zug</span>}
-                        <Icon name="play" size={16} style={{ color: 'var(--accent)' }} />
+                        {g.isMyTurn ? <span className="badge green">Du bist am Zug</span> : <span className="num">Gegner am Zug</span>}
+                        <Icon name="right" className="chev" />
                       </div>
                     ))}
                   </div>
-                </>
+                </section>
               )}
               {live.challenges.length > 0 && (
-                <>
-                  <div className="section-title">
+                <section className="block">
+                  <div className="block-head">
                     <h2>Herausforderungen</h2>
                   </div>
-                  <div className="col" style={{ gap: 8, marginBottom: 16 }}>
+                  <div className="hair-list">
                     {live.challenges.map((c) => (
                       <ChallengeRow key={c.id} c={c} />
                     ))}
                   </div>
-                </>
+                </section>
               )}
             </div>
           )}
 
-          <div className="split split-aside">
-            <div className="col" style={{ gap: 16 }}>
-              <div className="feature-grid">
-                <div className="feature-tile" onClick={() => navigate('/lichess/puzzles')}>
-                  <div className="icon-box">
-                    <Icon name="puzzle" size={18} />
-                  </div>
-                  <div className="grow">
-                    <div style={{ fontWeight: 650 }}>Lichess-Aufgaben</div>
-                    <div className="tiny muted">Gewertet – zählt für deine Lichess-Aufgabenwertung ({account.perfs.puzzle?.rating ?? '–'})</div>
-                  </div>
+          <div className="split split-aside" style={{ gap: 32 }}>
+            <div className="stack-lg">
+              <section className="block">
+                <div className="block-head">
+                  <h2>Werkzeuge</h2>
                 </div>
-                <div className="feature-tile" onClick={() => navigate('/lichess/tv')}>
-                  <div className="icon-box">
-                    <Icon name="eye" size={18} />
-                  </div>
-                  <div className="grow">
-                    <div style={{ fontWeight: 650 }}>Lichess-TV mit Kommentar</div>
-                    <div className="tiny muted">Top-Partien live, mit Stockfish und Sprachkommentar</div>
-                  </div>
+                <div className="hair-list">
+                  {[
+                    { key: 'puzzles', icon: 'puzzle', title: 'Lichess-Aufgaben', sub: `Gewertet – zählt für deine Lichess-Aufgabenwertung (${account.perfs.puzzle?.rating ?? '–'})`, go: () => navigate('/lichess/puzzles') },
+                    { key: 'tv', icon: 'eye', title: 'Lichess-TV mit Kommentar', sub: 'Top-Partien live, mit Stockfish und Sprachkommentar', go: () => navigate('/lichess/tv') },
+                    {
+                      key: 'import',
+                      icon: 'download',
+                      title: 'Ältere Partien importieren',
+                      sub: 'Neue Lichess-Partien kommen automatisch dazu',
+                      go: () => {
+                        useStore.getState().setSettings({ lichessUser: account.username });
+                        navigate('/import');
+                      },
+                    },
+                  ].map((f) => (
+                    <div key={f.key} className="hair-row" role="button" tabIndex={0} onClick={f.go} onKeyDown={(e) => e.key === 'Enter' && f.go()}>
+                      <Icon name={f.icon} size={18} style={{ color: 'var(--text-3)', flex: 'none' }} />
+                      <div className="grow">
+                        <div className="title">{f.title}</div>
+                        <div className="sub">{f.sub}</div>
+                      </div>
+                      <Icon name="right" className="chev" />
+                    </div>
+                  ))}
                 </div>
-                <div
-                  className="feature-tile"
-                  onClick={() => {
-                    useStore.getState().setSettings({ lichessUser: account.username });
-                    navigate('/import');
-                  }}
-                >
-                  <div className="icon-box">
-                    <Icon name="download" size={18} />
-                  </div>
-                  <div className="grow">
-                    <div style={{ fontWeight: 650 }}>Ältere Partien importieren</div>
-                    <div className="tiny muted">Neue Lichess-Partien kommen automatisch dazu</div>
-                  </div>
-                </div>
-              </div>
+              </section>
 
-              <div>
-                <div className="section-title">
+              <section className="block">
+                <div className="block-head">
                   <h2>Letzte Lichess-Partien</h2>
                 </div>
                 {recent.length ? (
-                  <div className="col" style={{ gap: 8 }}>
+                  <div className="hair-list">
                     {recent.map((g) => {
                       const o = outcomeFor(g);
                       return (
-                        <div key={g.id} className="line-item" onClick={() => navigate(`/review/${g.id}`)}>
-                          <div className="status" style={{ background: g.userColor === 'white' ? '#e9ebee' : '#15171c', color: g.userColor === 'white' ? '#111' : '#eee', border: '1px solid var(--line-2)' }}>
-                            {g.userColor === 'white' ? '♔' : '♚'}
-                          </div>
-                          <div className="grow" style={{ minWidth: 0 }}>
-                            <div style={{ fontWeight: 650, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <div key={g.id} className="hair-row" role="button" tabIndex={0} onClick={() => navigate(`/review/${g.id}`)} onKeyDown={(e) => e.key === 'Enter' && navigate(`/review/${g.id}`)}>
+                          <span className={`lead ${g.userColor === 'white' ? 'w' : 'b'}`}>{g.userColor === 'white' ? '♔' : '♚'}</span>
+                          <div className="grow">
+                            <div className="title">
                               gegen {g.botName} {g.botElo > 0 && <span className="dim small">({g.botElo})</span>}
                             </div>
-                            <div className="tiny dim">
+                            <div className="sub">
                               {new Date(g.date).toLocaleDateString('de-DE')} · {g.timeControl === 'none' ? '' : `${g.timeControl} · `}
                               {g.review ? 'ausgewertet' : 'noch nicht ausgewertet'}
                               {g.opening ? ` · ${g.opening}` : ''}
                             </div>
                           </div>
-                          <span className={`badge ${o === 'win' ? 'green' : o === 'draw' ? 'gray' : 'red'}`}>{o === 'win' ? 'Sieg' : o === 'draw' ? 'Remis' : 'Niederlage'}</span>
+                          <span className={`result ${o === 'win' ? 'win' : o === 'draw' ? '' : 'loss'}`}>{o === 'win' ? 'Sieg' : o === 'draw' ? 'Remis' : 'Niederlage'}</span>
                         </div>
                       );
                     })}
                   </div>
                 ) : (
-                  <div className="card-flat small muted">Noch keine Lichess-Partien hier gespielt. Nach jeder Partie wird automatisch ausgewertet, und deine Fehler landen im Training.</div>
+                  <p className="small muted" style={{ paddingTop: 14 }}>
+                    Noch keine Lichess-Partien hier gespielt. Nach jeder Partie wird automatisch ausgewertet, und deine Fehler landen im Training.
+                  </p>
                 )}
-              </div>
+              </section>
 
               <StudyExport />
             </div>

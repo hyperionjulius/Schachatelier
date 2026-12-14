@@ -84,7 +84,7 @@ export function EvalBar({ line, orientation, height }: { line?: Pick<EngineLine,
   return (
     <div className={`eval-bar ${flipped ? 'flipped' : ''}`} style={{ height }}>
       <div className="mid" />
-      <div className="white-part" style={{ height: `${pct}%` }} />
+      <div className="white-part" style={{ transform: `scaleY(${pct / 100})` }} />
       <div className={`label ${labelAtBottom ? 'bottom' : 'top'}`} style={{ color: whiteAhead ? '#333' : '#eee' }}>
         {label}
       </div>

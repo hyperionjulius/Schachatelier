@@ -47,31 +47,31 @@ const NAV = [
   { to: '/profile', icon: 'user', label: 'Profil', match: (p: string) => p === '/profile' },
 ];
 
-/** Hauptnavigation in der Desktop-AppBar */
+/** Hauptnavigation in der Desktop-AppBar: fünf ruhige Text-Tabs */
 const PRIMARY_NAV = [
-  { to: '/play', icon: 'bot', label: 'Spielen', match: (p: string) => p.startsWith('/play') },
-  { to: '/lichess', icon: 'globe', label: 'Lichess', match: (p: string) => p.startsWith('/lichess') },
-  { to: '/puzzles', icon: 'puzzle', label: 'Training', match: (p: string) => p.startsWith('/puzzles') || p === '/mistakes' },
-  { to: '/openings', icon: 'book', label: 'Eröffnungen', match: (p: string) => p.startsWith('/opening') || p.startsWith('/repertoire') },
-  { to: '/analysis', icon: 'chart', label: 'Analyse', match: (p: string) => p === '/analysis' },
-  { to: '/blindfold', icon: 'eye', label: 'Blindschach', match: (p: string) => p === '/blindfold' },
+  { to: '/play', label: 'Spielen', match: (p: string) => p.startsWith('/play') },
+  { to: '/openings', label: 'Eröffnungen', match: (p: string) => p.startsWith('/opening') || p.startsWith('/repertoire') },
+  { to: '/puzzles', label: 'Training', match: (p: string) => p.startsWith('/puzzles') || p === '/mistakes' },
+  { to: '/analysis', label: 'Analyse', match: (p: string) => p === '/analysis' },
+  { to: '/lichess', label: 'Lichess', match: (p: string) => p.startsWith('/lichess') },
 ];
 
-/** Weitere Bereiche im gruppierten „Mehr“-Popover der Desktop-AppBar */
+/** Weitere Bereiche im gruppierten „Mehr“-Menü der Desktop-AppBar */
 const DESKTOP_MORE_GROUPS = [
   {
-    label: 'Spezialtraining',
+    label: 'Training',
     items: [
+      { to: '/blindfold', icon: 'eye', label: 'Blindschach', match: (p: string) => p === '/blindfold' },
       { to: '/endgames', icon: 'crown', label: 'Endspiele', match: (p: string) => p.startsWith('/endgames') },
       { to: '/storm', icon: 'zap', label: 'Sturm', match: (p: string) => p === '/storm' },
       { to: '/coordinates', icon: 'target', label: 'Koordinaten', match: (p: string) => p === '/coordinates' },
     ],
   },
   {
-    label: 'Bibliothek & Werkzeuge',
+    label: 'Partien & Werkzeuge',
     items: [
-      { to: '/games', icon: 'grid', label: 'Partien & Review', match: (p: string) => p === '/games' || p.startsWith('/review') },
-      { to: '/import', icon: 'download', label: 'Import', match: (p: string) => p === '/import' },
+      { to: '/games', icon: 'grid', label: 'Partien', match: (p: string) => p === '/games' || p.startsWith('/review') },
+      { to: '/import', icon: 'download', label: 'Importieren', match: (p: string) => p === '/import' },
       { to: '/explorer', icon: 'tree', label: 'Eröffnungsbaum', match: (p: string) => p === '/explorer' },
       { to: '/local', icon: 'users', label: 'Zu zweit', match: (p: string) => p === '/local' },
       { to: '/clock', icon: 'clock', label: 'Schachuhr', match: (p: string) => p === '/clock' },
@@ -79,10 +79,7 @@ const DESKTOP_MORE_GROUPS = [
   },
   {
     label: 'Fortschritt',
-    items: [
-      { to: '/profile', icon: 'user', label: 'Profil', match: (p: string) => p === '/profile' },
-      { to: '/path', icon: 'cap', label: 'Lernpfad', match: (p: string) => p === '/path' },
-    ],
+    items: [{ to: '/path', icon: 'cap', label: 'Lernpfad', match: (p: string) => p === '/path' }],
   },
 ];
 
@@ -373,9 +370,7 @@ export default function App() {
               <path style={{ fill: 'var(--accent-ink)' }} d="M9.5 25.5a.5.5 0 1 1-1 0 .5.5 0 1 1 1 0m5.433-9.75a.5 1.5 30 1 1-.866-.5.5 1.5 30 1 1 .866.5" />
             </g>
           </svg>
-          <span>
-            Schach<b>atelier</b>
-          </span>
+          <span>Schachatelier</span>
         </a>
         <nav className="appbar-nav" aria-label="Hauptnavigation">
           {PRIMARY_NAV.map((n) => (
@@ -385,7 +380,6 @@ export default function App() {
               className={`appbar-link ${n.match(path) ? 'active' : ''}`}
               aria-current={n.match(path) ? 'page' : undefined}
             >
-              <Icon name={n.icon} />
               {n.label}
             </a>
           ))}
@@ -397,7 +391,8 @@ export default function App() {
               aria-expanded={moreOpen}
               aria-haspopup="menu"
             >
-              Mehr ▾
+              Mehr
+              <Icon name="down" className="caret" />
             </button>
             {moreOpen && (
               <div className="appbar-more-menu" role="menu">
@@ -426,17 +421,15 @@ export default function App() {
           </div>
         </nav>
         <div className="appbar-right">
-          <span className="status-tag" title="Lokale Engine bereit">
-            <span className="signal ready" aria-hidden />
-            Stockfish 19
-          </span>
           <button
             type="button"
             className="btn btn-primary btn-sm"
             onClick={() => setSetupOpen(true)}
+            title="Neue Partie"
+            aria-label="Neue Partie"
           >
-            <Icon name="plus" size={15} />
-            Neue Partie
+            <Icon name="plus" />
+            Neu
           </button>
           <a
             {...link('/profile')}
