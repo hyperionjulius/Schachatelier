@@ -2,10 +2,26 @@ import { create } from 'zustand';
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware';
 import { glicko2, expected, type Rating } from './glicko';
 import { newCard, review, type Card } from './srs';
-import type { ActiveGame, DayStats, GameRecord, LineProgress, MistakeCard, Puzzle, Course } from './types';
+import {
+  ACCENT_IDS,
+  DENSITIES,
+  RADIUS_IDS,
+  UI_APPEARANCE_DEFAULTS,
+  UI_FONT_IDS,
+  UI_SCALES,
+  UI_THEME_IDS,
+  type ActiveGame,
+  type DayStats,
+  type GameRecord,
+  type LineProgress,
+  type MistakeCard,
+  type Puzzle,
+  type Course,
+  type UiAppearance,
+} from './types';
 import type { Notation } from './chess';
 
-export interface Settings {
+export interface Settings extends UiAppearance {
   boardTheme: string;
   pieceSet: string;
   sound: boolean;
@@ -118,6 +134,7 @@ const initial: State = {
     autoNext: false,
     lichessUser: '',
     chesscomUser: '',
+    ...UI_APPEARANCE_DEFAULTS,
   },
   puzzleRating: { r: 1000, rd: 300, vol: 0.06 },
   ratingHistory: [],
@@ -143,6 +160,24 @@ const initial: State = {
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
+const oneOf = <T extends string | number>(allowed: readonly T[], v: unknown, fallback: T): T =>
+  allowed.includes(v as T) ? (v as T) : fallback;
+
+/** Darstellungswerte aus fremden/älteren Ständen prüfen: Unbekanntes fällt auf den Standard zurück */
+function normalizeAppearance(s: Settings): Settings {
+  const d = UI_APPEARANCE_DEFAULTS;
+  return {
+    ...s,
+    uiTheme: oneOf(UI_THEME_IDS, s.uiTheme, d.uiTheme),
+    accent: oneOf(ACCENT_IDS, s.accent, d.accent),
+    uiFont: oneOf(UI_FONT_IDS, s.uiFont, d.uiFont),
+    uiScale: oneOf(UI_SCALES, s.uiScale, d.uiScale),
+    density: oneOf(DENSITIES, s.density, d.density),
+    radius: oneOf(RADIUS_IDS, s.radius, d.radius),
+    reducedMotion: typeof s.reducedMotion === 'boolean' ? s.reducedMotion : d.reducedMotion,
+  };
+}
+
 /**
  * Ergänzt einen gespeicherten (evtl. älteren) Stand um alle Felder, die neue Versionen mitbringen.
  * Verschachtelte Objekte wie die Einstellungen werden feldweise ergänzt – so geht bei Updates nichts verloren.
@@ -155,6 +190,7 @@ export function normalizeState(data: Partial<State> | null | undefined): State {
     const base = (initial as unknown as Record<string, unknown>)[k];
     out[k] = isObj(base) && isObj(v) && !['days', 'lines', 'themeStats', 'botResults', 'endgames', 'achievements'].includes(k) ? { ...base, ...v } : v;
   }
+  if (isObj(out.settings)) out.settings = normalizeAppearance(out.settings as unknown as Settings);
   return out as unknown as State;
 }
 

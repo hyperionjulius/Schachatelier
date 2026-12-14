@@ -135,3 +135,43 @@ export interface DayStats {
   lines: number;
   games: number;
 }
+
+// ---------- Darstellung der App-Oberfläche ----------
+export const UI_THEME_IDS = ['atelier', 'system', 'slate', 'midnight', 'forest', 'paper', 'sand'] as const;
+export type UiThemeId = (typeof UI_THEME_IDS)[number];
+
+export const ACCENT_IDS = ['sage', 'emerald', 'ocean', 'amber', 'violet', 'coral'] as const;
+export type AccentId = (typeof ACCENT_IDS)[number];
+
+export const UI_FONT_IDS = ['dm-sans', 'manrope', 'system', 'serif'] as const;
+export type UiFontId = (typeof UI_FONT_IDS)[number];
+
+export const UI_SCALES = [92, 100, 108, 115] as const;
+export type UiScale = (typeof UI_SCALES)[number];
+
+export const DENSITIES = ['compact', 'comfortable', 'spacious'] as const;
+export type Density = (typeof DENSITIES)[number];
+
+export const RADIUS_IDS = ['sharp', 'atelier', 'soft'] as const;
+export type RadiusId = (typeof RADIUS_IDS)[number];
+
+/** Alle Einstellungen, die das Erscheinungsbild der App-Oberfläche (nicht des Bretts) bestimmen */
+export interface UiAppearance {
+  uiTheme: UiThemeId;
+  accent: AccentId;
+  uiFont: UiFontId;
+  uiScale: UiScale;
+  density: Density;
+  radius: RadiusId;
+  reducedMotion: boolean;
+}
+
+export const UI_APPEARANCE_DEFAULTS: UiAppearance = {
+  uiTheme: 'atelier',
+  accent: 'sage',
+  uiFont: 'dm-sans',
+  uiScale: 100,
+  density: 'comfortable',
+  radius: 'atelier',
+  reducedMotion: false,
+};

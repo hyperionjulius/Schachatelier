@@ -5,7 +5,7 @@ import { drawer, useDrawerState } from './lib/drawer';
 import { Modal, Toasts } from './components/ui';
 import { goBack, match, navigate, useRoute } from './lib/router';
 import { useStore } from './lib/store';
-import { applyAppearance } from './lib/appearance';
+import { applyAppearance, applyUiAppearance } from './lib/appearance';
 import Home from './pages/Home';
 import Puzzles from './pages/Puzzles';
 import PuzzleTrainer from './pages/PuzzleTrainer';
@@ -240,6 +240,13 @@ export default function App() {
   const { path, url } = useRoute();
   const boardTheme = useStore((s) => s.settings.boardTheme);
   const pieceSet = useStore((s) => s.settings.pieceSet);
+  const uiTheme = useStore((s) => s.settings.uiTheme);
+  const accent = useStore((s) => s.settings.accent);
+  const uiFont = useStore((s) => s.settings.uiFont);
+  const uiScale = useStore((s) => s.settings.uiScale);
+  const density = useStore((s) => s.settings.density);
+  const radius = useStore((s) => s.settings.radius);
+  const reducedMotion = useStore((s) => s.settings.reducedMotion);
   const [sheet, setSheet] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
@@ -259,8 +266,6 @@ export default function App() {
   );
   if (isSessionRoute && !locked && preserved?.url !== url) {
     setPreserved({ url, node: route(path) });
-  } else if (isTab && preserved !== null) {
-    setPreserved(null);
   }
   const scrollPos = useRef<Record<string, number>>({});
   const current = useRef(path);
@@ -288,6 +293,18 @@ export default function App() {
       }
     });
   }, []);
+
+  // Oberfläche live anwenden (vor dem Zeichnen, damit helle Themes nicht dunkel aufblitzen);
+  // „System“ folgt zusätzlich dem Hell/Dunkel-Wechsel des Geräts
+  useLayoutEffect(() => {
+    const apply = () => applyUiAppearance({ uiTheme, accent, uiFont, uiScale, density, radius, reducedMotion });
+    apply();
+    if (uiTheme !== 'system') return;
+    const mq = window.matchMedia?.('(prefers-color-scheme: light)');
+    if (!mq) return;
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, [uiTheme, accent, uiFont, uiScale, density, radius, reducedMotion]);
 
   // Menüs schließen, sobald sich die Seite ändert
   useEffect(() => {
@@ -349,11 +366,11 @@ export default function App() {
       <header className="appbar">
         <a className="brand" {...link('/')} aria-label="Schachatelier Startseite">
           <svg viewBox="0 0 64 64" width="28" height="28" aria-hidden>
-            <rect x="2" y="2" width="60" height="60" rx="15" fill="#161b1d" stroke="#313d42" strokeWidth="3" />
-            <g transform="translate(8 7) scale(1.1)" fill="none" stroke="#101416" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6">
-              <path fill="#a3e6c1" d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" />
-              <path fill="#a3e6c1" d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" />
-              <path fill="#101416" d="M9.5 25.5a.5.5 0 1 1-1 0 .5.5 0 1 1 1 0m5.433-9.75a.5 1.5 30 1 1-.866-.5.5 1.5 30 1 1 .866.5" />
+            <rect x="2" y="2" width="60" height="60" rx="15" style={{ fill: 'var(--panel)', stroke: 'var(--line-2)' }} strokeWidth="3" />
+            <g transform="translate(8 7) scale(1.1)" fill="none" style={{ stroke: 'var(--accent-ink)' }} strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6">
+              <path style={{ fill: 'var(--accent)' }} d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" />
+              <path style={{ fill: 'var(--accent)' }} d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" />
+              <path style={{ fill: 'var(--accent-ink)' }} d="M9.5 25.5a.5.5 0 1 1-1 0 .5.5 0 1 1 1 0m5.433-9.75a.5 1.5 30 1 1-.866-.5.5 1.5 30 1 1 .866.5" />
             </g>
           </svg>
           <span>
@@ -431,9 +448,19 @@ export default function App() {
           </a>
           <a
             {...link('/settings')}
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+              e.preventDefault();
+              if (path === '/settings') {
+                if (preserved) navigate(preserved.url);
+                else goBack('/');
+              } else {
+                go('/settings');
+              }
+            }}
             className={`appbar-icon-btn ${path === '/settings' ? 'active' : ''}`}
-            aria-label="Einstellungen"
-            title="Einstellungen"
+            aria-label={path === '/settings' && preserved ? 'Zurück zur Sitzung' : 'Einstellungen'}
+            title={path === '/settings' && preserved ? 'Zurück zur Sitzung' : 'Einstellungen'}
           >
             <Icon name="settings" />
           </a>
@@ -474,7 +501,14 @@ export default function App() {
             {preserved.node}
           </div>
         )}
-        {isSettings && <div key={url}>{route(path)}</div>}
+        {isSettings && (
+          <div key={url}>
+            <Settings
+              returnUrl={preserved?.url ?? null}
+              returnLabel={preserved ? pageMeta(preserved.url.split('?')[0]).title : undefined}
+            />
+          </div>
+        )}
         {locked && <FairPlayLock />}
       </main>
       {sheet && (

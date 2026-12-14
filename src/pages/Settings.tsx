@@ -1,10 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { syncLichess, useLichess } from '../lib/lichess';
 import Icon from '../components/Icon';
 import { Modal, Seg, Toggle, toast } from '../components/ui';
-import { snapshot, useStore } from '../lib/store';
-import { navigate } from '../lib/router';
-import { BOARD_THEMES, PIECE_SETS, boardPreviewBg, pieceUrl } from '../lib/appearance';
+import { snapshot, useStore, type Settings as AppSettings } from '../lib/store';
+import { goBack, navigate } from '../lib/router';
+import {
+  ACCENT_THEMES,
+  BOARD_THEMES,
+  DENSITY_LABELS,
+  PIECE_SETS,
+  SCALE_LABELS,
+  UI_FONTS,
+  UI_THEMES,
+  accentTone,
+  boardPreviewBg,
+  pieceUrl,
+  prefersLight,
+  resolveUiTheme,
+  type UiTheme,
+} from '../lib/appearance';
+import { DENSITIES, UI_APPEARANCE_DEFAULTS, UI_SCALES, type RadiusId } from '../lib/types';
 import { formatSan } from '../lib/chess';
 import { deviceName, listBackups, restoreBackup, setSyncEnabled, syncNow, useSync, type BackupInfo } from '../lib/sync';
 
@@ -27,18 +42,29 @@ const TABS: TabMeta[] = [
 interface SearchItem {
   id: string;
   tab: SettingsTab;
+  /** Element-ID (ohne „opt-“), zu der nach dem Öffnen gescrollt wird */
+  anchor?: string;
   title: string;
   sub: string;
   keywords: string;
 }
 
 const SEARCH_ITEMS: SearchItem[] = [
-  { id: 'board', tab: 'darstellung', title: 'Brett', sub: 'Farbschema und Oberfläche des Schachbretts', keywords: 'brett theme farbe holz grün' },
-  { id: 'pieces', tab: 'darstellung', title: 'Figuren', sub: 'Figurenset für Brett und Vorschau', keywords: 'figuren steine set staunton cburnett' },
-  { id: 'coords', tab: 'darstellung', title: 'Koordinaten anzeigen', sub: 'Linien a–h und Reihen 1–8 am Brettrand', keywords: 'koordinaten felder buchstaben zahlen' },
-  { id: 'dests', tab: 'darstellung', title: 'Mögliche Züge anzeigen', sub: 'Punkte auf erlaubten Zielfeldern', keywords: 'mögliche züge punkte hilfe zielfelder' },
-  { id: 'anim', tab: 'darstellung', title: 'Animation', sub: 'Geschwindigkeit der Figurenbewegung', keywords: 'animation geschwindigkeit schnell langsam aus' },
-  { id: 'notation', tab: 'darstellung', title: 'Notation', sub: 'Figurensymbole, Deutsch oder Englisch', keywords: 'notation san deutsch englisch figuren' },
+  { id: 'ui-theme', tab: 'darstellung', title: 'Theme', sub: 'Oberfläche: Schachatelier, Schiefer, Mitternacht, Tiefwald, Papier, Sand', keywords: 'theme design oberfläche farbschema aussehen schachatelier schiefer mitternacht tiefwald papier sand', anchor: 'ui-theme' },
+  { id: 'ui-mode', tab: 'darstellung', title: 'Hell/Dunkel', sub: 'Heller oder dunkler Modus – oder automatisch wie das Gerät', keywords: 'hell dunkel dark mode light mode nachtmodus tagmodus system automatisch helligkeit', anchor: 'ui-theme' },
+  { id: 'accent', tab: 'darstellung', title: 'Akzentfarbe', sub: 'Salbei, Smaragd, Ozean, Bernstein, Violett oder Koralle', keywords: 'akzent akzentfarbe farbe highlight salbei smaragd ozean bernstein violett koralle grün blau gelb lila rot', anchor: 'accent' },
+  { id: 'font', tab: 'darstellung', title: 'Schriftart', sub: 'DM Sans, Manrope, System oder Editorial Serif', keywords: 'schrift schriftart font typografie dm sans manrope serif system', anchor: 'font' },
+  { id: 'scale', tab: 'darstellung', title: 'Textgröße', sub: 'Schriftgröße der Oberfläche von 92 % bis 115 %', keywords: 'textgröße schriftgröße größe skalierung zoom lesbarkeit groß klein prozent', anchor: 'scale' },
+  { id: 'density', tab: 'darstellung', title: 'Dichte', sub: 'Abstände: Kompakt, Standard oder Luftig', keywords: 'dichte abstände kompakt luftig padding platz layout', anchor: 'density' },
+  { id: 'radius', tab: 'darstellung', title: 'Eckenradius', sub: 'Ecken von Karten und Knöpfen: Scharf, Atelier oder Weich', keywords: 'eckenradius ecken rund abgerundet scharf weich radius', anchor: 'radius' },
+  { id: 'motion', tab: 'darstellung', title: 'Reduzierte Bewegung', sub: 'Übergänge und Animationen der Oberfläche abschalten', keywords: 'reduzierte bewegung animation übergänge barrierefreiheit motion ruhig', anchor: 'motion' },
+  { id: 'appearance-reset', tab: 'darstellung', title: 'Darstellung zurücksetzen', sub: 'Theme, Akzent, Schrift und Layout auf Standard', keywords: 'standard wiederherstellen zurücksetzen darstellung default', anchor: 'appearance-reset' },
+  { id: 'board', tab: 'darstellung', title: 'Brett', sub: 'Farbschema und Oberfläche des Schachbretts', keywords: 'brett schachbrett theme farbe holz grün', anchor: 'board' },
+  { id: 'pieces', tab: 'darstellung', title: 'Figuren', sub: 'Figurenset für Brett und Vorschau', keywords: 'figuren steine set staunton cburnett', anchor: 'pieces' },
+  { id: 'coords', tab: 'darstellung', title: 'Koordinaten anzeigen', sub: 'Linien a–h und Reihen 1–8 am Brettrand', keywords: 'koordinaten felder buchstaben zahlen', anchor: 'coords' },
+  { id: 'dests', tab: 'darstellung', title: 'Mögliche Züge anzeigen', sub: 'Punkte auf erlaubten Zielfeldern', keywords: 'mögliche züge punkte hilfe zielfelder', anchor: 'dests' },
+  { id: 'anim', tab: 'darstellung', title: 'Animation', sub: 'Geschwindigkeit der Figurenbewegung', keywords: 'animation geschwindigkeit schnell langsam aus figuren', anchor: 'anim' },
+  { id: 'notation', tab: 'darstellung', title: 'Notation', sub: 'Figurensymbole, Deutsch oder Englisch', keywords: 'notation san deutsch englisch figuren', anchor: 'notation' },
   { id: 'name', tab: 'training', title: 'Name', sub: 'Anzeigename auf Startseite und am Brett', keywords: 'name profil spieler' },
   { id: 'goal', tab: 'training', title: 'Tagesziel', sub: 'Erfahrungspunkte pro Tag', keywords: 'tagesziel xp ziel locker normal ehrgeizig intensiv' },
   { id: 'sound', tab: 'training', title: 'Töne', sub: 'Zug- und Hinweistöne aktivieren', keywords: 'töne sound audio ton' },
@@ -64,9 +90,9 @@ const TAB_LABEL: Record<SettingsTab, string> = {
   daten: 'Daten & Info',
 };
 
-function Row({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) {
+function Row({ id, title, sub, children }: { id?: string; title: string; sub?: string; children: React.ReactNode }) {
   return (
-    <div className="spread" style={{ padding: '12px 0', borderBottom: '1px solid var(--line)', flexWrap: 'wrap', gap: 12 }}>
+    <div id={id ? `opt-${id}` : undefined} className="spread" style={{ padding: 'var(--row-pad) 0', borderBottom: '1px solid var(--line)', flexWrap: 'wrap', gap: 12 }}>
       <div style={{ minWidth: 180, flex: 1 }}>
         <div style={{ fontWeight: 600 }}>{title}</div>
         {sub && <div className="tiny muted">{sub}</div>}
@@ -76,12 +102,80 @@ function Row({ title, sub, children }: { title: string; sub?: string; children: 
   );
 }
 
-export default function Settings() {
+const MODE_LABEL = { dark: 'Dunkel', light: 'Hell' } as const;
+
+const RADIUS_OPTIONS: { v: RadiusId; l: string }[] = [
+  { v: 'sharp', l: 'Scharf' },
+  { v: 'atelier', l: 'Atelier' },
+  { v: 'soft', l: 'Weich' },
+];
+
+function SectionHead({ title, sub, children }: { title: string; sub: string; children?: React.ReactNode }) {
+  return (
+    <div className="settings-section-head">
+      <div>
+        <h3>{title}</h3>
+        <p>{sub}</p>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** Mini-App-Vorschau eines Themes mit der aktuell gewählten Akzentfarbe */
+function ThemeCard({ theme, active, accent, light, onSelect }: { theme: UiTheme; active: boolean; accent: AppSettings['accent']; light: boolean; onSelect: () => void }) {
+  const isSystem = theme.mode === 'system';
+  const base = isSystem ? resolveUiTheme('atelier') : theme;
+  const lightTheme = resolveUiTheme('paper');
+  const mode = base.mode === 'light' ? 'light' : 'dark';
+  const vars = {
+    '--p-bg': base.swatch.bg,
+    '--p-panel': base.swatch.panel,
+    '--p-text': base.swatch.text,
+    '--p-line': base.swatch.line,
+    '--p-accent': accentTone(accent, mode).accent,
+    '--p2-bg': lightTheme.swatch.bg,
+    '--p2-panel': lightTheme.swatch.panel,
+  } as CSSProperties;
+  const modeLabel = isSystem ? `Auto · ${light ? 'Hell' : 'Dunkel'}` : MODE_LABEL[mode];
+  return (
+    <button type="button" className={`theme-card ${active ? 'on' : ''}`} onClick={onSelect} aria-pressed={active} title={theme.description}>
+      <div className={`theme-preview ${isSystem ? 'split' : ''}`} style={vars} aria-hidden>
+        <div className="tp-bar">
+          <i />
+          <i />
+          <i />
+          <b />
+        </div>
+        <div className="tp-side">
+          <span className="on" />
+          <span />
+          <span />
+          <span />
+        </div>
+        <div className="tp-main">
+          <span />
+          <span />
+          <span />
+          <em />
+        </div>
+      </div>
+      <div className="theme-card-meta">
+        <span className="theme-card-name">{theme.name}</span>
+        <span className="theme-card-mode">{modeLabel}</span>
+      </div>
+    </button>
+  );
+}
+
+export default function Settings({ returnUrl, returnLabel }: { returnUrl?: string | null; returnLabel?: string }) {
   const settings = useStore((s) => s.settings);
   const profile = useStore((s) => s.profile);
   const set = useStore((s) => s.setSettings);
   const [activeTab, setActiveTab] = useState<SettingsTab>('darstellung');
   const [search, setSearch] = useState('');
+  const focusRef = useRef<string | null>(null);
+  const [systemLight, setSystemLight] = useState(prefersLight);
   const [confirmReset, setConfirmReset] = useState(false);
   const sync = useSync();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -102,6 +196,33 @@ export default function Settings() {
     void syncLichess(true);
   }, []);
 
+  // „System“-Vorschau aktuell halten, wenn das Gerät zwischen Hell und Dunkel wechselt
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: light)');
+    if (!mq) return;
+    const on = () => setSystemLight(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+
+  // Nach einem Suchtreffer direkt zur Option springen
+  const query = search.trim().toLowerCase();
+  useEffect(() => {
+    const id = focusRef.current;
+    if (!id || query) return;
+    focusRef.current = null;
+    const reduced = document.documentElement.dataset.reducedMotion === 'true';
+    document.getElementById(`opt-${id}`)?.scrollIntoView?.({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
+  }, [query, activeTab]);
+
+  const openItem = (item: SearchItem) => {
+    focusRef.current = item.anchor ?? null;
+    setActiveTab(item.tab);
+    setSearch('');
+  };
+
+  const isDefaultAppearance = (Object.keys(UI_APPEARANCE_DEFAULTS) as (keyof typeof UI_APPEARANCE_DEFAULTS)[]).every((k) => settings[k] === UI_APPEARANCE_DEFAULTS[k]);
+  const resolvedMode = resolveUiTheme(settings.uiTheme, systemLight).mode === 'light' ? 'light' : 'dark';
 
   const loadBackups = async () => {
     setBackups([]);
@@ -129,7 +250,6 @@ export default function Settings() {
     }
   };
 
-  const query = search.trim().toLowerCase();
   const matches = useMemo(() => {
     if (!query) return [];
     return SEARCH_ITEMS.filter((item) => {
@@ -145,6 +265,14 @@ export default function Settings() {
           <h1>Einstellungen</h1>
           <p>Deine Daten bleiben in deinem Browser und auf deinem eigenen Server.</p>
         </div>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => (returnUrl ? navigate(returnUrl) : goBack('/'))}
+        >
+          <Icon name="left" size={16} />
+          {returnUrl && returnLabel ? `Zurück zu ${returnLabel}` : 'Zurück'}
+        </button>
       </div>
 
       <div className="settings-shell">
@@ -193,10 +321,7 @@ export default function Settings() {
                     <div
                       key={item.id}
                       className="line-item"
-                      onClick={() => {
-                        setActiveTab(item.tab);
-                        setSearch('');
-                      }}
+                      onClick={() => openItem(item)}
                     >
                       <div className="grow">
                         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -212,8 +337,7 @@ export default function Settings() {
                         className="btn btn-sm"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setActiveTab(item.tab);
-                          setSearch('');
+                          openItem(item);
                         }}
                       >
                         Öffnen
@@ -224,84 +348,162 @@ export default function Settings() {
               )}
             </div>
           ) : activeTab === 'darstellung' ? (
-            <div className="card">
-              <h3 style={{ marginBottom: 12 }}>Brett</h3>
-              <div className="grid grid-auto-sm" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))' }}>
-                {BOARD_THEMES.map((t) => (
+            <div className="settings-stack">
+              <section className="card" id="opt-ui-theme">
+                <SectionHead title="Oberfläche & Theme" sub="Dunkle Ateliers, helle Papiere – oder automatisch wie dein Gerät." />
+                <div className="theme-grid">
+                  {UI_THEMES.map((t) => (
+                    <ThemeCard key={t.id} theme={t} active={settings.uiTheme === t.id} accent={settings.accent} light={systemLight} onSelect={() => set({ uiTheme: t.id })} />
+                  ))}
+                </div>
+              </section>
+
+              <section className="card" id="opt-accent">
+                <SectionHead title="Akzentfarbe" sub="Für Hervorhebungen, aktive Elemente und Hauptknöpfe – in Hell und Dunkel kontraststark abgestimmt." />
+                <div className="accent-row" role="radiogroup" aria-label="Akzentfarbe">
+                  {ACCENT_THEMES.map((a) => {
+                    const on = settings.accent === a.id;
+                    const swatch = (resolvedMode === 'light' ? a.light : a).accent;
+                    return (
+                      <button
+                        key={a.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        className={`accent-pill ${on ? 'on' : ''}`}
+                        style={{ '--swatch': swatch } as CSSProperties}
+                        onClick={() => set({ accent: a.id })}
+                      >
+                        <span className="dot" aria-hidden />
+                        {a.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="card">
+                <SectionHead title="Typografie & Layout" sub="Schrift, Größe und Luft der Oberfläche.">
                   <button
-                    key={t.id}
+                    id="opt-appearance-reset"
                     type="button"
-                    onClick={() => set({ boardTheme: t.id })}
-                    style={{
-                      border: `2px solid ${settings.boardTheme === t.id ? 'var(--accent)' : 'var(--line)'}`,
-                      borderRadius: 10,
-                      padding: 6,
-                      background: 'var(--panel-2)',
-                      cursor: 'pointer',
+                    className="btn btn-sm"
+                    disabled={isDefaultAppearance}
+                    onClick={() => {
+                      set({ ...UI_APPEARANCE_DEFAULTS });
+                      toast({ icon: '✓', title: 'Darstellung auf Standard zurückgesetzt' });
                     }}
                   >
-                    <div style={{ aspectRatio: '1', borderRadius: 6, backgroundImage: boardPreviewBg(t.id), backgroundSize: '200%' }} />
-                    <div className="tiny" style={{ marginTop: 6 }}>
-                      {t.name}
-                    </div>
+                    <Icon name="repeat" size={15} /> Standard wiederherstellen
                   </button>
-                ))}
-              </div>
-              <h3 style={{ margin: '20px 0 12px' }}>Figuren</h3>
-              <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 10 }}>
-                {PIECE_SETS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => set({ pieceSet: p.id })}
-                    style={{
-                      border: `2px solid ${settings.pieceSet === p.id ? 'var(--accent)' : 'var(--line)'}`,
-                      borderRadius: 10,
-                      padding: 8,
-                      background: 'var(--panel-2)',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <div className="row" style={{ justifyContent: 'center', gap: 0 }}>
-                      {['n', 'q'].map((r) => (
-                        <img key={r} src={pieceUrl(p.id, r === 'n' ? 'w' : 'b', r)} alt="" style={{ width: 38, height: 38 }} />
-                      ))}
-                    </div>
-                    <div className="tiny" style={{ marginTop: 4 }}>
-                      {p.name}
-                    </div>
-                  </button>
-                ))}
-              </div>
-              <Row title="Koordinaten anzeigen">
-                <Toggle on={settings.coords} onChange={(v) => set({ coords: v })} />
-              </Row>
-              <Row title="Mögliche Züge anzeigen" sub="Punkte auf erlaubten Zielfeldern">
-                <Toggle on={settings.showDests} onChange={(v) => set({ showDests: v })} />
-              </Row>
-              <Row title="Animation">
-                <Seg
-                  value={settings.animation}
-                  options={[
-                    { v: 0, l: 'Aus' },
-                    { v: 120, l: 'Schnell' },
-                    { v: 200, l: 'Normal' },
-                    { v: 350, l: 'Langsam' },
-                  ]}
-                  onChange={(v) => set({ animation: v })}
-                />
-              </Row>
-              <Row title="Notation" sub={`Beispiel: ${formatSan('Nxf7+', settings.notation)}`}>
-                <Seg
-                  value={settings.notation}
-                  options={[
-                    { v: 'figurine', l: '♘ Figuren' },
-                    { v: 'de', l: 'Deutsch (S, L, T, D)' },
-                    { v: 'san', l: 'Englisch (N, B, R, Q)' },
-                  ]}
-                  onChange={(v) => set({ notation: v })}
-                />
-              </Row>
+                </SectionHead>
+                <Row id="font" title="Schriftart" sub={UI_FONTS.find((f) => f.id === settings.uiFont)?.sample}>
+                  <Seg
+                    value={settings.uiFont}
+                    options={UI_FONTS.map((f) => ({ v: f.id, l: <span style={{ fontFamily: f.font }}>{f.name}</span> }))}
+                    onChange={(v) => set({ uiFont: v })}
+                  />
+                </Row>
+                <Row id="scale" title="Textgröße" sub="Skaliert die Schrift der gesamten Oberfläche">
+                  <Seg value={settings.uiScale} options={UI_SCALES.map((v) => ({ v, l: `${v}% ${SCALE_LABELS[v]}` }))} onChange={(v) => set({ uiScale: v })} />
+                </Row>
+                <Row id="density" title="Dichte" sub="Abstände von Seiten, Karten und Listen">
+                  <Seg value={settings.density} options={DENSITIES.map((v) => ({ v, l: DENSITY_LABELS[v] }))} onChange={(v) => set({ density: v })} />
+                </Row>
+                <Row id="radius" title="Eckenradius" sub="Rundung von Karten, Knöpfen und Feldern">
+                  <Seg value={settings.radius} options={RADIUS_OPTIONS} onChange={(v) => set({ radius: v })} />
+                </Row>
+                <Row id="motion" title="Reduzierte Bewegung" sub="Schaltet Übergänge und Animationen der Oberfläche ab">
+                  <Toggle on={settings.reducedMotion} onChange={(v) => set({ reducedMotion: v })} />
+                </Row>
+              </section>
+
+              <section className="card" id="opt-board">
+                <SectionHead title="Schachbrett & Figuren" sub="Brettfarben, Figurensets und Hilfen am Brett." />
+                <h3 className="small muted" style={{ marginBottom: 10 }}>
+                  Brett
+                </h3>
+                <div className="grid grid-auto-sm" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))' }}>
+                  {BOARD_THEMES.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => set({ boardTheme: t.id })}
+                      aria-pressed={settings.boardTheme === t.id}
+                      style={{
+                        border: `2px solid ${settings.boardTheme === t.id ? 'var(--accent)' : 'var(--line)'}`,
+                        borderRadius: 'var(--radius)',
+                        padding: 6,
+                        background: 'var(--panel-2)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div style={{ aspectRatio: '1', borderRadius: 'var(--radius-sm)', backgroundImage: boardPreviewBg(t.id), backgroundSize: '200%' }} />
+                      <div className="tiny" style={{ marginTop: 6 }}>
+                        {t.name}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+                <h3 id="opt-pieces" className="small muted" style={{ margin: '20px 0 10px' }}>
+                  Figuren
+                </h3>
+                <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 10 }}>
+                  {PIECE_SETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => set({ pieceSet: p.id })}
+                      aria-pressed={settings.pieceSet === p.id}
+                      style={{
+                        border: `2px solid ${settings.pieceSet === p.id ? 'var(--accent)' : 'var(--line)'}`,
+                        borderRadius: 'var(--radius)',
+                        padding: 8,
+                        background: 'var(--panel-2)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div className="row" style={{ justifyContent: 'center', gap: 0 }}>
+                        {['n', 'q'].map((r) => (
+                          <img key={r} src={pieceUrl(p.id, r === 'n' ? 'w' : 'b', r)} alt="" style={{ width: 38, height: 38 }} />
+                        ))}
+                      </div>
+                      <div className="tiny" style={{ marginTop: 4 }}>
+                        {p.name}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+                <Row id="coords" title="Koordinaten anzeigen">
+                  <Toggle on={settings.coords} onChange={(v) => set({ coords: v })} />
+                </Row>
+                <Row id="dests" title="Mögliche Züge anzeigen" sub="Punkte auf erlaubten Zielfeldern">
+                  <Toggle on={settings.showDests} onChange={(v) => set({ showDests: v })} />
+                </Row>
+                <Row id="anim" title="Animation" sub="Geschwindigkeit der Figurenbewegung">
+                  <Seg
+                    value={settings.animation}
+                    options={[
+                      { v: 0, l: 'Aus' },
+                      { v: 120, l: 'Schnell' },
+                      { v: 200, l: 'Normal' },
+                      { v: 350, l: 'Langsam' },
+                    ]}
+                    onChange={(v) => set({ animation: v })}
+                  />
+                </Row>
+                <Row id="notation" title="Notation" sub={`Beispiel: ${formatSan('Nxf7+', settings.notation)}`}>
+                  <Seg
+                    value={settings.notation}
+                    options={[
+                      { v: 'figurine', l: '♘ Figuren' },
+                      { v: 'de', l: 'Deutsch (S, L, T, D)' },
+                      { v: 'san', l: 'Englisch (N, B, R, Q)' },
+                    ]}
+                    onChange={(v) => set({ notation: v })}
+                  />
+                </Row>
+              </section>
             </div>
           ) : activeTab === 'training' ? (
             <div className="card">
