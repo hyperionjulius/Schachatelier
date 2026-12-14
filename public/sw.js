@@ -17,7 +17,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== location.origin || url.pathname.includes('/sync/')) return;
+  if (url.origin !== location.origin || url.pathname.includes('/sync/') || url.pathname.includes('/api/')) return;
 
   // Seite selbst: erst Netz (für Updates), sonst Cache
   if (req.mode === 'navigate') {

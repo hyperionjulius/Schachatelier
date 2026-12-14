@@ -214,8 +214,6 @@ export default function App() {
   );
   if (isSessionRoute && preserved?.url !== url) {
     setPreserved({ url, node: route(path) });
-  } else if (isTab && preserved !== null) {
-    setPreserved(null);
   }
   const scrollPos = useRef<Record<string, number>>({});
   const current = useRef(path);
@@ -364,9 +362,19 @@ export default function App() {
           </a>
           <a
             {...link('/settings')}
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+              e.preventDefault();
+              if (path === '/settings') {
+                if (preserved) navigate(preserved.url);
+                else goBack('/');
+              } else {
+                go('/settings');
+              }
+            }}
             className={`appbar-icon-btn ${path === '/settings' ? 'active' : ''}`}
-            aria-label="Einstellungen"
-            title="Einstellungen"
+            aria-label={path === '/settings' && preserved ? 'Zurück zur Sitzung' : 'Einstellungen'}
+            title={path === '/settings' && preserved ? 'Zurück zur Sitzung' : 'Einstellungen'}
           >
             <Icon name="settings" />
           </a>
@@ -407,7 +415,14 @@ export default function App() {
             {preserved.node}
           </div>
         )}
-        {isSettings && <div key={url}>{route(path)}</div>}
+        {isSettings && (
+          <div key={url}>
+            <Settings
+              returnUrl={preserved?.url ?? null}
+              returnLabel={preserved ? pageMeta(preserved.url.split('?')[0]).title : undefined}
+            />
+          </div>
+        )}
       </main>
       {sheet && (
         <>

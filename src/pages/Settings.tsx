@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icon';
 import { Modal, Seg, Toggle, toast } from '../components/ui';
 import { snapshot, useStore } from '../lib/store';
-import { navigate } from '../lib/router';
+import { goBack, navigate } from '../lib/router';
 import { BOARD_THEMES, PIECE_SETS, boardPreviewBg, pieceUrl } from '../lib/appearance';
 import { formatSan } from '../lib/chess';
 import { deviceName, listBackups, restoreBackup, setSyncEnabled, syncNow, useSync, type BackupInfo } from '../lib/sync';
@@ -75,7 +75,7 @@ function Row({ title, sub, children }: { title: string; sub?: string; children: 
   );
 }
 
-export default function Settings() {
+export default function Settings({ returnUrl, returnLabel }: { returnUrl?: string | null; returnLabel?: string }) {
   const settings = useStore((s) => s.settings);
   const profile = useStore((s) => s.profile);
   const set = useStore((s) => s.setSettings);
@@ -172,6 +172,14 @@ export default function Settings() {
           <h1>Einstellungen</h1>
           <p>Deine Daten bleiben in deinem Browser und auf deinem eigenen Server.</p>
         </div>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => (returnUrl ? navigate(returnUrl) : goBack('/'))}
+        >
+          <Icon name="left" size={16} />
+          {returnUrl && returnLabel ? `Zurück zu ${returnLabel}` : 'Zurück'}
+        </button>
       </div>
 
       <div className="settings-shell">
