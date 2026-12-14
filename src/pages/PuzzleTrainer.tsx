@@ -445,7 +445,7 @@ export default function PuzzleTrainer() {
           </div>
 
           {/* Status & Feedback */}
-          <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--line)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ padding: '10px 14px', borderBottom: '1px solid var(--line)', display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
               <div
                 style={{
@@ -518,7 +518,7 @@ export default function PuzzleTrainer() {
           </div>
 
           {/* Aktionen */}
-          <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--line)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ padding: '10px 14px', borderBottom: '1px solid var(--line)', display: 'flex', flexDirection: 'column', gap: 8 }}>
             {!done ? (
               <div className="grid grid-2" style={{ gap: 8 }}>
                 <button
@@ -566,7 +566,7 @@ export default function PuzzleTrainer() {
           </div>
 
           {/* Einstellungen & Sitzungsstand */}
-          <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
+          <div className="desk-scroll compact" style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 12 }}>
             {rated && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div className="spread" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -629,7 +629,7 @@ export default function PuzzleTrainer() {
           </div>
 
           {/* Zug-Navigation */}
-          <div className="board-controls" style={{ padding: '8px 12px', borderTop: '1px solid var(--line)' }}>
+          <div className="board-controls desk-footer">
             <button type="button" className="btn" onClick={() => pz.navigate('first')} disabled={pz.shownIndex <= 0} aria-label="Zum Anfang">
               <Icon name="first" />
             </button>

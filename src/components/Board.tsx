@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Chessground } from '@lichess-org/chessground';
 import type { Api } from '@lichess-org/chessground/api';
+import type { Config } from '@lichess-org/chessground/config';
 import type { Key, Color } from '@lichess-org/chessground/types';
 import type { DrawShape } from '@lichess-org/chessground/draw';
 import '@lichess-org/chessground/assets/chessground.base.css';
@@ -68,6 +69,9 @@ export default function Board(props: BoardProps) {
   const api = useRef<Api | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
+  const resyncTimer = useRef<number | null>(null);
+  const prevCfg = useRef<{ coords: boolean; animation: number; premovable: boolean; viewOnly: boolean } | null>(null);
+  const prevShapesKey = useRef<string | null>(null);
   const [token, setToken] = useState(0);
   const [promo, setPromo] = useState<{ from: string; to: string; color: Color } | null>(null);
   const settings = useStore((s) => s.settings);
@@ -85,6 +89,15 @@ export default function Board(props: BoardProps) {
 
   useEffect(() => {
     if (!el.current) return;
+    const scheduleResync = (prevFen: string) => {
+      if (resyncTimer.current !== null) window.clearTimeout(resyncTimer.current);
+      resyncTimer.current = window.setTimeout(() => {
+        resyncTimer.current = null;
+        if (api.current && propsRef.current.fen === prevFen) {
+          setToken((t) => t + 1);
+        }
+      }, 0);
+    };
     api.current = Chessground(el.current, {
       fen: props.fen,
       orientation: props.orientation ?? 'white',
@@ -95,23 +108,35 @@ export default function Board(props: BoardProps) {
         events: {
           after: (orig, dest) => {
             const p = propsRef.current;
+            const prevFen = p.fen;
             const piece = api.current?.state.pieces.get(dest);
             if (piece?.role === 'pawn' && (dest[1] === '8' || dest[1] === '1')) {
-              if (p.autoQueen) p.onMove?.(orig, dest, 'q');
-              else setPromo({ from: orig, to: dest, color: piece.color });
-              setToken((t) => t + 1);
+              if (p.autoQueen) {
+                p.onMove?.(orig, dest, 'q');
+                scheduleResync(prevFen);
+              } else {
+                setPromo({ from: orig, to: dest, color: piece.color });
+              }
               return;
             }
             p.onMove?.(orig, dest);
-            setToken((t) => t + 1);
+            scheduleResync(prevFen);
           },
         },
       },
+      draggable: { enabled: !props.viewOnly, distance: 3, autoDistance: true },
+      selectable: { enabled: !props.viewOnly },
       premovable: { enabled: false },
     });
     const ro = new ResizeObserver(() => api.current?.redrawAll());
     ro.observe(el.current);
     return () => {
+      if (resyncTimer.current !== null) {
+        window.clearTimeout(resyncTimer.current);
+        resyncTimer.current = null;
+      }
+      prevCfg.current = null;
+      prevShapesKey.current = null;
       ro.disconnect();
       api.current?.destroy();
       api.current = null;
@@ -172,31 +197,52 @@ export default function Board(props: BoardProps) {
 
   useEffect(() => {
     if (!api.current) return;
+    if (resyncTimer.current !== null) {
+      window.clearTimeout(resyncTimer.current);
+      resyncTimer.current = null;
+    }
     const movableColor = props.viewOnly || promo ? undefined : (props.movable ?? undefined);
-    api.current.set({
+    const coords = props.coords ?? settings.coords;
+    const animation = settings.animation;
+    const premovable = !!props.premovable;
+    const viewOnly = !!props.viewOnly;
+    const prev = prevCfg.current;
+
+    const cfg: Config = {
       fen: props.fen,
       orientation: props.orientation ?? 'white',
       turnColor: turn,
       check: props.check ?? false,
       lastMove: (props.lastMove ?? undefined) as Key[] | undefined,
-      viewOnly: false,
-      coordinates: props.coords ?? settings.coords,
-      animation: { enabled: settings.animation > 0, duration: settings.animation },
       highlight: { lastMove: true, check: true, custom: props.highlight },
       movable: { color: movableColor, dests, showDests: settings.showDests },
-      premovable: { enabled: !!props.premovable, events: {} },
-      draggable: { enabled: !props.viewOnly },
       blockTouchScroll: !!movableColor,
-      selectable: { enabled: !props.viewOnly },
-    });
-    if (props.premovable && props.movable === turn) {
-      setTimeout(() => api.current?.playPremove(), 0);
+    };
+
+    if (!prev || prev.coords !== coords) cfg.coordinates = coords;
+    if (!prev || prev.animation !== animation) cfg.animation = { enabled: animation > 0, duration: animation };
+    if (!prev || prev.premovable !== premovable) cfg.premovable = { enabled: premovable, events: {} };
+    if (!prev || prev.viewOnly !== viewOnly) {
+      cfg.viewOnly = false;
+      cfg.draggable = { enabled: !viewOnly, distance: 3, autoDistance: true };
+      cfg.selectable = { enabled: !viewOnly };
+    }
+    prevCfg.current = { coords, animation, premovable, viewOnly };
+
+    api.current.set(cfg);
+    if (premovable && props.movable === turn) {
+      const id = window.setTimeout(() => api.current?.playPremove(), 0);
+      return () => window.clearTimeout(id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.fen, props.orientation, turn, props.check, props.lastMove?.join(), props.movable, dests, props.viewOnly, props.highlight, props.coords, settings.coords, settings.animation, settings.showDests, token, promo]);
+  }, [props.fen, props.orientation, turn, props.check, props.lastMove?.join(), props.movable, dests, props.viewOnly, props.highlight, props.coords, props.premovable, settings.coords, settings.animation, settings.showDests, token, promo]);
 
   useEffect(() => {
-    api.current?.setAutoShapes(props.shapes ?? []);
+    const shapes = props.shapes ?? [];
+    const key = shapes.length ? JSON.stringify(shapes) : '';
+    if (prevShapesKey.current === key) return;
+    prevShapesKey.current = key;
+    api.current?.setAutoShapes(shapes);
   }, [props.shapes, token]);
 
   const orientation = props.orientation ?? 'white';

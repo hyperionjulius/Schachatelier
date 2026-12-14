@@ -416,8 +416,11 @@ cg-board square.target-sq { box-shadow: inset 0 0 0 4px rgba(244, 183, 64, 0.95)
 /* Move list */
 .moves { position: relative; max-height: 360px; overflow-y: auto; border-radius: 10px; background: var(--bg-2); border: 1px solid var(--line); font-size: 14px; }
 .moves.tall { max-height: 52vh; }
-.moves-grid { display: grid; grid-template-columns: 44px 1fr 1fr; }
-.moves-grid .num { color: var(--text-3); padding: 5px 8px; background: var(--panel); text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+.moves-grid { display: grid; grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1fr); gap: 2px 8px; }
+.moves-grid .num { color: var(--text-3); padding: 5px 4px 5px 2px; background: var(--panel); text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+.moves-grid > .mv { min-width: 0; }
+.moves-grid .moves-head { position: sticky; top: 0; z-index: 1; background: var(--bg-2); font-weight: 600; padding: 4px 6px; }
+.moves-grid .moves-head.num { background: var(--panel); padding: 4px 4px 4px 2px; }
 .mv { padding: 5px 10px; cursor: pointer; display: flex; align-items: center; gap: 6px; border-radius: 0; white-space: nowrap; }
 .mv:hover { background: var(--panel-2); }
 .mv.active { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
@@ -701,6 +704,13 @@ cg-board square.target-sq { box-shadow: inset 0 0 0 4px rgba(244, 183, 64, 0.95)
     overscroll-behavior: contain;
     scrollbar-width: thin;
   }
+  /* Rechte Spalte: feste Kopf-/Status-Blöcke, nur der Inhaltsbereich scrollt, Fußleiste immer sichtbar */
+  .desk-moves > :not(.desk-scroll) { flex: 0 0 auto; }
+  .desk-scroll { flex: 1 1 0; min-height: 96px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; }
+  .desk-scroll.compact { min-height: 0; }
+  .desk-scroll > .moves { max-height: none; overflow: visible; }
+  .desk-note { max-height: 28dvh; overflow-y: auto; scrollbar-width: thin; }
+  .desk-moves > .desk-footer { position: sticky; bottom: 0; z-index: 2; background: #161b1d; }
   .desk-moves > .card,
   .desk-moves > .panel,
   .desk-moves > .move-feedback {
@@ -719,6 +729,15 @@ cg-board square.target-sq { box-shadow: inset 0 0 0 4px rgba(244, 183, 64, 0.95)
   .desk-stage .board-size { width: min(calc(100cqw - 28px), calc(100dvh - 190px), 900px); min-width: 0; }
   .desk-stage .board-size.no-eval { width: min(100cqw, calc(100dvh - 190px), 900px); }
   .only-narrow { display: none !important; }
+}
+
+/* Fußleiste der rechten Spalte (ab Tablet; am Handy bleibt .board-controls fixiert unten) */
+.desk-actions { display: flex; flex-direction: column; gap: 8px; }
+@media (min-width: 901px) {
+  .desk-footer { flex: 0 0 auto; position: relative; z-index: 2; border-top: 1px solid var(--line); padding: 12px 14px; }
+}
+@media (max-width: 900px) {
+  .desk-actions { padding: 12px 14px; border-top: 1px solid var(--line); }
 }
 
 @media (max-width: 1179px) and (min-width: 901px) {

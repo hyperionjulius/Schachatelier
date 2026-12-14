@@ -95,6 +95,85 @@ function buildQueue(courseId: string, lineId: string | null, mode: string): Queu
     .slice(0, 5);
 }
 
+/** Laufender Linien-Stand für die Browsersitzung (zweite Sicherung neben dem Store). */
+interface LineProgress {
+  course: string;
+  lineId: string;
+  side: 'white' | 'black';
+  ply: number;
+  mistakes: number[];
+  done: boolean;
+}
+
+function progressKey(courseId: string, lineId: string | null, mode: string): string {
+  return `atelier-line-progress:${courseId}:${lineId ?? '*'}:${mode}`;
+}
+
+function readProgress(key: string): LineProgress | null {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as Partial<LineProgress>;
+    if (
+      typeof v.course !== 'string' ||
+      typeof v.lineId !== 'string' ||
+      (v.side !== 'white' && v.side !== 'black') ||
+      typeof v.ply !== 'number' ||
+      !Array.isArray(v.mistakes)
+    )
+      return null;
+    return {
+      course: v.course,
+      lineId: v.lineId,
+      side: v.side,
+      ply: v.ply,
+      mistakes: v.mistakes.filter((m): m is number => Number.isInteger(m) && m >= 0),
+      done: v.done === true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeProgress(key: string, value: LineProgress | null) {
+  try {
+    if (value) sessionStorage.setItem(key, JSON.stringify(value));
+    else sessionStorage.removeItem(key);
+  } catch {
+    // jsdom / privater Modus: ohne Sicherung weiter
+  }
+}
+
+interface RestoredSession {
+  queue: QueueItem[];
+  qi: number;
+  progress: LineProgress | null;
+}
+
+/** Baut die Queue und setzt einen gespeicherten Linien-Stand wieder ein, sofern er noch passt. */
+function restoreSession(courseId: string, lineId: string | null, mode: string): RestoredSession {
+  const queue = buildQueue(courseId, lineId, mode);
+  const saved = readProgress(progressKey(courseId, lineId, mode));
+  if (!saved) return { queue, qi: 0, progress: null };
+  let idx = queue.findIndex((q) => q.course.id === saved.course && q.line.id === saved.lineId);
+  let nextQueue = queue;
+  if (idx < 0) {
+    const course = findCourse(saved.course);
+    const line = course?.lines.find((l) => l.id === saved.lineId);
+    // Nur Linien des angefragten Kurses (oder „alle“) übernehmen
+    if (!course || !line || (courseId !== 'all' && courseId !== course.id)) return { queue, qi: 0, progress: null };
+    nextQueue = [{ course, line }, ...queue];
+    idx = 0;
+  }
+  const total = parseCoursePgn(nextQueue[idx].line.pgn).moves.length;
+  const ply = Math.max(0, Math.min(Math.floor(saved.ply), total));
+  return {
+    queue: nextQueue,
+    qi: idx,
+    progress: { ...saved, ply, mistakes: saved.mistakes.filter((m) => m < total), done: saved.done && ply >= total },
+  };
+}
+
 export default function LineTrainer() {
   const { query } = useRoute();
   const courseId = query.get('course') ?? 'all';
@@ -102,13 +181,19 @@ export default function LineTrainer() {
   const mode = (query.get('mode') ?? 'review') as 'learn' | 'review';
   const notation = useStore((s) => s.settings.notation);
 
-  const [queue, setQueue] = useState<QueueItem[]>(() => buildQueue(courseId, lineId, mode));
-  const [qi, setQi] = useState(0);
+  const storageKey = progressKey(courseId, lineId, mode);
+  const [restored] = useState(() => restoreSession(courseId, lineId, mode));
+  const [queue, setQueue] = useState<QueueItem[]>(restored.queue);
+  const [qi, setQi] = useState(restored.qi);
   const item = queue[qi];
   const parsed = useMemo(() => (item ? parseCoursePgn(item.line.pgn) : null), [item]);
   const sideParam = query.get('side');
   const [side, setSide] = useState<'white' | 'black'>(() =>
-    sideParam === 'black' || sideParam === 'white' ? sideParam : (queue[0]?.course.side ?? 'white'),
+    restored.progress
+      ? restored.progress.side
+      : sideParam === 'black' || sideParam === 'white'
+        ? sideParam
+        : (restored.queue[restored.qi]?.course.side ?? 'white'),
   );
 
   const [deskFocus, setDeskFocus] = useState<DeskFocus>(readDeskFocus);
@@ -122,11 +207,11 @@ export default function LineTrainer() {
   }, []);
 
   const [tutorOpen, setTutorOpen] = useState(false);
-  const [ply, setPly] = useState(0); // Anzahl gespielter Züge
-  const [mistakes, setMistakes] = useState<number[]>([]);
+  const [ply, setPly] = useState(restored.progress?.ply ?? 0); // Anzahl gespielter Züge
+  const [mistakes, setMistakes] = useState<number[]>(restored.progress?.mistakes ?? []);
   const [wrong, setWrong] = useState<{ san: string } | null>(null);
   const [showHint, setShowHint] = useState(false);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState(restored.progress?.done ?? false);
   const [results, setResults] = useState<{ name: string; mistakes: number }[]>([]);
   const [opening, setOpening] = useState<string>('');
   const timer = useRef<number | undefined>(undefined);
@@ -159,10 +244,20 @@ export default function LineTrainer() {
         moveSound(moves[ply].san);
         setPly((p) => p + 1);
       },
-      ply === 0 ? 700 : mode === 'learn' ? 900 : 500,
+      ply === 0 ? 220 : mode === 'learn' ? 260 : 180,
     );
     return () => clearTimeout(timer.current);
   }, [parsed, ply, userTurn, finished, done, mode, moves]);
+
+  // Laufenden Stand sitzungsweit sichern; ein unberührter Start braucht keine Sicherung
+  useEffect(() => {
+    if (!item) return;
+    const pristine = ply === 0 && mistakes.length === 0 && !done;
+    writeProgress(
+      storageKey,
+      pristine ? null : { course: item.course.id, lineId: item.line.id, side, ply, mistakes, done },
+    );
+  }, [storageKey, item, side, ply, mistakes, done]);
 
   // Linie abgeschlossen
   useEffect(() => {
@@ -216,6 +311,7 @@ export default function LineTrainer() {
   }, [done, userTurn, finished, mistakes, ply]);
 
   const nextItem = () => {
+    writeProgress(storageKey, null);
     const nextIdx = qi + 1;
     const next = queue[nextIdx];
     setQi(nextIdx);
@@ -226,6 +322,7 @@ export default function LineTrainer() {
   };
 
   const restart = () => {
+    writeProgress(storageKey, null);
     resetLineState();
   };
 
@@ -470,11 +567,11 @@ export default function LineTrainer() {
           {/* Flush Control Strip: Varianten-Auswahl + Seiten-Umschalter */}
           <div
             style={{
-              padding: '10px 14px',
+              padding: '8px 14px 10px',
               borderBottom: '1px solid var(--line)',
               display: 'flex',
               flexDirection: 'column',
-              gap: 8,
+              gap: 6,
             }}
           >
             <div className="spread" style={{ gap: 8 }}>
@@ -490,13 +587,13 @@ export default function LineTrainer() {
                 onChange={handleFlipSide}
               />
             </div>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
               <span className="tiny dim">Variante</span>
               <select
                 className="input"
                 value={item.line.id}
                 onChange={(e) => handleSelectLine(e.target.value)}
-                style={{ width: '100%', fontSize: 13, padding: '6px 10px' }}
+                style={{ width: '100%', fontSize: 13, padding: '5px 10px' }}
               >
                 {item.course.lines.map((l) => (
                   <option key={l.id} value={l.id}>
@@ -510,14 +607,14 @@ export default function LineTrainer() {
           {/* Status / Feedback */}
           {!done && wrong && (
             <div
-              className="fade-in"
+              className="fade-in desk-note"
               style={{
-                padding: '10px 14px',
+                padding: '8px 14px',
                 borderBottom: '1px solid var(--line)',
                 background: 'rgba(230, 179, 77, 0.08)',
               }}
             >
-              <div className="small" style={{ fontWeight: 600, marginBottom: 3 }}>
+              <div className="small" style={{ fontWeight: 600, marginBottom: 2 }}>
                 {formatSan(wrong.san, notation)} weicht ab
               </div>
               <p className="tiny muted" style={{ margin: 0, lineHeight: 1.45 }}>
@@ -531,7 +628,7 @@ export default function LineTrainer() {
           {!done && !wrong && (
             <div
               style={{
-                padding: '9px 14px',
+                padding: '7px 14px',
                 borderBottom: '1px solid var(--line)',
                 display: 'flex',
                 alignItems: 'center',
@@ -558,9 +655,9 @@ export default function LineTrainer() {
 
           {done && (
             <div
-              className="fade-in"
+              className="fade-in desk-note"
               style={{
-                padding: '10px 14px',
+                padding: '8px 14px',
                 borderBottom: '1px solid var(--line)',
                 background: uniqueMistakes ? 'rgba(230, 179, 77, 0.08)' : 'rgba(92, 184, 128, 0.1)',
               }}
@@ -587,9 +684,9 @@ export default function LineTrainer() {
           {commentNow && (
             <div
               key={commentNow.ply}
-              className="fade-in"
+              className="fade-in desk-note"
               style={{
-                padding: '10px 14px',
+                padding: '8px 14px',
                 borderBottom: '1px solid var(--line)',
                 fontSize: 13,
                 lineHeight: 1.5,
@@ -604,12 +701,12 @@ export default function LineTrainer() {
           )}
 
           {/* Flush 2-Spalten Zugtabelle */}
-          <div className="fill" style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
-            <div className="moves" style={{ flex: 1, minHeight: 120, border: 0, borderRadius: 0 }}>
+          <div className="desk-scroll">
+            <div className="moves" style={{ border: 0, borderRadius: 0 }}>
               <div className="moves-grid">
-                <div className="num tiny dim" style={{ fontWeight: 600 }}>Nr.</div>
-                <div className="tiny dim" style={{ fontWeight: 600, padding: '2px 6px' }}>Weiß</div>
-                <div className="tiny dim" style={{ fontWeight: 600, padding: '2px 6px' }}>Schwarz</div>
+                <div className="num tiny dim moves-head">Nr.</div>
+                <div className="tiny dim moves-head">Weiß</div>
+                <div className="tiny dim moves-head">Schwarz</div>
                 {Array.from({ length: Math.ceil(playedMoves.length / 2) }, (_, i) => (
                   <div key={i} style={{ display: 'contents' }}>
                     <div className="num">{i + 1}.</div>
@@ -640,7 +737,7 @@ export default function LineTrainer() {
           </div>
 
           {results.length > 1 && done && isLast && (
-            <div style={{ padding: '10px 14px', borderTop: '1px solid var(--line)' }}>
+            <div className="desk-note" style={{ padding: '8px 14px', borderTop: '1px solid var(--line)' }}>
               <div className="tiny dim" style={{ fontWeight: 600, marginBottom: 6 }}>
                 Sitzung
               </div>
@@ -653,16 +750,8 @@ export default function LineTrainer() {
             </div>
           )}
 
-          {/* Flush Aktionen */}
-          <div
-            style={{
-              padding: '12px 14px',
-              borderTop: '1px solid var(--line)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-            }}
-          >
+          {/* Flush Aktionen: feste Fußleiste, wird nie von der Zugtabelle überdeckt */}
+          <div className="desk-footer desk-actions">
             {done && (
               <button
                 type="button"
@@ -683,7 +772,10 @@ export default function LineTrainer() {
               <button
                 type="button"
                 className="btn wide"
-                onClick={() => navigate(`/openings-train?course=${item.course.id}&mode=review&line=${item.line.id}&r=${Date.now()}`)}
+                onClick={() => {
+                  writeProgress(progressKey(item.course.id, item.line.id, 'review'), null);
+                  navigate(`/openings-train?course=${item.course.id}&mode=review&line=${item.line.id}&r=${Date.now()}`);
+                }}
               >
                 <Icon name="repeat" size={14} /> Gleich abrufen
               </button>

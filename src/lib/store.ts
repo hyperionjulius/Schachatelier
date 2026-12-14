@@ -111,7 +111,7 @@ const initial: State = {
     volume: 0.7,
     coords: true,
     notation: 'figurine',
-    animation: 200,
+    animation: 100,
     showDests: true,
     dailyGoal: 100,
     puzzleDifficulty: 0,

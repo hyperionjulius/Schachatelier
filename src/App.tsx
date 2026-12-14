@@ -204,8 +204,19 @@ export default function App() {
   const moreRef = useRef<HTMLDivElement>(null);
   const drawerState = useDrawerState();
   const isTab = !!TABS[path];
+  const isSettings = path === '/settings';
+  const isSessionRoute = !isTab && !isSettings;
   // Besuchte Hauptseiten bleiben erhalten; nach dem Start werden alle im Leerlauf vorbereitet
   const [mounted, setMounted] = useState<Set<string>>(() => new Set(isTab ? [path] : []));
+  // Aktive Nicht-Tab-Sitzung (z. B. Eröffnungstraining, Partie, Analyse) beim Besuch von /settings erhalten
+  const [preserved, setPreserved] = useState<{ url: string; node: ReactNode } | null>(() =>
+    isSessionRoute ? { url, node: route(path) } : null,
+  );
+  if (isSessionRoute && preserved?.url !== url) {
+    setPreserved({ url, node: route(path) });
+  } else if (isTab && preserved !== null) {
+    setPreserved(null);
+  }
   const scrollPos = useRef<Record<string, number>>({});
   const current = useRef(path);
 
@@ -386,7 +397,17 @@ export default function App() {
             </div>
           ) : null,
         )}
-        {!isTab && <div key={url}>{route(path)}</div>}
+        {preserved && (
+          <div
+            key={preserved.url}
+            className={isSessionRoute && preserved.url === url ? undefined : 'tab-hidden'}
+            aria-hidden={isSessionRoute && preserved.url === url ? undefined : true}
+            inert={!(isSessionRoute && preserved.url === url)}
+          >
+            {preserved.node}
+          </div>
+        )}
+        {isSettings && <div key={url}>{route(path)}</div>}
       </main>
       {sheet && (
         <>
