@@ -15,7 +15,8 @@ import { CLS, CLS_HEX, explainMove } from '../lib/review';
 import { reviewAndStore } from '../lib/autoReview';
 import { formatEval, getEngine, lineToCp, winPercent } from '../lib/engine';
 import { useStore } from '../lib/store';
-import { formatSan, moveToUci, START_FEN } from '../lib/chess';
+import { formatSan, moveToUci, START_FEN, type Notation } from '../lib/chess';
+import { analyzeOpeningTheory, ecoTrainPath, type OpeningTheory } from '../lib/openings';
 import { moveSound, playSound } from '../lib/sound';
 import type { Classification, ReviewData, ReviewMove } from '../lib/types';
 
@@ -39,6 +40,122 @@ function glyphShape(m: ReviewMove): DrawShape {
   };
 }
 
+/** Halbzug-Index (0-basiert) als Zugnummer: 4.d3 bzw. 4…d6 */
+function plyLabel(ply: number, san: string, notation: Notation) {
+  return `${Math.floor(ply / 2) + 1}${ply % 2 ? '…' : '.'}${formatSan(san, notation)}`;
+}
+
+const shortName = (name: string) => name.split(': ').slice(1).join(': ') || name;
+
+/**
+ * Eröffnung & Theorie: wie lange die Partie Buch war, wo sie abwich und welche
+ * Theorievarianten dort möglich gewesen wären – jeweils direkt übbar.
+ */
+export function OpeningTheoryCard({
+  theory,
+  side,
+  notation,
+  onJump,
+  limit = 5,
+  bare = false,
+}: {
+  theory: OpeningTheory;
+  side: 'white' | 'black';
+  notation: Notation;
+  onJump?: (ply: number) => void;
+  limit?: number;
+  bare?: boolean;
+}) {
+  const { lastTheoryPly, opening, deviatedMove, continuations, matchingCourse, matchingLineId } = theory;
+  if (!opening && !continuations.length) return null;
+  const moveNo = Math.ceil(lastTheoryPly / 2);
+  const shown = continuations.slice(0, limit);
+  const mainline = continuations[0]?.moves ?? opening?.sans;
+  const courseLink = matchingCourse &&
+    `/openings-train?course=${matchingCourse.id}&mode=learn${matchingLineId ? `&line=${matchingLineId}` : ''}&side=${side}`;
+  return (
+    <section className={bare ? 'col gap-8' : 'card sa-card-compact col gap-8'} aria-label="Eröffnung und Theorie">
+      <div className="spread gap-8">
+        <span className="small sa-semibold row gap-6">
+          <Icon name="book" size={14} /> Eröffnung &amp; Theorie
+        </span>
+        {opening && <span className="badge num sa-shrink-0">{opening.eco}</span>}
+      </div>
+      <div className="tiny muted" title={opening?.name}>
+        {lastTheoryPly === 0
+          ? 'Schon der erste Zug verlässt das ECO-Buch.'
+          : `${deviatedMove ? 'Theorie bis Zug' : 'Im Buch bis Zug'} ${moveNo}${opening ? ` · ${opening.name}` : ''}`}
+      </div>
+      {deviatedMove && (
+        <div className="row gap-6 wrap">
+          <button
+            type="button"
+            className="badge is-warning sa-clickable"
+            onClick={onJump ? () => onJump(lastTheoryPly) : undefined}
+            disabled={!onJump}
+            title="Brett auf die letzte Theoriestellung setzen"
+          >
+            Abweichung: {plyLabel(lastTheoryPly, deviatedMove, notation)}
+          </button>
+        </div>
+      )}
+      {!deviatedMove && mainline && mainline.length > 0 && (
+        <Button
+          size="sm"
+          variant="primary"
+          icon="cap"
+          onClick={() => navigate(ecoTrainPath(mainline, continuations[0]?.name ?? opening?.name ?? '', side, continuations[0]?.eco ?? opening?.eco))}
+        >
+          Diese Linie üben
+        </Button>
+      )}
+      {shown.length > 0 && (
+        <div className="col gap-4">
+          <span className="tiny dim">
+            {deviatedMove ? 'Potenzielle Theorievarianten an dieser Stelle' : 'Theorievarianten ab hier'}
+          </span>
+          {shown.map((c) => (
+            <div key={c.san} className="spread gap-8">
+              <div className="col sa-min-0" style={{ gap: 1 }}>
+                <span className="small sa-ellipsis" title={c.name}>
+                  <b className="sa-tnum">{plyLabel(lastTheoryPly, c.san, notation)}</b> {shortName(c.name)}
+                </span>
+                <span className="tiny dim sa-tnum">
+                  {c.eco} · {c.variantsCount} {c.variantsCount === 1 ? 'Variante' : 'Varianten'} · {c.moves.length} Halbzüge
+                </span>
+              </div>
+              <div className="row gap-4 sa-shrink-0" role="group" aria-label={c.name}>
+                <Button size="sm" icon="cap" title={`${c.name} im Linientrainer üben`} onClick={() => navigate(ecoTrainPath(c.moves, c.name, side, c.eco))}>
+                  Üben
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon="tree"
+                  title="Im Eröffnungsbaum öffnen"
+                  onClick={() => navigate(`/explorer?moves=${encodeURIComponent(c.moves.slice(0, lastTheoryPly + 1).join(' '))}`)}
+                >
+                  Baum
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {!shown.length && opening && deviatedMove && (
+        <Button size="sm" icon="cap" onClick={() => navigate(ecoTrainPath(opening.sans, opening.name, side, opening.eco))}>
+          {shortName(opening.name)} üben
+        </Button>
+      )}
+      {matchingCourse && courseLink && (
+        <Button size="sm" variant="secondary" icon="book" onClick={() => navigate(courseLink)}>
+          Kurs „{matchingCourse.name}“ üben
+        </Button>
+      )}
+    </section>
+  );
+}
+
 export default function Review({ id }: { id: string }) {
   const game = useStore((s) => s.games.find((g) => g.id === id));
   const notation = useStore((s) => s.settings.notation);
@@ -50,6 +167,7 @@ export default function Review({ id }: { id: string }) {
   const [retry, setRetry] = useState<{ list: ReviewMove[]; i: number; status: 'try' | 'wrong' | 'right' | 'shown'; tried?: string } | null>(null);
   const [checking, setChecking] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [theory, setTheory] = useState<OpeningTheory | null>(null);
   const started = useRef(false);
   const retrySeq = useRef(0);
   const movesRef = useRef<HTMLDivElement>(null);
@@ -72,6 +190,17 @@ export default function Review({ id }: { id: string }) {
     }
     return { fens: outFens, ucis: outUcis };
   }, [game]);
+
+  // Eröffnungstheorie: nur für Partien aus der Grundstellung
+  useEffect(() => {
+    if (!game || game.startFen !== START_FEN || fens.length < 2) return;
+    let active = true;
+    void analyzeOpeningTheory(game.sans.slice(0, fens.length - 1), fens, { side: game.userColor }).then(
+      (t) => { if (active) setTheory(t); },
+      () => { if (active) setTheory(null); },
+    );
+    return () => { active = false; };
+  }, [game, fens]);
 
   useEffect(() => {
     if (!game || review || started.current) return;
@@ -408,6 +537,10 @@ export default function Review({ id }: { id: string }) {
     </div>
   ) : null;
 
+  const theoryCard = !retry && theory && (
+    <OpeningTheoryCard theory={theory} side={game.userColor} notation={notation} onJump={go} />
+  );
+
   const moveList = !retry && !mobile && (
     <div className="card fill sa-card-tight">
       <div className="moves" ref={movesRef}>
@@ -611,6 +744,7 @@ export default function Review({ id }: { id: string }) {
           {graph}
           {retryCard}
           {comment}
+          {theoryCard}
           {moveList}
           {controls}
         </div>
@@ -686,6 +820,17 @@ export default function Review({ id }: { id: string }) {
           {accuracy}
           {graph}
           {comment}
+          {theory && (
+            <OpeningTheoryCard
+              theory={theory}
+              side={game.userColor}
+              notation={notation}
+              onJump={(p) => {
+                go(p);
+                setDetailsOpen(false);
+              }}
+            />
+          )}
           {header}
         </div>
       </Dialog>

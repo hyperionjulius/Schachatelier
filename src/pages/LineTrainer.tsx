@@ -4,7 +4,7 @@ import type { Key } from '@lichess-org/chessground/types';
 import Board, { type DrawShape } from '../components/Board';
 import TutorDrawer from '../components/TutorDrawer';
 import { Button, Dialog, EmptyState, Icon, IconButton, Page, PageHeader, Seg, Spinner, back, navigate, useRoute } from '../design/react/index.ts';
-import { allCourses, findCourse, identifyOpening } from '../lib/openings';
+import { allCourses, findCourse, identifyOpening, parseMoveQuery } from '../lib/openings';
 import { parseCoursePgn } from '../lib/coursePgn';
 import { lineKey, useStore } from '../lib/store';
 import { isDue } from '../lib/srs';
@@ -17,6 +17,44 @@ import type { Course, CourseLine } from '../lib/types';
 interface QueueItem {
   course: Course;
   line: CourseLine;
+}
+
+/**
+ * Baut aus einer beliebigen ECO-Zugfolge (?ecoMoves=…) einen flüchtigen Kurs mit genau einer Linie.
+ * Ungültige Züge kürzen die Linie auf den spielbaren Anfang.
+ */
+function ecoCourse(ecoMoves: string, name: string, eco: string, side: Course['side']): Course | null {
+  const tokens = ecoMoves.replace(/[{}]/g, ' ').replace(/\b\d+\.+/g, ' ').split(/\s+/).filter(Boolean);
+  const chess = new Chess();
+  const sans: string[] = [];
+  for (const token of tokens) {
+    const san = parseMoveQuery(token)?.[0];
+    if (!san) break;
+    try {
+      sans.push(chess.move(san).san);
+    } catch {
+      break;
+    }
+  }
+  if (!sans.length) return null;
+  const title = name.trim() || 'ECO-Variante';
+  const pgn = sans.map((san, i) => (i % 2 ? san : `${i / 2 + 1}.${san}`)).join(' ');
+  const intro = `{${eco ? `${eco} · ` : ''}${title.replace(/[{}]/g, '')} – Theorievariante aus der Eröffnungsdatenbank.}`;
+  let hash = 0;
+  for (const ch of sans.join(' ')) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
+  return {
+    id: `eco-${(hash >>> 0).toString(36)}`,
+    name: title,
+    side,
+    level: 2,
+    eco,
+    emoji: '',
+    color: '',
+    tagline: '',
+    description: '',
+    ideas: [],
+    lines: [{ id: 'eco', name: title.split(': ').pop() || title, pgn: `${intro} ${pgn}` }],
+  };
 }
 
 function buildQueue(courseId: string, lineId: string | null, mode: string): QueueItem[] {
@@ -108,8 +146,16 @@ interface RestoredSession {
 }
 
 /** Baut die Queue und setzt einen gespeicherten Linien-Stand wieder ein, sofern er noch passt. */
-function restoreSession(courseId: string, lineId: string | null, mode: string, side: string | null): RestoredSession {
-  const queue = buildQueue(courseId, lineId, mode);
+function restoreSession(
+  courseId: string,
+  lineId: string | null,
+  mode: string,
+  side: string | null,
+  eco: { course: Course | null } | null,
+): RestoredSession {
+  // ECO-Modus: genau die angefragte Variante – oder nichts, wenn sie unlesbar ist.
+  const synthetic = eco?.course ?? null;
+  const queue = eco ? (synthetic ? [{ course: synthetic, line: synthetic.lines[0] }] : []) : buildQueue(courseId, lineId, mode);
   const saved = readProgress(progressKey(courseId, lineId, mode));
   // Ein Seitenwechsel innerhalb der Runde darf beim Neuladen die Variante nicht zurücksetzen.
   const changedSide = (side === 'white' || side === 'black') && side !== (saved?.requestedSide ?? saved?.side);
@@ -117,7 +163,7 @@ function restoreSession(courseId: string, lineId: string | null, mode: string, s
   let idx = queue.findIndex((q) => q.course.id === saved.course && q.line.id === saved.lineId);
   let nextQueue = queue;
   if (idx < 0) {
-    const course = findCourse(saved.course);
+    const course = synthetic ? undefined : findCourse(saved.course);
     const line = course?.lines.find((l) => l.id === saved.lineId);
     // Nur Linien des angefragten Kurses (oder „alle“) übernehmen
     if (!course || !line || (courseId !== 'all' && courseId !== course.id)) return { queue, qi: 0, progress: null };
@@ -135,16 +181,24 @@ function restoreSession(courseId: string, lineId: string | null, mode: string, s
 
 export default function LineTrainer() {
   const { query } = useRoute();
-  const courseId = query.get('course') ?? 'all';
-  const lineId = query.get('line');
-  const mode = (query.get('mode') ?? 'review') as 'learn' | 'review';
+  const ecoMoves = query.get('ecoMoves');
+  const sideParam = query.get('side');
+  // Flüchtiger Kurs für eine beliebige ECO-Variante; ohne ecoMoves bleibt alles beim Kursverhalten.
+  const [synthetic] = useState(() =>
+    ecoMoves
+      ? ecoCourse(ecoMoves, query.get('ecoName') ?? '', query.get('eco')?.trim().toUpperCase() ?? '', sideParam === 'black' ? 'black' : 'white')
+      : null,
+  );
+  const isEco = !!ecoMoves;
+  const courseId = synthetic?.id ?? query.get('course') ?? 'all';
+  const lineId = isEco ? null : query.get('line');
+  const mode = (query.get('mode') ?? (isEco ? 'learn' : 'review')) as 'learn' | 'review';
   const notation = useStore((s) => s.settings.notation);
   const wideStudio = useIsWideStudio();
   const { deskFocus, setDeskFocus, tutorCollapsed, toggleTutor, panelCollapsed, togglePanel, zenActive, toggleZen } = useBoardLayout();
 
-  const sideParam = query.get('side');
   const storageKey = progressKey(courseId, lineId, mode);
-  const [restored] = useState(() => restoreSession(courseId, lineId, mode, sideParam));
+  const [restored] = useState(() => restoreSession(courseId, lineId, mode, sideParam, isEco ? { course: synthetic } : null));
   const [queue, setQueue] = useState<QueueItem[]>(restored.queue);
   const [qi, setQi] = useState(restored.qi);
   const item = queue[qi];
@@ -190,10 +244,10 @@ export default function LineTrainer() {
 
   // Kurs beim Lernen oben im Schnellzugriff vormerken
   useEffect(() => {
-    if (mode === 'learn' && item) {
+    if (mode === 'learn' && item && !isEco) {
       useStore.getState().markCourseLearning(item.course.id);
     }
-  }, [mode, item]);
+  }, [mode, item, isEco]);
 
   // Gegnerzüge automatisch spielen
   useEffect(() => {
@@ -225,14 +279,17 @@ export default function LineTrainer() {
     const st = useStore.getState();
     const unique = [...new Set(mistakes)];
     const prev = st.lines[lineKey(item.course.id, item.line.id)];
-    if (mode === 'learn' && !prev?.learned) st.lineLearned(item.course.id, item.line.id, unique);
-    else st.lineReviewed(item.course.id, item.line.id, unique);
+    // ECO-Varianten sind flüchtig: kein Wiederholungsplan im Store.
+    if (!isEco) {
+      if (mode === 'learn' && !prev?.learned) st.lineLearned(item.course.id, item.line.id, unique);
+      else st.lineReviewed(item.course.id, item.line.id, unique);
+    }
     setResults((r) => [...r, { name: item.line.name, mistakes: unique.length }]);
     if (!unique.length) {
       playSound('success');
     } else playSound('notify');
     checkAchievements();
-  }, [finished, parsed, done, item, mistakes, mode]);
+  }, [finished, parsed, done, item, mistakes, mode, isEco]);
 
   useEffect(() => {
     void identifyOpening(moves.slice(0, ply).map((m) => m.fen)).then((o) => setOpening(o ? o.name : ''));
@@ -318,7 +375,7 @@ export default function LineTrainer() {
     return [];
   }, [parsed, finished, userTurn, mode, showHint, moves, ply, wrong]);
 
-  const backPath = courseId === 'all' ? '/openings' : `/openings/${courseId}`;
+  const backPath = isEco || courseId === 'all' ? '/openings' : `/openings/${courseId}`;
 
   useBoardShortcuts({
     onHint: () => {
@@ -340,10 +397,12 @@ export default function LineTrainer() {
         <PageHeader title="Eröffnungstraining" back={backPath} />
         <div className="card">
           <EmptyState
-            icon="check"
-            title={mode === 'learn' ? 'Alle Linien gelernt!' : 'Nichts zu wiederholen'}
+            icon={isEco ? 'alert' : 'check'}
+            title={isEco ? 'Variante nicht lesbar' : mode === 'learn' ? 'Alle Linien gelernt!' : 'Nichts zu wiederholen'}
             text={
-              mode === 'learn'
+              isEco
+                ? 'Die Zugfolge dieser ECO-Variante ließ sich nicht auf dem Brett nachspielen.'
+                : mode === 'learn'
                 ? 'Du kennst jede Linie dieses Kurses. Wiederhole sie regelmäßig, damit sie sitzen.'
                 : 'Lerne zuerst ein paar Linien – dann erscheinen sie hier zur Wiederholung.'
             }
@@ -379,6 +438,15 @@ export default function LineTrainer() {
   const playedMoves = moves.slice(0, ply);
 
   const startReviewNow = () => {
+    if (isEco) {
+      const params = new URLSearchParams(query);
+      params.set('mode', 'review');
+      params.set('side', side);
+      params.set('r', String(Date.now()));
+      writeProgress(progressKey(courseId, null, 'review'), null);
+      navigate(`/openings-train?${params}`);
+      return;
+    }
     writeProgress(progressKey(item.course.id, item.line.id, 'review'), null);
     navigate(`/openings-train?course=${item.course.id}&mode=review&line=${item.line.id}&r=${Date.now()}`);
   };
@@ -591,8 +659,11 @@ export default function LineTrainer() {
           {/* Flush Control Strip: Varianten-Auswahl + Seiten-Umschalter */}
           <div className="sa-desk-strip">
             <div className="spread gap-8">
-              <span className={`badge ${mode === 'learn' ? 'is-info' : 'is-warning'}`}>
-                {mode === 'learn' ? 'Lernen' : 'Abruf'}
+              <span className="row gap-4">
+                <span className={`badge ${mode === 'learn' ? 'is-info' : 'is-warning'}`}>
+                  {mode === 'learn' ? 'Lernen' : 'Abruf'}
+                </span>
+                {isEco && <span className="badge num" title="Theorievariante aus der ECO-Datenbank">{item.course.eco || 'ECO'}</span>}
               </span>
               <Seg<'white' | 'black'>
                 label="Seite"

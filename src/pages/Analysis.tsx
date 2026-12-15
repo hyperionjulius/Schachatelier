@@ -7,7 +7,8 @@ import EvalChart, { type EvalChartPoint, type EvalChartProgress } from '../compo
 import { EvalBar } from '../components/ui';
 import { Button, Dialog, Icon, IconButton, Seg, Spinner, Switch, back, navigate, toast, useRoute } from '../design/react/index.ts';
 import { formatEval, getEngine, isEngineLocked, type EngineLine } from '../lib/engine';
-import { identifyOpening, useOpeningData, type OpeningEntry, type TrieNode } from '../lib/openings';
+import { analyzeOpeningTheory, identifyOpening, useOpeningData, type OpeningEntry, type OpeningTheory, type TrieNode } from '../lib/openings';
+import { OpeningTheoryCard } from './Review';
 import { useStore } from '../lib/store';
 import { buildPgn, epd, formatSan, moveToUci, parseUci, playUci, START_FEN, turnColor, uciLineToSan, type Color, type Notation } from '../lib/chess';
 import { moveSound } from '../lib/sound';
@@ -193,6 +194,9 @@ function BookPanel({
   notation,
   onPlay,
   onHover,
+  theory,
+  side,
+  onJump,
 }: {
   fen: string;
   /** Züge ab der Grundstellung (für den ECO-Baum); null bei FEN-Ausgangsstellungen */
@@ -200,6 +204,10 @@ function BookPanel({
   notation: Notation;
   onPlay: (san: string) => void;
   onHover: (san: string | null) => void;
+  /** Theorie-Abgleich des aktuellen Pfads (nur ab der Grundstellung) */
+  theory?: OpeningTheory | null;
+  side: Color;
+  onJump?: (ply: number) => void;
 }) {
   const { data, failed } = useOpeningData();
   const [db, setDb] = useState<'lichess' | 'masters'>('lichess');
@@ -361,6 +369,12 @@ function BookPanel({
         <p className="tiny dim" style={{ margin: 0 }}>
           {online ? 'Lichess-Statistik nicht erreichbar – zeige nur das ECO-Buch.' : 'Offline – zeige nur das ECO-Buch.'}
         </p>
+      )}
+
+      {theory && sansFromStart && sansFromStart.length >= 2 && (
+        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, marginTop: 2 }}>
+          <OpeningTheoryCard theory={theory} side={side} notation={notation} onJump={onJump} limit={4} bare />
+        </div>
       )}
     </div>
   );
@@ -593,6 +607,20 @@ export default function Analysis() {
   useEffect(() => {
     void identifyOpening(pathTo(cur).map((n) => n.fen)).then((o) => setOpening(o ? `${o.eco} · ${o.name}` : ''));
   }, [cur]);
+
+  // Theorie-Abgleich des aktuellen Pfads für „Diese Linie üben“ im Buch-Tab
+  const [theory, setTheory] = useState<OpeningTheory | null>(null);
+  useEffect(() => {
+    if (root.fen !== START_FEN) return;
+    const path = pathTo(cur);
+    if (path.length < 2) return;
+    let active = true;
+    void analyzeOpeningTheory(path.map((n) => n.san), [root.fen, ...path.map((n) => n.fen)], { side: orientation }).then(
+      (t) => { if (active) setTheory(t); },
+      () => { if (active) setTheory(null); },
+    );
+    return () => { active = false; };
+  }, [cur, root, orientation]);
 
   const play = useCallback((uci: string) => {
     const n = addMove(curRef.current, uci);
@@ -1139,6 +1167,9 @@ export default function Analysis() {
       notation={notation}
       onPlay={(san) => playBookSan(san, closeSheet)}
       onHover={(san) => setHoverUci(san ? sanToUci(fen, san) : null)}
+      theory={isFenStart || pathTo(cur).length < 2 ? null : theory}
+      side={orientation}
+      onJump={(p) => setCur(p > 0 ? (pathTo(cur)[p - 1] ?? cur) : root)}
     />
   );
 

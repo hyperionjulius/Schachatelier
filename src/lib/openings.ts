@@ -20,7 +20,39 @@ export interface TrieNode {
   count: number; // Anzahl benannter Varianten darunter
 }
 
-let loaded: Promise<{ byEpd: Map<string, OpeningEntry>; root: TrieNode; list: OpeningEntry[] }> | null = null;
+export interface OpeningIndex {
+  byEpd: Map<string, OpeningEntry>;
+  root: TrieNode;
+  list: OpeningEntry[];
+}
+
+/** Baut Stellungsindex und Zugbaum aus den Rohzeilen von openings.json. */
+export function buildOpeningIndex(raw: [string, string, string, string, string][]): OpeningIndex {
+  const byEpd = new Map<string, OpeningEntry>();
+  const root: TrieNode = { san: '', children: new Map(), count: 0 };
+  const list: OpeningEntry[] = [];
+  for (const [eco, name, en, sanStr, e] of raw) {
+    const entry: OpeningEntry = { eco, name, en, sans: sanStr.split(' '), epd: e };
+    list.push(entry);
+    const prev = byEpd.get(e);
+    if (!prev || prev.sans.length > entry.sans.length) byEpd.set(e, entry);
+    let node = root;
+    node.count++;
+    for (const s of entry.sans) {
+      let child = node.children.get(s);
+      if (!child) {
+        child = { san: s, children: new Map(), count: 0 };
+        node.children.set(s, child);
+      }
+      child.count++;
+      node = child;
+    }
+    if (!node.entry || node.entry.name.length > entry.name.length) node.entry = entry;
+  }
+  return { byEpd, root, list };
+}
+
+let loaded: Promise<OpeningIndex> | null = null;
 
 export function loadOpenings() {
   loaded ??= fetch(`${import.meta.env.BASE_URL}data/openings.json`)
@@ -28,30 +60,7 @@ export function loadOpenings() {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json() as Promise<[string, string, string, string, string][]>;
     })
-    .then((raw) => {
-      const byEpd = new Map<string, OpeningEntry>();
-      const root: TrieNode = { san: '', children: new Map(), count: 0 };
-      const list: OpeningEntry[] = [];
-      for (const [eco, name, en, sanStr, e] of raw) {
-        const entry: OpeningEntry = { eco, name, en, sans: sanStr.split(' '), epd: e };
-        list.push(entry);
-        const prev = byEpd.get(e);
-        if (!prev || prev.sans.length > entry.sans.length) byEpd.set(e, entry);
-        let node = root;
-        node.count++;
-        for (const s of entry.sans) {
-          let child = node.children.get(s);
-          if (!child) {
-            child = { san: s, children: new Map(), count: 0 };
-            node.children.set(s, child);
-          }
-          child.count++;
-          node = child;
-        }
-        if (!node.entry || node.entry.name.length > entry.name.length) node.entry = entry;
-      }
-      return { byEpd, root, list };
-    })
+    .then(buildOpeningIndex)
     .catch((error) => {
       loaded = null;
       throw error;
@@ -253,6 +262,178 @@ export async function identifyOpening(fens: string[]): Promise<OpeningEntry | nu
     if (hit) return hit;
   }
   return null;
+}
+
+// ---------- Theorie-Abgleich einer Partie ----------
+
+export interface TheoryContinuation {
+  /** Theoriezug an der Abweichungsstelle */
+  san: string;
+  /** Name der Variante, die diesen Zug am besten vertritt */
+  name: string;
+  eco: string;
+  /** Vollständige Zugfolge der Variante ab der Grundstellung (zum Drillen) */
+  moves: string[];
+  /** Anzahl benannter ECO-Varianten hinter diesem Zug */
+  variantsCount: number;
+}
+
+export interface OpeningTheory {
+  /** Letzter Halbzug, der noch im ECO-Buch steht (0 = Grundstellung) */
+  lastTheoryPly: number;
+  /** Tiefste benannte Eröffnung bis zu diesem Halbzug */
+  opening: OpeningEntry | null;
+  /** Erster Partiezug außerhalb des Buchs, falls die Partie weiterging */
+  deviatedMove: string | null;
+  /** Theoriefortsetzungen ab der Abweichungsstelle, häufigste zuerst */
+  continuations: TheoryContinuation[];
+  /** Passender kuratierter Kurs (mit der am besten passenden Linie) */
+  matchingCourse: Course | null;
+  matchingLineId: string | null;
+}
+
+const stripCheck = (san: string) => san.replace(/[+#]$/, '');
+
+function trieChild(node: TrieNode, san: string): TrieNode | undefined {
+  return node.children.get(san) ?? node.children.get(stripCheck(san)) ??
+    [...node.children.values()].find((c) => stripCheck(c.san) === stripCheck(san));
+}
+
+function walk(root: TrieNode, sans: string[]): TrieNode | undefined {
+  let node: TrieNode | undefined = root;
+  for (const san of sans) {
+    node = node && trieChild(node, san);
+    if (!node) return undefined;
+  }
+  return node;
+}
+
+const DRILL_PLIES = 16;
+
+/** Hauptlinie hinter einem Zug: folgt jeweils dem Ast mit den meisten Varianten. */
+function representative(child: TrieNode): { named: OpeningEntry; drill: OpeningEntry } | null {
+  let named: OpeningEntry | undefined;
+  let drill: OpeningEntry | undefined;
+  for (let node: TrieNode | undefined = child; node;) {
+    if (node.entry) {
+      named ??= node.entry;
+      if (!drill || node.entry.sans.length <= DRILL_PLIES) drill = node.entry;
+      if (node.entry.sans.length >= DRILL_PLIES) break;
+    }
+    let next: TrieNode | undefined;
+    for (const c of node.children.values()) if (!next || c.count > next.count) next = c;
+    node = next;
+  }
+  return named && drill ? { named, drill } : null;
+}
+
+function sharedPlies(a: string[], b: string[]) {
+  let n = 0;
+  while (n < a.length && n < b.length && stripCheck(a[n]) === stripCheck(b[n])) n++;
+  return n;
+}
+
+/** Kuratierter Kurs mit der längsten gemeinsamen Zugfolge; ECO-Bereich und Seite entscheiden Gleichstände. */
+export function matchCourse(courses: Course[], sans: string[], eco?: string, side?: Course['side']):
+  { course: Course; lineId: string; plies: number } | null {
+  let best: { course: Course; lineId: string; plies: number; score: number } | null = null;
+  for (const course of courses) {
+    const ecoHit = !!eco && ecoCodes(course.eco).includes(eco);
+    for (const line of course.lines) {
+      let lineMoves: string[];
+      try {
+        lineMoves = lineSans(line.pgn);
+      } catch {
+        continue;
+      }
+      const plies = sharedPlies(sans, lineMoves);
+      // Zwei gemeinsame Züge reichen nur, wenn auch der ECO-Code passt.
+      if (plies < (ecoHit ? 2 : 4)) continue;
+      const score = plies + (ecoHit ? 0.5 : 0) + (side && course.side === side ? 0.25 : 0);
+      if (!best || score > best.score) best = { course, lineId: line.id, plies, score };
+    }
+  }
+  return best && { course: best.course, lineId: best.lineId, plies: best.plies };
+}
+
+/** Rein rechnender Kern von analyzeOpeningTheory (testbar ohne Netz). */
+export function analyzeOpeningTheoryWith(
+  index: OpeningIndex,
+  sans: string[],
+  fens: string[],
+  options: { side?: Course['side']; courses?: Course[]; limit?: number } = {},
+): OpeningTheory {
+  const { byEpd, root } = index;
+  const plies = Math.min(sans.length, Math.max(0, fens.length - 1));
+  let trieDepth = 0;
+  for (let node: TrieNode | undefined = root; trieDepth < plies;) {
+    node = trieChild(node, sans[trieDepth]);
+    if (!node) break;
+    trieDepth++;
+  }
+  // Zugumstellungen: eine spätere bekannte Stellung zählt ebenfalls als Theorie.
+  let lastTheoryPly = trieDepth;
+  for (let k = plies; k > trieDepth; k--) {
+    if (byEpd.has(epd(fens[k]))) {
+      lastTheoryPly = k;
+      break;
+    }
+  }
+
+  let opening: OpeningEntry | null = null;
+  for (let k = lastTheoryPly; k >= 0 && !opening; k--) {
+    opening = (fens[k] && byEpd.get(epd(fens[k]))) || walk(root, sans.slice(0, k))?.entry || null;
+  }
+
+  const atEpd = lastTheoryPly > trieDepth ? byEpd.get(epd(fens[lastTheoryPly])) : undefined;
+  const node = atEpd ? walk(root, atEpd.sans) : walk(root, sans.slice(0, lastTheoryPly));
+  const prefix = sans.slice(0, lastTheoryPly);
+  const continuations: TheoryContinuation[] = [];
+  for (const child of [...(node?.children.values() ?? [])].sort((a, b) => b.count - a.count)) {
+    const rep = representative(child);
+    if (!rep) continue;
+    // Bei Zugumstellung die Partiezüge behalten und nur die Theorie anhängen.
+    const tail = rep.drill.sans.slice(atEpd ? atEpd.sans.length : lastTheoryPly);
+    continuations.push({
+      san: child.san,
+      name: rep.named.name,
+      eco: rep.named.eco,
+      moves: [...prefix, ...tail],
+      variantsCount: child.count,
+    });
+    if (continuations.length >= (options.limit ?? 6)) break;
+  }
+
+  const match = matchCourse(options.courses ?? allCourses(), sans.slice(0, Math.max(lastTheoryPly + 1, 2)),
+    opening?.eco, options.side);
+  return {
+    lastTheoryPly,
+    opening,
+    deviatedMove: lastTheoryPly < plies ? sans[lastTheoryPly] : null,
+    continuations,
+    matchingCourse: match?.course ?? null,
+    matchingLineId: match?.lineId ?? null,
+  };
+}
+
+/**
+ * Gleicht eine Partie mit dem ECO-Buch ab: wie weit sie Theorie war, wo sie abwich
+ * und welche Theorievarianten an dieser Stelle möglich gewesen wären.
+ * `fens` beginnt mit der Grundstellung (Länge = sans.length + 1).
+ */
+export async function analyzeOpeningTheory(
+  sans: string[],
+  fens: string[],
+  options: { side?: Course['side']; courses?: Course[]; limit?: number } = {},
+): Promise<OpeningTheory> {
+  return analyzeOpeningTheoryWith(await loadOpenings(), sans, fens, options);
+}
+
+/** Link in den Linientrainer für eine beliebige ECO-Variante. */
+export function ecoTrainPath(moves: string[], name: string, side: Course['side'], eco?: string, mode: 'learn' | 'review' = 'learn') {
+  const params = new URLSearchParams({ ecoMoves: moves.join(' '), ecoName: name, side, mode });
+  if (eco) params.set('eco', eco);
+  return `/openings-train?${params}`;
 }
 
 export function allCourses(): Course[] {

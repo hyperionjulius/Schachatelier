@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Button, Icon, IconButton, Page, PageHeader, Seg, navigate } from '../design/react/index.ts';
 import { LEVELS } from '../data/courses';
 import {
-  allCourses, coursePrefix, formatMovePreview, searchCourses, searchOpenings,
+  allCourses, coursePrefix, ecoTrainPath, formatMovePreview, searchCourses, searchOpenings,
   useOpeningData, variationsForCourse, type OpeningEntry,
 } from '../lib/openings';
 import { lineKey, useStore } from '../lib/store';
@@ -163,6 +163,7 @@ function EcoRows({ entries, side, inCourse }: { entries: OpeningEntry[]; side: C
             </div>
             <div className="btn-row" role="group" aria-label={name}>
               <Button size="sm" variant="ghost" icon="tree" onClick={() => navigate(`/explorer?moves=${encodeURIComponent(sans.join(' '))}`)}>Im Baum</Button>
+              <Button size="sm" variant="ghost" icon="cap" title="Variante Zug für Zug im Linientrainer üben" onClick={() => navigate(ecoTrainPath(sans, name, side, eco))}>Üben</Button>
               <Button size="sm" icon="bot" onClick={() => navigate(`/play/coach?fen=${encodeURIComponent(fenAfterSans(sans))}&color=${side}`)}>
                 {inCourse ? 'Gegen Bot' : 'Spielen'}
               </Button>

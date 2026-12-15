@@ -6,14 +6,18 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { COURSES } from '../src/data/courses';
 import { fenAfterSans } from '../src/lib/chess';
+import { Chess } from 'chess.js';
 import {
-  formatMovePreview, normalizeSearch, parseMoveQuery, searchCourses, searchOpenings,
-  variationsForCourse, type OpeningEntry,
+  analyzeOpeningTheoryWith, buildOpeningIndex, ecoTrainPath, formatMovePreview, normalizeSearch, parseMoveQuery,
+  searchCourses, searchOpenings, variationsForCourse, type OpeningEntry,
 } from '../src/lib/openings';
 import { navigate } from '../src/design/react/index.ts';
 import Openings from '../src/pages/Openings';
 import CourseDetail from '../src/pages/CourseDetail';
 import Explorer from '../src/pages/Explorer';
+import LineTrainer from '../src/pages/LineTrainer';
+import { OpeningTheoryCard } from '../src/pages/Review';
+import { useStore } from '../src/lib/store';
 
 vi.mock('../src/components/Board', () => ({ default: () => null }));
 vi.mock('../src/components/MiniBoard', () => ({ default: () => null }));
@@ -109,6 +113,66 @@ describe('ECO-Zuordnung', () => {
   });
 });
 
+describe('Theorie-Abgleich einer Partie', () => {
+  const index = buildOpeningIndex(rows as [string, string, string, string, string][]);
+  const game = (moves: string) => {
+    const chess = new Chess();
+    const sans = moves.split(' ');
+    const fens = [chess.fen()];
+    for (const san of sans) {
+      chess.move(san);
+      fens.push(chess.fen());
+    }
+    return { sans, fens };
+  };
+
+  it('findet Buchende, Abweichung und Theoriefortsetzungen nach 1.e4 e5 2.Sf3 Sc6 3.Lc4 Sf6 4.d3 d6', () => {
+    const { sans, fens } = game('e4 e5 Nf3 Nc6 Bc4 Nf6 d3 d6');
+    const theory = analyzeOpeningTheoryWith(index, sans, fens, { courses: COURSES });
+    expect(theory.lastTheoryPly).toBe(7);
+    expect(theory.deviatedMove).toBe('d6');
+    expect(theory.opening?.eco).toBe('C55');
+    expect(theory.opening?.name).toContain('Italienische Partie');
+    const moves = theory.continuations.map((c) => c.san);
+    expect(moves).toEqual(expect.arrayContaining(['Bc5', 'Be7', 'h6']));
+    expect(moves).not.toContain('d6');
+    for (const c of theory.continuations) {
+      // Jede Variante setzt die gespielte Buchstrecke fort und ist auf dem Brett spielbar.
+      expect(c.moves.slice(0, 8)).toEqual([...sans.slice(0, 7), c.san]);
+      expect(() => game(c.moves.join(' '))).not.toThrow();
+      expect(c.name).toBeTruthy();
+      expect(c.variantsCount).toBeGreaterThan(0);
+    }
+    expect(theory.continuations.find((c) => c.san === 'Bc5')?.name).toContain('Giuoco Pianissimo');
+  });
+
+  it('wählt den passenden Kurs samt Linie und bevorzugt bei Gleichstand die eigene Seite', () => {
+    const { sans, fens } = game('e4 e5 Nf3 Nc6 Bc4 Nf6 d3 d6');
+    const white = analyzeOpeningTheoryWith(index, sans, fens, { courses: COURSES, side: 'white' });
+    expect(white.matchingCourse).not.toBeNull();
+    expect(white.matchingCourse!.eco).toMatch(/C5|C20/);
+    expect(white.matchingCourse!.lines.some((l) => l.id === white.matchingLineId)).toBe(true);
+    const offBook = analyzeOpeningTheoryWith(index, ['a3', 'h6'], game('a3 h6').fens, { courses: COURSES });
+    expect(offBook.matchingCourse).toBeNull();
+  });
+
+  it('bleibt bei einer reinen Buchpartie ohne Abweichung und baut Trainer-Links', () => {
+    const { sans, fens } = game('e4 e5 Nf3 Nc6 Bc4');
+    const theory = analyzeOpeningTheoryWith(index, sans, fens, { courses: COURSES });
+    expect(theory.lastTheoryPly).toBe(5);
+    expect(theory.deviatedMove).toBeNull();
+    expect(theory.opening?.name).toBe('Italienische Partie');
+    expect(theory.continuations.length).toBeGreaterThanOrEqual(3);
+    expect(theory.continuations.length).toBeLessThanOrEqual(6);
+    const path = ecoTrainPath(['e4', 'e5', 'O-O'], 'Test: A', 'black', 'C50');
+    const query = new URLSearchParams(path.split('?')[1]);
+    expect(query.get('ecoMoves')).toBe('e4 e5 O-O');
+    expect(query.get('ecoName')).toBe('Test: A');
+    expect(query.get('side')).toBe('black');
+    expect(query.get('eco')).toBe('C50');
+  });
+});
+
 describe('Varianten öffnen', () => {
   const host = document.createElement('div');
   let root: ReturnType<typeof createRoot>;
@@ -177,6 +241,62 @@ describe('Varianten öffnen', () => {
     expect(location.pathname).toBe('/play/coach');
     expect(query.get('color')).toBe('black');
     expect(query.get('fen')).toBe(fenAfterSans(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'b4']));
+  });
+
+  it('übt eine ECO-Variante direkt im Linientrainer, ohne den Kursfortschritt zu verändern', async () => {
+    setup();
+    await act(async () => root.render(createElement(CourseDetail, { id: 'italienisch' })));
+    await click('♚ Schwarz');
+    await type('evans');
+    const train = [...host.querySelectorAll('.eco-row button')].find((b) => b.textContent?.trim() === 'Üben') as HTMLElement;
+    await act(async () => train.click());
+    const query = new URLSearchParams(location.search);
+    expect(location.pathname).toBe('/openings-train');
+    expect(query.get('ecoMoves')).toBe('e4 e5 Nf3 Nc6 Bc4 Bc5 b4');
+    expect(query.get('side')).toBe('black');
+    expect(query.get('ecoName')).toContain('Evans');
+    const before = useStore.getState().lines;
+    await act(async () => root.render(createElement(LineTrainer)));
+    expect(host.textContent).toContain('Evans');
+    expect(host.textContent).toContain(query.get('eco'));
+    expect(host.textContent).not.toContain('Variante nicht lesbar');
+    expect(useStore.getState().lines).toBe(before);
+    // Unlesbare Züge kürzen die Linie; ganz ohne gültigen Zug erscheint ein Hinweis statt eines fremden Kurses.
+    const open = async (url: string) => {
+      await act(async () => navigate(url));
+      await act(async () => root.render(createElement('div')));
+      await act(async () => root.render(createElement(LineTrainer)));
+    };
+    await open('/openings-train?ecoMoves=1.e4%20e5%202.Sf3%20Zz9&ecoName=Kurz&side=white');
+    expect(host.textContent).toContain('Kurz');
+    expect(host.textContent).toContain('0/2');
+    await open('/openings-train?ecoMoves=Zz9&ecoName=Kaputt&side=white');
+    expect(host.textContent).toContain('Variante nicht lesbar');
+    expect(host.textContent).not.toContain('Eröffnungs-Grundlagen');
+  });
+
+  it('zeigt in der Partieanalyse Buchende, Abweichung und übbare Theorievarianten', async () => {
+    setup();
+    const chess = new Chess();
+    const sans = 'e4 e5 Nf3 Nc6 Bc4 Nf6 d3 d6'.split(' ');
+    const fens = [chess.fen(), ...sans.map((san) => (chess.move(san), chess.fen()))];
+    const theory = analyzeOpeningTheoryWith(buildOpeningIndex(rows as [string, string, string, string, string][]), sans, fens, { courses: COURSES, side: 'black' });
+    const onJump = vi.fn();
+    await act(async () => root.render(createElement(OpeningTheoryCard, { theory, side: 'black', notation: 'de', onJump })));
+    expect(host.textContent).toContain('Theorie bis Zug 4');
+    expect(host.textContent).toContain('4…Lc5');
+    await click('Abweichung: 4…d6');
+    expect(onJump).toHaveBeenCalledWith(7);
+    const rows3 = host.querySelectorAll('[role="group"]');
+    expect(rows3.length).toBe(3);
+    await act(async () => (rows3[0].querySelector('button') as HTMLElement).click());
+    const query = new URLSearchParams(location.search);
+    expect(location.pathname).toBe('/openings-train');
+    expect(query.get('ecoMoves')?.startsWith('e4 e5 Nf3 Nc6 Bc4 Nf6 d3 ')).toBe(true);
+    expect(query.get('side')).toBe('black');
+    await click(`Kurs „${theory.matchingCourse!.name}“ üben`);
+    expect(new URLSearchParams(location.search).get('course')).toBe(theory.matchingCourse!.id);
+    expect(new URLSearchParams(location.search).get('line')).toBe(theory.matchingLineId);
   });
 
   it('grenzt Sizilianisch auf die benannten Najdorf-Varianten ein', async () => {
