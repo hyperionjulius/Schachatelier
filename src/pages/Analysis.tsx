@@ -506,7 +506,7 @@ function AnalysisGamesPanel({ onLoad }: { onLoad: (g: GameRecord) => void }) {
   };
 
   return (
-    <div className="col gap-8 sa-min-0" style={{ overflowY: 'auto', flex: '1 1 0', minHeight: 0, paddingRight: 2 }}>
+    <div className="col gap-8 sa-min-0">
       <div className="row spread gap-6" style={{ flexWrap: 'wrap' }}>
         <Seg
           label="Partien-Quelle"
@@ -1669,7 +1669,7 @@ export default function Analysis() {
 
           {railTab === 'book' && <div className="fill sa-moves-wrap">{renderBook(false)}</div>}
 
-          {railTab === 'games' && <div className="fill sa-moves-wrap">{renderGames(false)}</div>}
+          {railTab === 'games' && <div className="desk-scroll sa-moves-wrap">{renderGames(false)}</div>}
 
           {railTab === 'moves' && engineOn && <div className="sa-desk-section">{renderEngineLines(false)}</div>}
 
