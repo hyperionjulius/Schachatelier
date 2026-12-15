@@ -10,6 +10,9 @@ import { formatEval, getEngine, isEngineLocked, type EngineLine } from '../lib/e
 import { analyzeOpeningTheory, identifyOpening, useOpeningData, type OpeningEntry, type OpeningTheory, type TrieNode } from '../lib/openings';
 import { OpeningTheoryCard } from './Review';
 import { useStore } from '../lib/store';
+import { useLichess } from '../lib/lichess';
+import { fetchLichess, outcomeFor, playable, type ImportCandidate } from '../lib/importGames';
+import type { GameRecord } from '../lib/types';
 import { buildPgn, epd, formatSan, moveToUci, parseUci, playUci, START_FEN, turnColor, uciLineToSan, type Color, type Notation } from '../lib/chess';
 import { moveSound } from '../lib/sound';
 import { useBoardLayout, useBoardShortcuts, useIsWideStudio } from '../lib/useBoardLayout';
@@ -380,6 +383,204 @@ function BookPanel({
   );
 }
 
+// ---------- Letzte & Lichess-Partien ----------
+
+const SOURCE_LABEL: Record<string, string> = {
+  lichess: 'Lichess',
+  chesscom: 'Chess.com',
+  bot: 'Bot',
+  local: 'Lokal',
+  pgn: 'PGN',
+};
+
+const OUTCOME_COLOR = {
+  win: 'var(--good)',
+  draw: 'var(--text-muted)',
+  loss: 'var(--danger)',
+} as const;
+
+let lichessRecentCache: { user: string; list: ImportCandidate[]; fetchedAt: number } | null = null;
+
+function formatShortDate(ts: number): string {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+}
+
+function AnalysisGamesPanel({ onLoad }: { onLoad: (g: GameRecord) => void }) {
+  const accountUser = useLichess((s) => s.account?.username ?? '');
+  const savedUser = useStore((s) => s.settings.lichessUser);
+  const savedGames = useStore((s) => s.games);
+  const defaultUser = accountUser || savedUser || '';
+
+  const [tab, setTab] = useState<'lichess' | 'saved'>(() => (defaultUser || !savedGames.length ? 'lichess' : 'saved'));
+  const [userInput, setUserInput] = useState(defaultUser);
+  const [lichessList, setLichessList] = useState<ImportCandidate[] | null>(() =>
+    lichessRecentCache && lichessRecentCache.user.toLowerCase() === defaultUser.toLowerCase() ? lichessRecentCache.list : null,
+  );
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const fetchUserGames = useCallback(async (rawUser: string, force = false) => {
+    const name = rawUser.trim();
+    if (!name) return;
+    if (!force && lichessRecentCache && lichessRecentCache.user.toLowerCase() === name.toLowerCase() && Date.now() - lichessRecentCache.fetchedAt < 60_000) {
+      setLichessList(lichessRecentCache.list);
+      setError('');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const found = (await fetchLichess(name, 20)).filter((c) => playable(c.game));
+      lichessRecentCache = { user: name, list: found, fetchedAt: Date.now() };
+      useStore.getState().setSettings({ lichessUser: name });
+      setLichessList(found);
+      if (!found.length) setError('Keine fertigen Standardschach-Partien gefunden.');
+    } catch (e) {
+      setError(e instanceof Error && e.message !== 'Failed to fetch' ? e.message : 'Lichess gerade nicht erreichbar.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (accountUser && !userInput) setUserInput(accountUser);
+  }, [accountUser, userInput]);
+
+  useEffect(() => {
+    if (tab !== 'lichess' || !defaultUser) return;
+    void fetchUserGames(defaultUser, false);
+  }, [tab, defaultUser, fetchUserGames]);
+
+  const renderRow = (g: GameRecord, metaExtra?: string) => {
+    const out = outcomeFor(g);
+    const movesCount = Math.ceil(g.sans.length / 2);
+    const resLabel = g.result === '1/2-1/2' ? '½–½' : g.result;
+    return (
+      <button
+        key={g.id}
+        type="button"
+        onClick={() => onLoad(g)}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 10,
+          width: '100%',
+          textAlign: 'left',
+          padding: '8px 10px',
+          borderRadius: 'var(--radius-sm)',
+          border: '1px solid var(--border)',
+          background: 'var(--surface-2)',
+          color: 'var(--text)',
+          cursor: 'pointer',
+        }}
+      >
+        <span
+          aria-hidden
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: '50%',
+            flex: '0 0 auto',
+            background: OUTCOME_COLOR[out],
+          }}
+        />
+        <span className="col sa-min-0 grow" style={{ gap: 2 }}>
+          <span className="row spread gap-6 sa-min-0">
+            <span className="small sa-semibold sa-ellipsis">
+              vs. {g.botName}
+              {g.botElo > 0 ? <span className="tiny muted"> ({g.botElo})</span> : null}
+            </span>
+            <span className="tiny sa-tnum sa-shrink-0 muted">{resLabel}</span>
+          </span>
+          <span className="row spread gap-6 tiny muted sa-min-0">
+            <span className="sa-ellipsis">{g.opening || (metaExtra ?? SOURCE_LABEL[g.source ?? 'bot'] ?? 'Partie')}</span>
+            <span className="sa-tnum sa-shrink-0">
+              {movesCount} Z. · {formatShortDate(g.date)}
+            </span>
+          </span>
+        </span>
+      </button>
+    );
+  };
+
+  return (
+    <div className="col gap-8 sa-min-0" style={{ overflowY: 'auto', flex: '1 1 0', minHeight: 0, paddingRight: 2 }}>
+      <div className="row spread gap-6" style={{ flexWrap: 'wrap' }}>
+        <Seg
+          label="Partien-Quelle"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'lichess', label: 'Lichess' },
+            { value: 'saved', label: `Gespeichert (${savedGames.length})` },
+          ]}
+        />
+        {tab === 'lichess' && (userInput.trim() || defaultUser) && (
+          <IconButton
+            icon="refresh"
+            size="sm"
+            label="Lichess-Partien aktualisieren"
+            disabled={loading}
+            onClick={() => void fetchUserGames(userInput.trim() || defaultUser, true)}
+          />
+        )}
+      </div>
+
+      {tab === 'lichess' && (
+        <>
+          <form
+            className="row gap-6"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void fetchUserGames(userInput, true);
+            }}
+          >
+            <input
+              className="input grow"
+              style={{ minWidth: 0, padding: '6px 9px', fontSize: 13 }}
+              value={userInput}
+              onChange={(e) => setUserInput(e.target.value)}
+              placeholder="Lichess-Benutzername"
+              aria-label="Lichess-Benutzername"
+            />
+            <Button type="submit" size="sm" variant="secondary" disabled={loading || !userInput.trim()}>
+              {loading ? '…' : 'Laden'}
+            </Button>
+          </form>
+
+          {loading && !lichessList?.length && (
+            <div className="row gap-8 small muted" style={{ padding: '12px 4px' }}>
+              <Spinner size="sm" /> Lade letzte Lichess-Partien …
+            </div>
+          )}
+
+          {error && <div className="tiny muted">{error}</div>}
+
+          {!loading && !error && !userInput.trim() && (
+            <div className="small muted">Gib deinen Lichess-Namen ein oder verbinde dein Konto im Lichess-Tab, um deine letzten Partien direkt hier zu laden.</div>
+          )}
+
+          {lichessList && lichessList.length > 0 && (
+            <div className="col gap-6">{lichessList.map((c) => renderRow(c.game, c.speed))}</div>
+          )}
+        </>
+      )}
+
+      {tab === 'saved' && (
+        <>
+          {savedGames.length === 0 ? (
+            <div className="small muted">Noch keine gespeicherten Partien vorhanden.</div>
+          ) : (
+            <div className="col gap-6">{savedGames.slice(0, 30).map((g) => renderRow(g))}</div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 // ---------- Partie-Import (Link / PGN / FEN) ----------
 
 const GAME_URL_RE = /^https?:\/\/(?:www\.)?(?:lichess\.org|chess\.com)\/\S+$/i;
@@ -495,7 +696,7 @@ export default function Analysis() {
   const [chartProgress, setChartProgress] = useState<EvalChartProgress | null>(null);
   const computeTokenRef = useRef(0);
   const [tutorArrows, setTutorArrows] = useState<{ nodeId: number; shapes: DrawShape[] } | null>(null);
-  const [railTab, setRailTab] = useState<'moves' | 'book'>('moves');
+  const [railTab, setRailTab] = useState<'moves' | 'book' | 'games'>('moves');
   const [orientation, setOrientation] = useState<Color>(() => (query.get('moves') ? (turnColor(root.fen) === 'white' ? 'black' : 'white') : 'white'));
   const [engineOn, setEngineOn] = useState(true);
   const [lines, setLines] = useState<EngineLine[]>([]);
@@ -737,6 +938,31 @@ export default function Analysis() {
     const p = n.parent;
     p.children = [n, ...p.children.filter((c) => c !== n)];
     setVersion((v) => v + 1);
+  };
+
+  /** Lädt eine gespeicherte oder von Lichess geladene Partie direkt aufs Analysebrett. */
+  const loadGameRecordIntoBoard = (g: GameRecord, closeSheet = false) => {
+    const startFen = g.startFen || START_FEN;
+    const r = makeRoot(startFen);
+    const c = new Chess(startFen);
+    let n = r;
+    for (const san of g.sans) {
+      try {
+        const m = c.move(san);
+        n = addMove(n, moveToUci(m)) ?? n;
+      } catch {
+        break;
+      }
+    }
+    setRoot(r);
+    setCur(n);
+    setOrientation(g.userColor);
+    setPreview(null);
+    setTutorArrows(null);
+    setRailTab('moves');
+    if (closeSheet) setMovesSheetOpen(false);
+    setVersion((v) => v + 1);
+    toast({ icon: 'check', title: `Partie vs. ${g.botName} geladen`, text: `${Math.ceil(g.sans.length / 2)} Züge auf dem Analysebrett.` });
   };
 
   /** Lädt PGN in einen neuen Zugbaum; targetPly = null springt ans Partieende. */
@@ -1173,14 +1399,17 @@ export default function Analysis() {
     />
   );
 
+  const renderGames = (closeSheet = false) => <AnalysisGamesPanel onLoad={(g) => loadGameRecordIntoBoard(g, closeSheet)} />;
+
   const railTabs = (
     <Seg
       label="Ansicht der Analyseleiste"
       value={railTab}
       onChange={setRailTab}
       options={[
-        { value: 'moves', label: 'Züge & Engine' },
+        { value: 'moves', label: 'Züge' },
         { value: 'book', label: 'Buch' },
+        { value: 'games', label: 'Partien' },
       ]}
     />
   );
@@ -1440,6 +1669,8 @@ export default function Analysis() {
 
           {railTab === 'book' && <div className="fill sa-moves-wrap">{renderBook(false)}</div>}
 
+          {railTab === 'games' && <div className="fill sa-moves-wrap">{renderGames(false)}</div>}
+
           {railTab === 'moves' && engineOn && <div className="sa-desk-section">{renderEngineLines(false)}</div>}
 
           {railTab === 'moves' && (
@@ -1534,6 +1765,8 @@ export default function Analysis() {
           {clearArrowsButton}
           {railTab === 'book' ? (
             renderBook(true)
+          ) : railTab === 'games' ? (
+            renderGames(true)
           ) : (
             <>
               {engineOn && <div>{renderEngineLines(true)}</div>}
