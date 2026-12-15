@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Chess } from 'chess.js';
 import type { Key } from '@lichess-org/chessground/types';
+import { Dialog, Icon, IconButton, Page, PageHeader, Seg, Spinner, back, navigate } from '../design/react/index.ts';
 import Board, { type DrawShape } from '../components/Board';
-import { Seg } from '../components/ui';
-import Icon from '../components/Icon';
 import { loadOpenings, allCourses, type OpeningEntry, type TrieNode } from '../lib/openings';
 import { lineSans } from '../lib/coursePgn';
 import { useStore } from '../lib/store';
-import { navigate } from '../lib/router';
+import { useBoardLayout } from '../lib/useBoardLayout';
 import { epd, fenAfterSans, formatSan, moveToUci } from '../lib/chess';
 import { moveSound } from '../lib/sound';
 import { formatEval, getEngine, type EngineLine } from '../lib/engine';
@@ -31,6 +30,7 @@ interface MastersData {
 
 export default function Explorer() {
   const notation = useStore((s) => s.settings.notation);
+  const { panelCollapsed, togglePanel } = useBoardLayout();
   const [data, setData] = useState<Awaited<ReturnType<typeof loadOpenings>> | null>(null);
   const [path, setPath] = useState<string[]>([]);
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
@@ -41,6 +41,7 @@ export default function Explorer() {
   const [masters, setMasters] = useState<MastersData | null>(null);
   const [mastersErr, setMastersErr] = useState<string | null>(null);
   const [mastersLoading, setMastersLoading] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
 
   useEffect(() => {
     void loadOpenings().then(setData);
@@ -66,6 +67,7 @@ export default function Explorer() {
     void eng.search(fen, { depth: 16 }).then((r) => alive && setEvalLine(r.lines[0] ?? null));
     return () => {
       alive = false;
+      eng.stop();
     };
   }, [fen]);
 
@@ -146,150 +148,278 @@ export default function Explorer() {
     return [m.from, m.to];
   })();
 
-  const continuation = (san: string) => ({
-    onMouseEnter: () => setHover(san),
-    onMouseLeave: () => setHover(null),
-    onFocus: () => setHover(san),
-    onBlur: () => setHover(null),
-    onClick: () => {
-      moveSound(san);
-      setPath([...path, san]);
-      setHover(null);
-    },
-  });
+  const renderExplorerCards = (closeSheet = false) => (
+    <div className="col gap-12">
+      <div className="card stack">
+        <div className="spread">
+          <div className="cluster">
+            <Icon name="tree" size={18} />
+            <span className="card-title">Eröffnungsbaum</span>
+          </div>
+          <span className="text-xs muted num">{data ? `${data.list.length.toLocaleString('de-DE')} Varianten` : 'lädt …'}</span>
+        </div>
+        <div>
+          {named ? (
+            <>
+              <span className="badge">{named.eco}</span>
+              <div className="sa-semibold sa-mt-4">{named.name}</div>
+              <div className="text-xs muted">{named.en}</div>
+            </>
+          ) : (
+            <div className="text-sm muted">{path.length ? 'Keine benannte Stellung' : 'Ausgangsstellung'}</div>
+          )}
+        </div>
+        <div className="cluster text-label">
+          {path.map((s, i) => (
+            <span key={i} className="mv-inline" onClick={() => setPath(path.slice(0, i + 1))}>
+              {i % 2 === 0 && <span className="muted">{i / 2 + 1}.</span>}
+              {formatSan(s, notation)}
+            </span>
+          ))}
+        </div>
+        <div className="cluster">
+          <IconButton icon="first" size="sm" label="Anfang" onClick={() => setPath([])} />
+          <IconButton icon="left" size="sm" label="Zurück" onClick={() => setPath(path.slice(0, -1))} disabled={!path.length} />
+          <IconButton icon="flip" size="sm" label="Brett drehen" onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))} />
+          <span className="grow" />
+          <span className="text-sm num" title="Stockfish-Bewertung">
+            {evalLine ? <strong>{formatEval(evalLine)}</strong> : <Spinner size="sm" />}
+          </span>
+        </div>
+      </div>
+
+      <div className="card stack">
+        <div className="spread wrap">
+          <span className="text-xs muted">{source === 'eco' ? 'Bekannte Fortsetzungen (Offline)' : 'Lichess Meisterpartien (Cache 7 Tage)'}</span>
+          <Seg
+            label="Quelle"
+            value={source}
+            options={[
+              { value: 'eco', label: 'ECO' },
+              { value: 'masters', label: 'Masters' },
+            ]}
+            onChange={setSource}
+          />
+        </div>
+        {source === 'eco' ? (
+          children.length ? (
+            <div className="sa-explorer-list">
+              {children.map((c) => (
+                <div
+                  key={c.san}
+                  className="engine-line"
+                  onMouseEnter={() => setHover(c.san)}
+                  onMouseLeave={() => setHover(null)}
+                  onClick={() => {
+                    moveSound(c.san);
+                    setPath([...path, c.san]);
+                    setHover(null);
+                    if (closeSheet) setPanelOpen(false);
+                  }}
+                >
+                  <strong className="sa-mv-col">{formatSan(c.san, notation)}</strong>
+                  <span className="pv grow text-xs">{c.entry?.name ?? firstNamed(c)?.name ?? ''}</span>
+                  <span className="sa-eco-bar">
+                    <span style={{ width: `${(c.count / Math.max(1, total)) * 100}%` }} />
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-sm muted">Hier endet die Eröffnungsdatenbank – ab jetzt beginnt das Mittelspiel.</div>
+          )
+        ) : mastersLoading ? (
+          <div className="cluster">
+            <Spinner />
+            <span className="text-sm muted">Lade Meisterpartien …</span>
+          </div>
+        ) : mastersErr ? (
+          <div className="text-sm muted">{mastersErr}</div>
+        ) : masters && masters.moves.length > 0 ? (
+          <div className="sa-explorer-list">
+            {masters.moves.map((m) => {
+              const sum = Math.max(1, m.white + m.draws + m.black);
+              const wPct = Math.round((m.white / sum) * 100);
+              const dPct = Math.round((m.draws / sum) * 100);
+              const bPct = Math.max(0, 100 - wPct - dPct);
+              return (
+                <div
+                  key={m.uci}
+                  className="engine-line"
+                  onMouseEnter={() => setHover(m.san)}
+                  onMouseLeave={() => setHover(null)}
+                  onClick={() => {
+                    moveSound(m.san);
+                    setPath([...path, m.san]);
+                    setHover(null);
+                    if (closeSheet) setPanelOpen(false);
+                  }}
+                >
+                  <strong className="sa-mv-col">{formatSan(m.san, notation)}</strong>
+                  <span className="text-xs muted num sa-count-col">{sum.toLocaleString('de-DE')}</span>
+                  <span title={`Weiß ${wPct} % · Remis ${dPct} % · Schwarz ${bPct} %`} className="sa-wdl-bar">
+                    <span className="sa-wdl-w" style={{ width: `${wPct}%` }} />
+                    <span className="sa-wdl-d" style={{ width: `${dPct}%` }} />
+                    <span className="sa-wdl-b" style={{ width: `${bPct}%` }} />
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="text-sm muted">Keine Meisterpartien für diese Stellung gefunden.</div>
+        )}
+      </div>
+
+      {courseHits.length > 0 && (
+        <div className="card stack">
+          <div className="eyebrow">In deinen Kursen</div>
+          {courseHits.map((h) => (
+            <div key={h.courseId + h.lineId} className="engine-line" onClick={() => navigate(`/openings-train?course=${h.courseId}&mode=learn&line=${h.lineId}`)}>
+              <Icon name="book" size={16} className="muted" />
+              <span className="grow">
+                <strong>{h.line}</strong> <span className="muted">· {h.course}</span>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="card stack">
+        <div className="search-field">
+          <Icon name="search" size={20} />
+          <input
+            type="search"
+            className="input"
+            placeholder="Eröffnung suchen, z. B. „Najdorf“ oder „B12“"
+            aria-label="Eröffnung suchen"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          {search ? <IconButton icon="x" size="sm" label="Suche leeren" onClick={() => setSearch('')} /> : null}
+        </div>
+        {results.length > 0 && (
+          <div className="sa-explorer-list">
+            {results.map((r) => (
+              <div
+                key={r.eco + r.sans.join()}
+                className="engine-line"
+                onClick={() => {
+                  setPath(r.sans);
+                  setSearch('');
+                  if (closeSheet) setPanelOpen(false);
+                }}
+              >
+                <span className="badge">{r.eco}</span>
+                <span className="pv sa-text-main">{r.name}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  const quickMoves = source === 'eco' ? children.slice(0, 4).map((c) => c.san) : (masters?.moves ?? []).slice(0, 4).map((m) => m.san);
 
   return (
-    <div className="page page-wide opening-workspace">
-      <div className="board-layout">
-        <div className="board-col">
-          <div className="board-size no-eval">
-            <Board fen={fen} orientation={orientation} movable="both" lastMove={lastMove} onMove={onMove} shapes={shapes} />
-          </div>
-          <div className="row opening-navigation">
-            <button className="btn btn-ghost btn-icon btn-sm" aria-label="Zur Ausgangsstellung" title="Zur Ausgangsstellung" onClick={() => setPath([])} disabled={!path.length}>
-              <Icon name="first" />
-            </button>
-            <button className="btn btn-ghost btn-icon btn-sm" aria-label="Zug zurück" title="Zug zurück" onClick={() => setPath(path.slice(0, -1))} disabled={!path.length}>
-              <Icon name="left" />
-            </button>
-            <button className="btn btn-ghost btn-icon btn-sm" aria-label="Brett drehen" title="Brett drehen" onClick={() => setOrientation((o) => o === 'white' ? 'black' : 'white')}>
-              <Icon name="flip" />
-            </button>
-            <span className="small muted">Stockfish <b>{evalLine ? formatEval(evalLine) : '…'}</b></span>
-          </div>
+    <Page width="wide" className="sa-board-page">
+      <header className="sa-mobile-topbar">
+        <IconButton icon="left" size="sm" label="Zurück" onClick={() => back('/openings')} />
+        <div className="sa-mobile-top-main">
+          {named && <span className="badge">{named.eco}</span>}
+          <span className="sa-mobile-top-title">{named ? named.name : 'Eröffnungsbaum'}</span>
+          {evalLine && <span className="badge is-accent sa-tnum">{formatEval(evalLine)}</span>}
         </div>
+        <div className="sa-mobile-top-actions">
+          <IconButton icon="search" size="sm" label="Varianten und Suche" onClick={() => setPanelOpen(true)} />
+        </div>
+      </header>
 
-        <div className="side-panel">
-          <header className="col">
-            <div className="spread">
-              <h2>Eröffnungsbaum</h2>
-              <button className="btn btn-ghost btn-sm" onClick={() => navigate('/openings')}><Icon name="left" /> Kurse</button>
-            </div>
-            <label className="opening-search">
-              <Icon name="search" size={16} />
-              <input className="input" type="search" aria-label="Eröffnung oder ECO-Code suchen" placeholder="Name oder ECO-Code suchen…" value={search} onChange={(e) => setSearch(e.target.value)} />
-            </label>
-            {search.trim().length >= 2 && (
-              <div className="hair-list opening-options">
-                {results.map((r) => (
+      <PageHeader
+        title="Eröffnungsbaum"
+        back="/openings"
+        actions={
+          <IconButton
+            icon="panelRight"
+            size="sm"
+            label={panelCollapsed ? 'Explorer-Leiste einblenden' : 'Explorer-Leiste einklappen'}
+            active={!panelCollapsed}
+            onClick={togglePanel}
+          />
+        }
+      />
+
+      <div className="board-layout" data-panel-collapsed={panelCollapsed ? '' : undefined}>
+        <div className="board-col">
+          {/* Mobil: schnelle Hauptzüge direkt antippbar */}
+          {quickMoves.length > 0 && (
+            <div className="only-mobile sa-inline-bar">
+              <div className="row gap-4 sa-min-0" style={{ overflowX: 'auto' }}>
+                {quickMoves.map((san) => (
                   <button
-                    key={r.eco + r.sans.join() + r.name}
-                    className="hair-row small"
-                    onClick={() => { setPath(r.sans); setSearch(''); }}
+                    key={san}
+                    type="button"
+                    className="chip"
+                    style={{ minHeight: 26, padding: '0 10px', fontSize: 'var(--fs-xs)' }}
+                    onClick={() => {
+                      moveSound(san);
+                      setPath([...path, san]);
+                    }}
                   >
-                    <span className="num">{r.eco}</span>
-                    {r.name}
-                  </button>
-                ))}
-                {!results.length && <p className="small muted" role="status">{data ? 'Keine passende Eröffnung.' : 'Lade Eröffnungen …'}</p>}
-              </div>
-            )}
-          </header>
-
-          <section className="col">
-            {named ? (
-              <div>
-                <h3>{named.name}</h3>
-                <p className="tiny muted">{named.eco}{named.en !== named.name && ` · ${named.en}`}</p>
-              </div>
-            ) : <h3>{path.length ? 'Unbenannte Stellung' : 'Ausgangsstellung'}</h3>}
-            {path.length > 0 && (
-              <div className="opening-notation">
-                {path.map((san, i) => (
-                  <button key={i} className={i === path.length - 1 ? 'mv-inline active' : 'mv-inline'} onClick={() => setPath(path.slice(0, i + 1))}>
-                    {i % 2 === 0 && <span className="muted">{i / 2 + 1}.</span>}
                     {formatSan(san, notation)}
                   </button>
                 ))}
               </div>
-            )}
-          </section>
-
-          <section className="block">
-            <div className="block-head">
-              <Seg
-                value={source}
-                options={[{ v: 'eco', l: 'ECO' }, { v: 'masters', l: 'Lichess Masters' }]}
-                onChange={setSource}
-              />
-              <span className="tiny muted">
-                {source === 'eco' ? data && `${data.list.length.toLocaleString('de-DE')} Varianten · offline` : 'Cache · 7 Tage'}
-              </span>
+              <IconButton icon="list" size="sm" label="Alle Varianten" onClick={() => setPanelOpen(true)} />
             </div>
-            <div className="hair-list opening-options">
-              {source === 'eco' ? (
-                !data ? <p>Lade Varianten …</p> : children.length ? children.map((c) => (
-                  <button key={c.san} className="hair-row" {...continuation(c.san)}>
-                    <b>{formatSan(c.san, notation)}</b>
-                    <span className="small muted grow">{firstNamed(c)?.name}</span>
-                    <span className="opening-frequency" title={`${c.count} von ${total} Varianten`}>
-                      <span style={{ width: `${100 * c.count / total}%` }} />
-                    </span>
-                    <span className="num">{c.count.toLocaleString('de-DE')}</span>
-                  </button>
-                )) : <p>Keine weiteren ECO-Züge. Gehe einen Zug zurück oder spiele frei weiter.</p>
-              ) : mastersLoading ? (
-                <p role="status">Lade Meisterpartien …</p>
-              ) : mastersErr ? (
-                <p role="alert">{mastersErr}</p>
-              ) : masters?.moves.length ? (
-                masters.moves.map((m) => {
-                  const sum = m.white + m.draws + m.black;
-                  const results = [m.white, m.draws, m.black].map((n) => Math.round(n * 100 / Math.max(1, sum)));
-                  const label = `Weiß ${results[0]} % · Remis ${results[1]} % · Schwarz ${results[2]} %`;
-                  return (
-                    <button key={m.uci} className="hair-row" {...continuation(m.san)}>
-                      <b>{formatSan(m.san, notation)}</b>
-                      <span className="num">{sum.toLocaleString('de-DE')}</span>
-                      <span className="opening-outcomes grow" role="img" aria-label={label} title={label}>
-                        <span style={{ flex: m.white }} />
-                        <span style={{ flex: m.draws }} />
-                        <span style={{ flex: m.black }} />
-                      </span>
-                    </button>
-                  );
-                })
-              ) : <p>Keine Meisterpartien für diese Stellung gefunden.</p>}
-            </div>
-          </section>
+          )}
 
-          {courseHits.length > 0 && (
-            <section className="block">
-              <div className="block-head"><h3>In deinen Kursen</h3></div>
-              {courseHits.map((h) => (
-                <button key={h.courseId + h.lineId} className="hair-row" onClick={() => navigate(`/openings-train?course=${h.courseId}&mode=learn&line=${h.lineId}`)}>
-                  <span className="grow">
-                    <span className="title">{h.line}</span>
-                    <span className="sub">{h.course}</span>
-                  </span>
-                  <Icon name="right" className="chev" />
-                </button>
-              ))}
-            </section>
+          <div className="sa-board-fit">
+            <div className="board-row">
+              <div className="board-size no-eval">
+                <Board fen={fen} orientation={orientation} movable="both" lastMove={lastMove} onMove={onMove} shapes={shapes} />
+              </div>
+            </div>
+          </div>
+
+          {panelCollapsed && (
+            <div className="sa-stage-quickbar">
+              <IconButton icon="first" size="sm" label="Anfang" onClick={() => setPath([])} disabled={!path.length} />
+              <IconButton icon="left" size="sm" label="Zurück" onClick={() => setPath(path.slice(0, -1))} disabled={!path.length} />
+              <IconButton icon="flip" size="sm" label="Brett drehen" onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))} />
+              {named && <span className="badge">{named.eco} · {named.name}</span>}
+              {evalLine && <span className="badge is-accent sa-tnum">{formatEval(evalLine)}</span>}
+            </div>
           )}
         </div>
+
+        <div className="side-panel">{renderExplorerCards(false)}</div>
       </div>
-    </div>
+
+      <div className="sa-mobile-dock" role="toolbar" aria-label="Explorer-Steuerung">
+        <div className="sa-dock-group">
+          <button type="button" className="sa-dock-btn is-ghost" onClick={() => setPath([])} disabled={!path.length} aria-label="Anfang">
+            <Icon name="first" size={20} />
+          </button>
+          <button type="button" className="sa-dock-btn is-ghost" onClick={() => setPath(path.slice(0, -1))} disabled={!path.length} aria-label="Zurück">
+            <Icon name="left" size={20} />
+          </button>
+          <button type="button" className="sa-dock-btn" onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))} aria-label="Brett drehen">
+            <Icon name="flip" size={20} />
+            <span className="sa-dock-label">Drehen</span>
+          </button>
+        </div>
+        <button type="button" className="sa-dock-btn is-primary" onClick={() => setPanelOpen(true)} aria-label="Varianten und Suche">
+          <Icon name="tree" size={18} />
+          <span>Varianten</span>
+        </button>
+      </div>
+
+      <Dialog open={panelOpen} onClose={() => setPanelOpen(false)} title="Eröffnungsbaum">
+        {renderExplorerCards(true)}
+      </Dialog>
+    </Page>
   );
 }
 

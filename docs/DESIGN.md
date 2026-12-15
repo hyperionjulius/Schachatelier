@@ -1,75 +1,51 @@
-# Schachatelier Design- und App-Logik-Vertrag
+# Design-Dokumentation – Schachatelier
 
-Gemeinsamer Vertrag mit Klangraum (`klangraum/docs/DESIGN.md`). Beide Apps teilen die Palette-Mathematik, die zwei Achsen der Darstellung und das Muster der Einstellungen. Eigenständig bleiben Schachatelier: AppBar, Studio-Arbeitsfläche und Brett.
+Schachatelier baut vollständig auf dem gemeinsamen Designsystem **Museion (Version 1.1.0)** auf.
 
-## Prinzipien
+- **Designsystem-Quelle:** `Designregeln/` (insbesondere `regeln/01` bis `regeln/10`)
+- **Eingebundenes Kit:** `src/design/` (wird über `Designregeln/kit/sync.mjs` synchronisiert und nicht lokal verändert)
+- **Markenthema:** `atelier` (dunkle Basis mit Salbei-Akzent; umschaltbar auf alle Museion-Themes und Hell/Dunkel-Schemata unter `/einstellungen/darstellung`)
+- **Darstellungs-Speicher:** `schachatelier.appearance` (migriert alte Felder aus `selfchess-v1` automatisch über `src/app/appearance.ts`)
 
-Brett, Zugfolge und Tutor stehen im Vordergrund. Die Oberfläche bleibt ruhig, damit Figuren und Bewertungen die stärksten Farbsignale sind. Die Darstellung gilt pro Gerät. Ein Wechsel von Modus, Design oder Akzent lässt laufende Partien, Analysen und Trainingssitzungen unverändert.
+## Architektur in dieser App
 
-## Darstellung: zwei Achsen
+| Bereich | Datei | Zweck |
+| --- | --- | --- |
+| Darstellungs-Store | `src/app/appearance.ts` | Museion-`createAppearanceStore` mit Einmal-Migration aus `selfchess-v1` |
+| Zentrale Routentabelle | `src/app/routes.tsx` | Alle Routen, Titel, Fokus-Modus, Keep-Alive-Haupttabs, Umleitung `/settings` → `/einstellungen` |
+| Navigation | `src/app/navigation.ts` | Leitet Desktop-Seitenleiste, 5 Mobile-Tabs (`Start`, `Spielen`, `Training`, `Eröffnungen`, `Mehr`) und die `/mehr`-Übersicht aus `ROUTES` ab |
+| App-Hülle | `src/App.tsx` | Museion `AppShell` (mit `sidebarCollapsible`), `ToastRegion`, Keep-Alive-Tabs, Stockfish-Status in der Seitenleisten-Fußzeile, Fair-Play-Sperre |
+| Brett-Layout-Store | `src/lib/useBoardLayout.ts` | Persistenter Einklapp-Zustand für App-Seitenleiste, KI-Tutor-Spalte, rechte Steuerleiste, Zen-/Fokusmodus (`Z`) sowie Tastenkürzel (`H`, `S`, `T`, `R`, `F`) |
+| Einstellungen | `src/pages/Settings.tsx` | Museion `SettingsPage` mit `AppearanceSettings` + fachlichen Bereichen (`Schachbrett`, `Training`, `KI-Tutor`, `Lichess`, `Synchronisation`, `Hilfe & Info`) |
+| Sammelpunkt | `src/pages/More.tsx` | Mobile/kompakte Übersicht (`/mehr`) aller weiteren Werkzeuge |
+| Domänen-Tokens | `src/styles/domain-tokens.css` | Schach-spezifische CSS-Variablen mit Präfix `--sa-*` |
+| Fach-Styles | `src/styles/app.css` | Nur Schach-spezifische Layouts (Brett, Studio, Bewertungsbalken, Uhr, Zuglisten, KI-Tutor, scrollfreie `100dvh`-Brettansichten) |
 
-| Achse | Feld | Werte | Standard |
-|---|---|---|---|
-| Erscheinungsbild | `colorScheme` | `system`, `light` (Hell), `dark` (Dunkel) | `dark` |
-| Design-Preset | `uiTheme` | `atelier`, `klangraum`, `nacht`, `papier`, `ozean`, `glut` | `atelier` |
-| Akzentfarbe | `accent` | `preset`, `sage`, `emerald`, `ocean`, `amber`, `violet`, `coral` | `preset` |
-| Eigene Farbe | `customAccent` | `#rrggbb` oder `null` | `null` |
+## Domänen-Tokens (`--sa-*`)
 
-- Jedes Preset definiert eine Saat aus `canvas` und `accent` für Hell und Dunkel (`UI_PRESETS` in `src/lib/appearance.ts`). Alle weiteren Farben werden aus diesen Werten abgeleitet.
-- `System` folgt `prefers-color-scheme` live. Ohne `matchMedia` gilt Dunkel.
-- Die Akzent-Saat wird in dieser Reihenfolge gewählt: zuerst `customAccent`, dann die kuratierte Farbe in der Variante des aktiven Modus, sonst die Signaturfarbe des Presets.
-- Migration in `normalizeState`: `system` wird zu System + Schachatelier. `paper` und `sand` werden zu Hell + Papier. `slate` und `midnight` werden zu Dunkel + Nacht. `forest` wird zu Dunkel + Schachatelier. Unbekannte Werte fallen auf den Standard zurück, eine ungültige `customAccent` auf `null`.
+Allgemeine Oberflächen, Text-, Rahmen-, Akzent- und Statusfarben stammen ausschließlich aus `src/design/css/tokens.css`. Fachliche Schachfarben liegen in `src/styles/domain-tokens.css`:
 
-| Preset | Charakter |
-|---|---|
-| Schachatelier | Salbei auf Schiefer bzw. kühlem Papier |
-| Klangraum | Koralle auf Graphit bzw. warmem Hell |
-| Nacht | OLED-Schwarz bzw. kühles Blau |
-| Papier | Creme und Ocker, dunkel warmes Braun |
-| Ozean | Eisblau und Petrol |
-| Glut | Rosé und Pflaumenrot |
+- **Zugbewertungen:** `--sa-brilliant`, `--sa-great`, `--sa-best`, `--sa-excellent`, `--sa-good`, `--sa-book`, `--sa-inaccuracy`, `--sa-mistake`, `--sa-miss`, `--sa-blunder`
+- **Brett-Overlays & Hilfen:** `--sa-board-shadow`, `--sa-board-move-dest`, `--sa-board-move-hover`, `--sa-board-premove-dest`, `--sa-board-premove-sq`, `--sa-board-check-*`, `--sa-board-hint`, `--sa-board-good`, `--sa-board-bad`, `--sa-board-target`, `--sa-board-promo-*`
+- **Brett- und Figurenthemen:** `--board-light`, `--board-dark`, `--board-bg`, `--board-last`, `--board-selected` (zur Laufzeit von `src/lib/appearance.ts` aus `settings.boardTheme` gesetzt; unabhängig vom Museion-UI-Theme)
+- **Spielerseiten, Bewertungsbalken & Uhr:** `--sa-side-white-*`, `--sa-side-black-*`, `--sa-eval-mid`, `--sa-clock-*`
+- **Serie, Auszeichnungen & Heatmap:** `--sa-gold`, `--sa-gold-surface`, `--sa-flame`, `--sa-heat-0` bis `--sa-heat-3`
+- **KI-Tutor-Flächen:** `--sa-tutor-user-bg`, `--sa-tutor-voice-bg`
 
-## Palette-Engine
+## App-spezifische Bereiche
 
-`derivePalette(preset, scheme, seed)` portiert `mix()`, `luminance()`, `contrastRatio()` und `fitContrast()` unverändert aus Klangraum. `fitContrast` verschiebt eine Farbe per binärer Suche so wenig wie möglich zum Textpol, bis sie auf **allen** übergebenen Flächen den Mindestkontrast erreicht.
+- **Schachbrett (`src/components/Board.tsx`):** Chessground-Integration mit Bauernumwandlung, Pfeilen, Wisch-/Mausrad-Navigation, automatischer Größenanpassung über `ResizeObserver` + `.sa-board-fit` (`container-type: size`) und Blindmodus (`.board-blind`).
+- **Einklappbares 3-Spalten-Schachstudio (`.page-studio` / `.desk`):** Gemeinsame Arbeitsfläche für `Game`, `Analysis`, `PuzzleTrainer` und `LineTrainer` (links KI-Tutor, Mitte Brett-Bühne, rechts Zugliste & Steuerung). App-Seitenleiste, Tutor und rechte Leiste sind unabhängig einklappbar (`panelLeft` / `panelRight`), sodass das Brett automatisch wächst; bei eingeklappter rechter Leiste bietet `.sa-stage-quickbar` direkte Schnellaktionen unter dem Brett.
+- **Scrollfreie Vollbild-Brettseiten (`.sa-board-page` & `.page-studio`):** Alle 16 Brettansichten (`Game`, `PuzzleTrainer`, `Analysis`, `LineTrainer`, `Review`, `LichessGame`, `LocalGame`, `EndgamePlay`, `Storm`, `Mistakes`, `Coordinates`, `Explorer`, `RepertoireEditor`, `LichessTv`, `Blindfold`, `Onboarding` Schritt 2) sperren auf `100dvh` ohne vertikales Scrollen:
+  - **Handy & Hochformat-iPad (`< 1024 px`):** Kompakte einzeilige `.sa-mobile-topbar`, maximal großes Brett in `.sa-board-fit`, feste `.sa-mobile-dock` unten (auf `< 600 px` reine 44-px-Symbolknöpfe für Nebenaktionen wie Tipp/Lösung unten links; zentrale Weiter-Aktion direkt sichtbar). Sekundäre Inhalte (Zuglisten, Einstellungen, Verlauf, Tipps, Chat, KI-Tutor) öffnen sich als Sheet (`Dialog`).
+  - **iPad-Querformat (`1024–1359 px`):** App-Seitenleiste startet auf Fokus-Seiten automatisch eingeklappt (jederzeit per Klick wieder einblendbar); rechte Leiste ebenfalls einklappbar.
+- **Bewertungsbalken & Auswertung (`src/components/ui.tsx`, `src/pages/Review.tsx`):** Eval-Bar, Eval-Graph, Genauigkeitsboxen, Zug-Klassifikationen und „Aus Fehlern lernen“.
+- **Schachuhr (`src/pages/ChessClock.tsx`):** Vollbild-Zweispieler-Uhr (gedrehte obere Hälfte, Touch-optimiert, Fokus-Modus).
 
-- **Flächen:** `--bg` ist die Leinwand. `--bg-2`, `--panel`, `--panel-2`, `--panel-3` und `--surface-composer` entstehen aus der Leinwand und der akzentgetönten Textfarbe. Im Hellmodus werden Karten zu Weiß angehoben, das ist die einzige Abweichung von Klangraum. Klangraum-Aliase: `--surface`, `--surface-2`, `--surface-3`.
-- **Text ≥ 4,5:1** auf jeder Fläche: `--text`, `--text-2` (`--muted`), `--text-3`, `--accent`, Statusfarben (`--gold`, `--red`, `--blue`, `--orange`, `--purple`, `--teal`, `--signal`) und Zugbewertungen (`--brilliant` … `--miss`). Akzent und Statusfarben werden zusätzlich auf ihrer eigenen getönten Fläche geprüft (`--accent-soft`, `--gold-soft`).
-- **Akzentpaar:** `--accent-ink` ist Schwarz oder Weiß, je nachdem, was stärker kontrastiert. `--accent-2` dient als Hover-Ton des Hauptknopfs und hält zu `--accent-ink` ebenfalls 4,5:1.
-- **Bediengrenzen ≥ 3:1:** `--control-border` für Eingaben, Segmentschalter, Auswahllisten und Schalter. `--line` und `--line-2` sind dekorative Trenner ohne Kontrastpflicht.
-- **Weitere Rollen:** `--focus`, `--accent-wash`, `--danger`/`--danger-surface`/`--danger-ink`, `--warning`/`--warning-surface`/`--warning-ink`, `--success`, `--shadow`, `--shadow-color`, `--scrim`.
-- `applyUiAppearance` schreibt alle Variablen auf `<html>`. Dazu setzt es `data-mode`, `data-theme`, `data-density`, `data-scale` und `data-reduced-motion`. `<meta name="theme-color">` erhält die AppBar-Fläche `--panel`.
-- Ein Regressionstest prüft alle Presets in Hell und Dunkel, jede Akzentfarbe und mehrere eigene Farben (`tests/sync.test.ts`).
+## Abweichungen von Museion
 
-Neue Oberflächen beziehen ihre Farben nur aus diesen Rollen. Feste Hex-Werte sind ausschließlich für Brettfarben, Figurensets und Pfeil-Pinsel zulässig.
-
-## Typografie, Raster, Dichte
-
-- Schrift: `--font` (DM Sans, Manrope, System oder Serif), Überschriften `--font-display`. Textgröße 92 / 100 / 108 / 115 % über `--ui-scale` und die Wurzelschriftgröße.
-- Grundraster 4 px. Abstände, Kartenpolster und Zeilenhöhen sind Vielfache von 4.
-- Dichte: Kompakt, Standard oder Luftig über `--density`, `--page-pad`, `--card-pad`, `--row-pad` und `--grid-gap`.
-- Eckenradius: Scharf (4/4 px), Atelier (10/8 px) oder Weich (16/12 px) über `--radius` und `--radius-sm`.
-- Touch-Ziele mindestens 44 × 44 px. Dazu zählen Farbtöpfe, Segmente bei grobem Zeiger, die Trefferfläche der Schalter, Zurück-Knöpfe und Listenzeilen.
-- **Reduzierte Bewegung** begrenzt CSS-Übergänge, Animationen und Smooth-Scroll. Am Brett erhält Chessground `animation: { enabled: false, duration: 0 }`.
-
-## Layout
-
-- **AppBar:** 52 px (`--appbar-h`), Marke links, fünf Text-Tabs mittig und ein gruppiertes Menü „Mehr“. Rechts stehen „Neu“, Profil und das Zahnrad. Ein Klick auf das Zahnrad in den Einstellungen führt zur erhaltenen Sitzung zurück.
-- **Studio (`.desk`):** Ab 1180 px drei bündige Spalten ohne Außenabstand. Links Tutor, in der Mitte das Brett, rechts Züge und Steuerung. Die Seitenspalten sind `--panel` mit Haarlinie und scrollen jeweils für sich. Die Fußleiste rechts bleibt sichtbar. `data-focus` verbreitert Chat oder Zugliste.
-- **Handy:** Brett-Seiten im Fokusmodus ohne untere Leiste. Sonst stehen vier Haupt-Tabs und „Mehr“ unten. Die Kopfzeile zeigt Titel und Zurück.
-
-## Einstellungen
-
-- Adressen: `/einstellungen` (Übersicht) und `/einstellungen/<bereich>` mit den Bereichen `darstellung`, `training`, `tutor`, `sync` und `daten`. `/settings` bleibt als Alias erhalten. Alle drei Pfade sind auch während der Fair-Play-Sperre erreichbar.
-- **Sitzungserhalt:** Eine offene Nicht-Tab-Seite wie Partie, Analyse oder Training bleibt gerendert, solange die Einstellungen offen sind. „← Zurück zu …“ und das Zahnrad kehren in denselben Zustand zurück.
-- **Ab 760 px:** Zwei Spalten. Links eine klebende Rail mit Live-Suche und Bereichen (Icon, Titel, kurze Unterzeile). Rechts gruppierte Abschnitte. Der Bereichswechsel ersetzt die Adresse und erzeugt keinen Verlaufseintrag.
-- **Unter 760 px:** Liste (`/einstellungen`) und Bereich (`/einstellungen/<bereich>`) sind getrennte Ansichten. Der Bereich wird auf den Verlauf gelegt. „‹ Alle Einstellungen“ führt zur Liste zurück.
-- **Suche:** Sie durchsucht Titel, Unterzeile, Stichwörter und Bereich. Ein Treffer öffnet den Bereich und scrollt zur Option (`#opt-<id>`), bei reduzierter Bewegung ohne Animation.
-- **Bedienelemente** (`src/components/SettingsControls.tsx`): Bis zu vier Optionen erscheinen als Segmentschalter aus nativen Radios, mehr als vier als native `<select>`. An/Aus nutzt `role="switch"`. Erscheinungsbild und Designs erscheinen als Mini-Fenster-Karten aus AppBar, drei Spalten und Brett. Der Akzent wird über runde Farbtöpfe gewählt, ergänzt um ein natives `<input type="color">` mit „Zurücksetzen“. Bretter und Figuren sind Radio-Karten. „Standard wiederherstellen“ setzt nur die Darstellung zurück.
-- Darstellung gliedert sich in „Farbe & Design“, „Typografie & Layout“ und „Schachbrett & Figuren“. Zur letzten Gruppe gehören 8 Bretter, 8 Figurensets, Koordinaten, mögliche Züge, Animation und Notation.
-
-## Zustände
-
-- Auswahl, Fehler und Status werden neben der Farbe auch durch Form oder Text gekennzeichnet: Ring, Häkchen, Beschriftung oder `aria-checked`.
-- Der Tastaturfokus ist immer sichtbar (`--focus`, 2 px).
-- Deaktivierte Knöpfe sind zu 45 % deckend und zeigen `cursor: not-allowed`.
+1. **Zusätzlicher Studio-Breakpoint `1360px` (`.desk`):** Museion definiert Standard-Breakpoints bei `600px`, `1024px` und `1440px`. Das 3-Spalten-Schachstudio (KI-Tutor + Schachbrett + Zugliste) schaltet erst ab `1360px` auf drei Spalten um; zwischen `1024px` und `1359.98px` zeigt es eine 2-Spalten-Ansicht (großes Brett + einklappbare Steuerleiste) und öffnet den KI-Tutor als Drawer, damit das Schachbrett auch auf iPads im Querformat maximal groß bleibt.
+2. **Vollbild-Brettansichten ohne Seiten-Scroll (`100dvh`):** `.page-studio` und `.sa-board-page` nutzen die exakt verfügbare Viewport-Höhe (`100dvh`, `overflow: hidden`) ohne unteren Scroll-Puffer von `.app-main`, damit das Schachbrett und alle Kernaktionen jederzeit ohne Scrollen im Blick bleiben.
+3. **Feste Aktionsleiste am unteren Rand im mobilen Fokus-Modus (`< 1024px`):** Auf Fokus-Brettseiten blendet Museion `AppShell` die Tab-Leiste aus; an ihrer Stelle sitzt `.sa-mobile-dock` als fester Flex-Fuß mit `safe-area-inset-bottom`.
+4. **Feste Spielerseiten-Kontrastfarben (`--sa-side-white-*` / `--sa-side-black-*`):** Bewertungsbalken, Spielerseiten-Indikatoren und die Genauigkeitsboxen verwenden auch im Hellmodus klare Weiß/Schwarz-Töne, weil Weiß und Schwarz hier fachliche Schachparteien repräsentieren.
+5. **Echtfarben auf dem Schachbrett (`BRUSHES` & `CLS_HEX`):** Chessground-SVG-Pfeile und Brett-Glyphen benötigen direkte Hex-Farben für die SVG-Rendering-API von Chessground (`Board.tsx`, `Review.tsx`).

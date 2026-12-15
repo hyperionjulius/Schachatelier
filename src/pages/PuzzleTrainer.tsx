@@ -1,61 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Board from '../components/Board';
 import MoveStrip from '../components/MoveStrip';
-import Icon from '../components/Icon';
 import TutorDrawer from '../components/TutorDrawer';
 import { usePuzzle } from '../components/usePuzzle';
-import { Seg } from '../components/ui';
+import {
+  Button,
+  Dialog,
+  EmptyState,
+  Icon,
+  IconButton,
+  Page,
+  PageHeader,
+  Seg,
+  Switch,
+  back,
+  navigate,
+  useRoute,
+  type IconName,
+} from '../design/react/index.ts';
 import { dailyPuzzle, pickPuzzle } from '../lib/puzzles';
 import { useStore } from '../lib/store';
 import { THEMES, themeName } from '../lib/themes';
 import type { Puzzle } from '../lib/types';
-import { navigate, useRoute } from '../lib/router';
 import { checkAchievements } from '../lib/achievements';
 import { useIsMobile } from '../lib/useMedia';
-
-type DeskFocus = 'balanced' | 'chat' | 'moves';
-
-function readDeskFocus(): DeskFocus {
-  try {
-    const v = localStorage.getItem('atelier-desk-focus');
-    if (v === 'balanced' || v === 'chat' || v === 'moves') return v;
-  } catch {
-    // ignore storage errors
-  }
-  return 'balanced';
-}
-
-function FocusSvg({ expanded, size = 14 }: { expanded: boolean; size?: number }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width={size}
-      height={size}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      {expanded ? (
-        <>
-          <path d="M4 14h6v6" />
-          <path d="M20 10h-6V4" />
-          <path d="M14 10 21 3" />
-          <path d="M3 21l7-7" />
-        </>
-      ) : (
-        <>
-          <path d="M15 3h6v6" />
-          <path d="M9 21H3v-6" />
-          <path d="M21 3l-7 7" />
-          <path d="M3 21l7-7" />
-        </>
-      )}
-    </svg>
-  );
-}
+import { useBoardLayout, useBoardShortcuts, useIsWideStudio } from '../lib/useBoardLayout';
+import { reportPuzzleToLichess, useLichess, useLichessReady } from '../lib/lichess';
 
 interface SessionEntry {
   id: string;
@@ -88,24 +58,23 @@ export default function PuzzleTrainer() {
   const settings = useStore((s) => s.settings);
   const retry = useStore((s) => s.retry);
   const mobile = useIsMobile();
+  const wideStudio = useIsWideStudio();
+  const { deskFocus, setDeskFocus, tutorCollapsed, toggleTutor, panelCollapsed, togglePanel, zenActive, toggleZen } = useBoardLayout();
 
-  const [deskFocus, setDeskFocus] = useState<DeskFocus>(readDeskFocus);
   const [tutorOpen, setTutorOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
   const [puzzle, setPuzzle] = useState<Puzzle | null>(null);
   const [session, setSession] = useState<SessionEntry[]>([]);
   const [result, setResult] = useState<{ win: boolean; diff: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [empty, setEmpty] = useState(false);
+  /** Ergebnis der Lichess-Wertung für die aktuelle Aufgabe (null = nicht gemeldet) */
+  const [lichessRes, setLichessRes] = useState<{ diff: number | null; pending: boolean; error?: string } | null>(null);
+  const lichessReady = useLichessReady();
+  const lichessPuzzle = useLichess((s) => s.account?.perfs.puzzle);
+  // Wiederholungen nicht melden: Lichess wertet jede Aufgabe ohnehin nur beim ersten Versuch
+  const lichessOn = lichessReady && settings.lichessPuzzles !== false && mode !== 'retry';
   const puzzleRef = useRef<Puzzle | null>(null);
-
-  const setFocus = useCallback((next: DeskFocus) => {
-    setDeskFocus(next);
-    try {
-      localStorage.setItem('atelier-desk-focus', next);
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
 
   const rated = mode === 'rated' || mode === 'theme' || mode === 'opening';
 
@@ -123,7 +92,9 @@ export default function PuzzleTrainer() {
   const loadNext = useCallback(async () => {
     setLoading(true);
     setResult(null);
+    setLichessRes(null);
     setTutorOpen(false);
+    setInfoOpen(false);
     const p = await fetchPuzzle();
     const next = p ? { ...p } : null;
     puzzleRef.current = next;
@@ -140,7 +111,9 @@ export default function PuzzleTrainer() {
       puzzleRef.current = next;
       setSession([]);
       setResult(null);
+      setLichessRes(null);
       setTutorOpen(false);
+      setInfoOpen(false);
       setEmpty(!next);
       setPuzzle(next);
       setLoading(false);
@@ -160,8 +133,16 @@ export default function PuzzleTrainer() {
       setResult({ win, diff });
       setSession((s) => [...s, { id: puzzle.id, win, rating: puzzle.rating, diff }]);
       checkAchievements();
+      if (lichessOn) {
+        // Tipp oder Lösung zeigen zählt bei Lichess ehrlich als nicht gelöst
+        const id = puzzle.id;
+        setLichessRes({ diff: null, pending: true });
+        reportPuzzleToLichess(id, win && !usedHint)
+          .then((r) => puzzleRef.current?.id === id && setLichessRes({ diff: r.diff, pending: false }))
+          .catch((e: Error) => puzzleRef.current?.id === id && setLichessRes({ diff: null, pending: false, error: e.message }));
+      }
     },
-    [puzzle, rated, mode],
+    [puzzle, rated, mode, lichessOn],
   );
 
   const pz = usePuzzle(puzzle, { onResult });
@@ -219,26 +200,44 @@ export default function PuzzleTrainer() {
     [puzzle],
   );
 
+  const canHint = pz.status === 'playing' || pz.status === 'wrong';
+  const canSolve = pz.status !== 'intro' && pz.status !== 'viewing';
+
+  useBoardShortcuts({
+    onHint: () => {
+      if (!empty && canHint) pz.hint();
+    },
+    onSolution: () => {
+      if (!empty && canSolve) pz.showSolution();
+    },
+    onTutor: () => {
+      if (empty || !tutorUnlocked) return;
+      if (wideStudio) toggleTutor();
+      else setTutorOpen((v) => !v);
+    },
+  });
+
   if (empty && !loading) {
     return (
-      <div className="page">
-        <div className="card empty">
-          <div className="big" style={{ color: 'var(--accent)' }}>
-            <Icon name="check" size={32} />
-          </div>
-          <h2>{mode === 'retry' ? 'Keine Fehler mehr offen' : 'Keine passenden Aufgaben gefunden'}</h2>
-          <p className="muted" style={{ margin: '8px 0 18px' }}>
-            {mode === 'retry' ? 'Alle verpatzten Aufgaben sind nachgeholt.' : 'Probiere ein anderes Motiv oder einen anderen Modus.'}
-          </p>
-          <button className="btn btn-primary" onClick={() => navigate('/puzzles')}>
-            Zurück zur Übersicht
-          </button>
+      <Page>
+        <PageHeader title="Taktiktraining" back="/puzzles" />
+        <div className="card">
+          <EmptyState
+            icon="check"
+            title={mode === 'retry' ? 'Keine Fehler mehr offen' : 'Keine passenden Aufgaben gefunden'}
+            text={mode === 'retry' ? 'Alle verpatzten Aufgaben sind nachgeholt.' : 'Probiere ein anderes Motiv oder einen anderen Modus.'}
+            action={
+              <Button variant="primary" onClick={() => navigate('/puzzles')}>
+                Zurück zur Übersicht
+              </Button>
+            }
+          />
         </div>
-      </div>
+      </Page>
     );
   }
 
-  const statusInfo =
+  const statusInfo: { tone: 'muted' | 'accent' | 'bad' | 'warn' | 'good'; icon: IconName; title: string; text: string } =
     loading || pz.status === 'intro'
       ? { tone: 'muted', icon: 'clock', title: 'Aufgabe wird geladen', text: 'Achte auf den letzten Zug des Gegners.' }
       : pz.status === 'playing'
@@ -258,16 +257,16 @@ export default function PuzzleTrainer() {
                     : 'Bereit für die nächste Stellung.',
               };
 
-  const toneColor =
+  const toneClass =
     statusInfo.tone === 'good'
-      ? 'var(--accent)'
+      ? 'sa-text-ok'
       : statusInfo.tone === 'bad'
-        ? 'var(--red)'
+        ? 'sa-text-danger'
         : statusInfo.tone === 'warn'
-          ? 'var(--gold)'
+          ? 'sa-text-warn'
           : statusInfo.tone === 'accent'
-            ? 'var(--text)'
-            : 'var(--text-2)';
+            ? 'sa-text-main'
+            : 'muted';
 
   const difficultyText = rated ? (DIFFICULTY_LABEL[settings.puzzleDifficulty] ?? 'Normal') : 'Ungewertet';
   const analysisUrl = puzzle
@@ -276,11 +275,222 @@ export default function PuzzleTrainer() {
       : `/analysis?fen=${encodeURIComponent(pz.fen)}`
     : '/analysis';
   const lastIndex = pz.history.length - 1;
+  const sessionSep = rated || (lichessReady && mode !== 'retry');
+
+  const prefsContent = (
+    <div className="col gap-12">
+      <div className="row wrap gap-6">
+        {QUICK_MODES.map((m) => {
+          const active = (m.key === 'rated' && mode === 'rated' && !theme && !opening) || (m.key === 'daily' && mode === 'daily');
+          return (
+            <Button
+              key={m.key}
+              size="sm"
+              variant={active ? 'primary' : 'ghost'}
+              onClick={() => {
+                setInfoOpen(false);
+                navigate(m.to);
+              }}
+            >
+              {m.label}
+            </Button>
+          );
+        })}
+      </div>
+
+      {rated && (
+        <div className="col gap-10">
+          <div className="spread wrap gap-8">
+            <span className="tiny muted">Schwierigkeit</span>
+            <Seg<'-1' | '0' | '1'>
+              label="Schwierigkeit"
+              value={String(settings.puzzleDifficulty) as '-1' | '0' | '1'}
+              options={[
+                { value: '-1', label: 'Leichter' },
+                { value: '0', label: 'Normal' },
+                { value: '1', label: 'Schwerer' },
+              ]}
+              onChange={(v) => useStore.getState().setSettings({ puzzleDifficulty: Number(v) as -1 | 0 | 1 })}
+            />
+          </div>
+          <div className="spread">
+            <span className="tiny muted">Automatisch weiter</span>
+            <Switch
+              checked={settings.autoNext}
+              label="Automatisch weiter"
+              onChange={(v) => useStore.getState().setSettings({ autoNext: v })}
+            />
+          </div>
+        </div>
+      )}
+
+      {lichessReady && mode !== 'retry' && (
+        <div className={`spread ${rated ? 'sa-desk-sep' : ''}`}>
+          <div className="col">
+            <span className="tiny muted">Auf Lichess werten</span>
+            <span className="tiny dim sa-tnum">
+              Lichess-Aufgabenwertung {lichessPuzzle ? `${lichessPuzzle.rating}${lichessPuzzle.prov ? '?' : ''}` : 'noch keine'}
+            </span>
+          </div>
+          <Switch
+            checked={settings.lichessPuzzles !== false}
+            label="Auf Lichess werten"
+            onChange={(v) => useStore.getState().setSettings({ lichessPuzzles: v })}
+          />
+        </div>
+      )}
+
+      {tutorUnlocked && puzzle && (
+        <div className="col gap-8 sa-desk-sep">
+          <div className="spread tiny muted">
+            <span>Aufgabe #{puzzle.id}</span>
+            <span className="sa-tnum">
+              Wertung <b className="sa-text-main">{puzzle.rating}</b>
+            </span>
+          </div>
+          {puzzleThemes.length > 0 && (
+            <div className="tag-list">
+              {puzzleThemes.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  className="chip"
+                  onClick={() => {
+                    setInfoOpen(false);
+                    navigate(`/puzzles/train?mode=theme&theme=${t}`);
+                  }}
+                >
+                  {THEMES[t].name}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="row wrap gap-8">
+            <Button
+              size="sm"
+              onClick={() => {
+                setInfoOpen(false);
+                navigate(analysisUrl);
+              }}
+            >
+              <Icon name="chart" size={14} /> Analysebrett
+            </Button>
+            {done && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setInfoOpen(false);
+                  navigate(`/play/coach?fen=${encodeURIComponent(pz.liveFen)}&color=${pz.userColor}&assist=1&tc=none`);
+                }}
+              >
+                <Icon name="bot" size={14} /> Ausspielen
+              </Button>
+            )}
+            <a className="tiny muted sa-inline-link" href={`https://lichess.org/training/${puzzle.id}`} target="_blank" rel="noreferrer">
+              <Icon name="link" size={12} /> Lichess
+            </a>
+          </div>
+        </div>
+      )}
+
+      {session.length > 0 && (
+        <div className={`col gap-8 ${sessionSep ? 'sa-desk-sep' : ''}`}>
+          <div className="spread tiny">
+            <span className="muted">Diese Sitzung</span>
+            <span className="sa-tnum">
+              <b className="up">{session.filter((s) => s.win).length}</b> / {session.length}
+            </span>
+          </div>
+          <div className="row wrap gap-4">
+            {session.map((s, i) => (
+              <div
+                key={`${s.id}-${i}`}
+                title={`Aufgabe ${s.rating} (${s.diff >= 0 ? '+' : ''}${s.diff})`}
+                className={`sa-session-dot ${s.win ? 'is-win' : 'is-loss'}`}
+              >
+                <Icon name={s.win ? 'check' : 'x'} size={12} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {mode === 'retry' && <div className="tiny dim">Noch {retry.length} Aufgaben in der Wiederholungs-Queue.</div>}
+    </div>
+  );
 
   return (
     <div className="page-studio">
-      <div className="desk" data-focus={deskFocus}>
-        {/* Spalte 1: KI-Tutor (pausiert während aktiver Aufgabe, angedockt nach Lösung/Fehler) */}
+      {/* Kompakte einzeilige Kopfzeile für Handy & Hochformat-iPad (< 1024 px) */}
+      <header className="sa-mobile-topbar">
+        <IconButton icon="left" size="sm" label="Zurück" onClick={() => back('/puzzles')} />
+        <div className="sa-mobile-top-main">
+          <span
+            aria-label={`${sideLabel} am Zug`}
+            title={`${sideLabel} am Zug`}
+            className={`sa-turn-dot ${pz.userColor === 'white' ? 'is-white' : 'is-black'}`}
+          />
+          <span className="sa-mobile-top-title sa-tnum">{Math.round(rating.r)}</span>
+          {result && rated && (
+            <span className={`badge sa-tnum ${result.diff >= 0 ? 'is-success' : 'is-danger'}`}>
+              {result.diff >= 0 ? '+' : ''}
+              {result.diff}
+            </span>
+          )}
+          {pz.status === 'wrong' && <span className="badge is-danger">Falsch</span>}
+          {pz.status === 'viewing' && <span className="badge is-warning">Lösung</span>}
+          {done && !result && <span className="badge is-success">Gelöst</span>}
+          {streakNow >= 2 && (
+            <span className="badge is-warning sa-tnum" title={`${streakNow} Aufgaben in Folge gelöst`}>
+              <Icon name="flame" size={12} /> {streakNow}
+            </span>
+          )}
+          {lichessOn && lichessRes && (
+            <span
+              className={`badge sa-tnum ${
+                lichessRes.error
+                  ? 'is-danger'
+                  : lichessRes.pending
+                    ? ''
+                    : (lichessRes.diff ?? 0) >= 0
+                      ? 'is-success'
+                      : 'is-danger'
+              }`}
+              title={
+                lichessRes.error
+                  ? `Lichess: ${lichessRes.error}`
+                  : lichessRes.pending
+                    ? 'Wird an Lichess gemeldet …'
+                    : 'Auf Lichess gewertet'
+              }
+            >
+              <Icon name="globe" size={11} />{' '}
+              {lichessRes.pending
+                ? '…'
+                : lichessRes.error
+                  ? '!'
+                  : lichessRes.diff !== null
+                    ? `${lichessRes.diff >= 0 ? '+' : ''}${lichessRes.diff}`
+                    : 'OK'}
+            </span>
+          )}
+        </div>
+        <div className="sa-mobile-top-actions">
+          {tutorUnlocked && (
+            <IconButton icon="sparkle" size="sm" label="KI-Tutor" onClick={() => setTutorOpen(true)} />
+          )}
+          <IconButton icon="more" size="sm" label="Optionen und Sitzung" onClick={() => setInfoOpen(true)} />
+        </div>
+      </header>
+
+      <div
+        className="desk"
+        data-focus={deskFocus}
+        data-tutor-collapsed={tutorCollapsed ? '' : undefined}
+        data-panel-collapsed={panelCollapsed ? '' : undefined}
+      >
+        {/* Spalte 1: KI-Tutor (einklappbar ab 1360 px) */}
         <div className="desk-tutor">
           {tutorUnlocked ? (
             <TutorDrawer
@@ -292,39 +502,38 @@ export default function PuzzleTrainer() {
               opening={tutorOpening}
               sessionKey={`puzzle-${puzzle?.id ?? 'none'}`}
               focused={deskFocus === 'chat'}
-              onToggleFocus={() => setFocus(deskFocus === 'chat' ? 'balanced' : 'chat')}
+              onToggleFocus={() => setDeskFocus(deskFocus === 'chat' ? 'balanced' : 'chat')}
+              onCollapse={toggleTutor}
               hasMove={true}
               positionLabel={puzzle ? `Aufgabe ${puzzle.rating}` : 'Taktik'}
             />
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+            <div className="sa-tutor-paused">
               <div className="tutor-title">
-                <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                  <Icon name="bulb" size={16} style={{ color: 'var(--text-2)' }} />
-                  <h3 style={{ fontSize: 15, margin: 0 }}>KI-Tutor</h3>
+                <div className="row gap-8 sa-min-0">
+                  <Icon name="bulb" size={16} className="muted" />
+                  <h3 className="sa-desk-title">KI-Tutor</h3>
                 </div>
-                <button
-                  type="button"
-                  className={`btn btn-ghost btn-icon btn-sm ${deskFocus === 'chat' ? 'on' : ''}`}
-                  onClick={() => setFocus(deskFocus === 'chat' ? 'balanced' : 'chat')}
-                  title={deskFocus === 'chat' ? 'Standardansicht' : 'Tutor-Bereich vergrößern'}
-                  aria-label={deskFocus === 'chat' ? 'Tutor-Bereich verkleinern' : 'Tutor-Bereich vergrößern'}
-                  aria-pressed={deskFocus === 'chat'}
-                >
-                  <FocusSvg expanded={deskFocus === 'chat'} size={14} />
-                </button>
+                <div className="row gap-4">
+                  <IconButton
+                    icon="expand"
+                    size="sm"
+                    label={deskFocus === 'chat' ? 'Tutor-Bereich verkleinern' : 'Tutor-Bereich vergrößern'}
+                    active={deskFocus === 'chat'}
+                    onClick={() => setDeskFocus(deskFocus === 'chat' ? 'balanced' : 'chat')}
+                  />
+                  <IconButton icon="panelLeft" size="sm" label="Tutor einklappen" onClick={toggleTutor} />
+                </div>
               </div>
-              <div style={{ padding: '18px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div className="row" style={{ gap: 8, color: 'var(--text-2)' }}>
+              <div className="sa-tutor-paused-note">
+                <div className="row gap-8 muted">
                   <Icon name="pause" size={15} />
-                  <span className="small" style={{ fontWeight: 600, color: 'var(--text)' }}>
-                    Pausiert während der Aufgabe
-                  </span>
+                  <span className="small sa-semibold sa-text-main">Pausiert während der Aufgabe</span>
                 </div>
-                <p className="small muted" style={{ margin: 0, lineHeight: 1.55 }}>
+                <p className="small muted sa-no-margin">
                   Dein Zug zählt — Der Tutor pausiert, bis die Aufgabe gelöst oder aufgedeckt ist.
                 </p>
-                <p className="tiny dim" style={{ margin: 0, lineHeight: 1.5 }}>
+                <p className="tiny dim sa-no-margin">
                   Danach steht der Tutor direkt für Rückfragen bereit, zum Beispiel warum der Lösungszug funktioniert.
                 </p>
               </div>
@@ -332,80 +541,124 @@ export default function PuzzleTrainer() {
           )}
         </div>
 
-        {/* Spalte 2: Brett-Bühne */}
+        {/* Spalte 2: Brett-Bühne (skaliert automatisch auf vollen verfügbaren Raum) */}
         <div className="desk-stage">
           <div className="desk-stage-inner">
-            <div className="board-size no-eval">
-              <div className="desk-stage-bar" style={{ paddingBottom: 4 }}>
-                <div className="row" style={{ gap: 8 }}>
-                  <span
-                    aria-hidden
-                    style={{
-                      width: 11,
-                      height: 11,
-                      borderRadius: '50%',
-                      background: pz.userColor === 'white' ? '#f3f4f6' : '#1b1f23',
-                      border: '1px solid var(--line-2)',
-                      flex: 'none',
-                    }}
+            {/* Desktop-/iPad-Querformat-Leiste mit Panel-Umschaltern */}
+            <div className="sa-stage-topbar">
+              <div className="row gap-8 sa-min-0">
+                {wideStudio && tutorCollapsed && (
+                  <IconButton icon="panelLeft" size="sm" label="KI-Tutor einblenden" onClick={toggleTutor} />
+                )}
+                {!wideStudio && tutorUnlocked && (
+                  <IconButton icon="sparkle" size="sm" label="KI-Tutor öffnen" onClick={() => setTutorOpen(true)} />
+                )}
+                <span aria-hidden className={`sa-turn-dot ${pz.userColor === 'white' ? 'is-white' : 'is-black'}`} />
+                <span className="small sa-semibold">{sideLabel} am Zug</span>
+                {puzzle && <span className="tiny muted sa-tnum">· {puzzle.rating}</span>}
+                {result && rated && (
+                  <span className={`badge sa-tnum ${result.diff >= 0 ? 'is-success' : 'is-danger'}`}>
+                    {result.diff >= 0 ? '+' : ''}
+                    {result.diff}
+                  </span>
+                )}
+              </div>
+              <div className="row gap-8 sa-shrink-0">
+                <span className="tiny muted">{difficultyText}</span>
+                <span className="tiny dim sa-tnum">Wertung {Math.round(rating.r)}</span>
+                {lichessOn && lichessPuzzle && (
+                  <span className="tiny dim sa-tnum" title="Deine Aufgabenwertung auf Lichess">
+                    · Lichess {lichessPuzzle.rating}
+                    {lichessPuzzle.prov ? '?' : ''}
+                  </span>
+                )}
+                <IconButton
+                  icon="expand"
+                  size="sm"
+                  label={zenActive ? 'Fokusmodus beenden (Z)' : 'Fokusmodus (Z)'}
+                  active={zenActive}
+                  onClick={toggleZen}
+                />
+                {panelCollapsed && (
+                  <IconButton icon="panelRight" size="sm" label="Steuerleiste einblenden" onClick={togglePanel} />
+                )}
+              </div>
+            </div>
+
+            <div className="sa-board-fit">
+              <div className="board-row">
+                <div className="board-size no-eval">
+                  <Board
+                    onNavigate={pz.navigate}
+                    fen={pz.fen}
+                    orientation={pz.userColor}
+                    movable={pz.movable}
+                    lastMove={pz.lastMove}
+                    check={pz.check}
+                    onMove={pz.onMove}
+                    shapes={pz.shapes}
+                    highlight={pz.highlight}
+                    className={pz.status === 'wrong' ? 'shake' : ''}
                   />
-                  <span className="small" style={{ fontWeight: 650 }}>
-                    {sideLabel} am Zug
-                  </span>
-                  {puzzle && (
-                    <span className="tiny muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                      · Aufgabe {puzzle.rating}
-                    </span>
-                  )}
-                </div>
-                <div className="row" style={{ gap: 8 }}>
-                  <span className="tiny muted">{difficultyText}</span>
-                  <span className="tiny dim" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                    Wertung {Math.round(rating.r)}
-                  </span>
                 </div>
               </div>
             </div>
 
-            <div className="board-size no-eval">
-              <Board
-                onNavigate={pz.navigate}
-                fen={pz.fen}
-                orientation={pz.userColor}
-                movable={pz.movable}
-                lastMove={pz.lastMove}
-                check={pz.check}
-                onMove={pz.onMove}
-                shapes={pz.shapes}
-                highlight={pz.highlight}
-                className={pz.status === 'wrong' ? 'shake' : ''}
-              />
-            </div>
-
             {puzzle && pz.history.length > 1 && (
-              <div className="board-size no-eval">
-                <MoveStrip startFen={puzzle.fen} sans={pz.history.slice(1).map((h) => h.san)} shown={pz.shownIndex} onSelect={pz.navigate} arrows={!mobile} />
+              <MoveStrip
+                startFen={puzzle.fen}
+                sans={pz.history.slice(1).map((h) => h.san)}
+                shown={pz.shownIndex}
+                onSelect={pz.navigate}
+                arrows={!mobile}
+              />
+            )}
+
+            {/* Kompakt-Aktionen am Desktop/iPad-Querformat, wenn rechte Leiste eingeklappt ist */}
+            {panelCollapsed && (
+              <div className="sa-stage-quickbar">
+                {!done ? (
+                  <>
+                    <Button size="sm" onClick={pz.hint} disabled={!canHint}>
+                      <Icon name="bulb" size={15} /> Tipp {pz.hintLevel > 0 ? `${pz.hintLevel}/2` : ''}
+                    </Button>
+                    <Button size="sm" onClick={pz.showSolution} disabled={!canSolve}>
+                      <Icon name="eye" size={15} /> Lösung
+                    </Button>
+                  </>
+                ) : (
+                  <Button variant="primary" size="sm" onClick={() => void loadNext()}>
+                    Weiter <Icon name="right" size={15} />
+                  </Button>
+                )}
+                <IconButton icon="left" size="sm" label="Zug zurück" disabled={pz.shownIndex <= 0} onClick={() => pz.navigate('prev')} />
+                <IconButton icon="right" size="sm" label="Zug vor" disabled={pz.shownIndex >= lastIndex} onClick={() => pz.navigate('next')} />
+                <IconButton icon="chart" size="sm" label="Auf dem Analysebrett öffnen" disabled={!puzzle} onClick={() => navigate(analysisUrl)} />
+                {tutorUnlocked && (
+                  <IconButton
+                    icon="sparkle"
+                    size="sm"
+                    label="KI-Tutor"
+                    onClick={() => (wideStudio ? toggleTutor() : setTutorOpen(true))}
+                  />
+                )}
               </div>
             )}
           </div>
         </div>
 
-        {/* Spalte 3: Taktik-Steuerung */}
+        {/* Spalte 3: Taktik-Steuerung (Desktop / iPad Querformat, einklappbar) */}
         <div className="desk-moves">
           <div className="side-heading">
-            <div className="col" style={{ gap: 2, minWidth: 0 }}>
-              <h3 style={{ fontSize: 15, margin: 0 }}>Taktiktraining</h3>
-              <span className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {modeLabel}
-              </span>
+            <div className="col sa-min-0">
+              <h3 className="sa-desk-title">Taktiktraining</h3>
+              <span className="tiny muted sa-ellipsis">{modeLabel}</span>
             </div>
-            <div className="row" style={{ gap: 8, flexShrink: 0 }}>
-              <div style={{ textAlign: 'right', lineHeight: 1.15 }}>
-                <div className="small" style={{ fontWeight: 750, fontVariantNumeric: 'tabular-nums' }}>
-                  {Math.round(rating.r)}
-                </div>
+            <div className="row gap-4 sa-shrink-0">
+              <div className="sa-rating-stack">
+                <div className="small sa-strong sa-tnum">{Math.round(rating.r)}</div>
                 {result && rated ? (
-                  <div className={`tiny ${result.diff >= 0 ? 'up' : 'down'}`} style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                  <div className={`tiny sa-strong sa-tnum ${result.diff >= 0 ? 'up' : 'down'}`}>
                     {result.diff >= 0 ? '+' : ''}
                     {result.diff}
                   </div>
@@ -413,86 +666,75 @@ export default function PuzzleTrainer() {
                   <div className="tiny dim">Wertung</div>
                 )}
               </div>
-              <button
-                type="button"
-                className={`btn btn-ghost btn-icon btn-sm ${deskFocus === 'moves' ? 'on' : ''}`}
-                onClick={() => setFocus(deskFocus === 'moves' ? 'balanced' : 'moves')}
-                title={deskFocus === 'moves' ? 'Standardansicht' : 'Steuerung vergrößern'}
-                aria-label={deskFocus === 'moves' ? 'Steuerung verkleinern' : 'Steuerung vergrößern'}
-                aria-pressed={deskFocus === 'moves'}
-              >
-                <FocusSvg expanded={deskFocus === 'moves'} size={14} />
-              </button>
+              <IconButton
+                className="sa-desk-focus-btn"
+                icon="expand"
+                size="sm"
+                label={deskFocus === 'moves' ? 'Steuerung verkleinern' : 'Steuerung vergrößern'}
+                active={deskFocus === 'moves'}
+                onClick={() => setDeskFocus(deskFocus === 'moves' ? 'balanced' : 'moves')}
+              />
+              <IconButton icon="panelRight" size="sm" label="Steuerleiste einklappen" onClick={togglePanel} />
             </div>
           </div>
 
           {/* Schnellwechsel-Modi */}
-          <div style={{ padding: '10px 14px', borderBottom: '1px solid var(--line)', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          <div className="sa-quick-modes">
             {QUICK_MODES.map((m) => {
               const active = (m.key === 'rated' && mode === 'rated' && !theme && !opening) || (m.key === 'daily' && mode === 'daily');
               return (
-                <button
-                  key={m.key}
-                  type="button"
-                  className={`btn btn-sm ${active ? 'btn-primary' : 'btn-ghost'}`}
-                  onClick={() => navigate(m.to)}
-                  style={{ padding: '4px 9px', fontSize: 12 }}
-                >
+                <Button key={m.key} size="sm" variant={active ? 'primary' : 'ghost'} onClick={() => navigate(m.to)}>
                   {m.label}
-                </button>
+                </Button>
               );
             })}
           </div>
 
           {/* Status & Feedback */}
-          <div style={{ padding: '10px 14px', borderBottom: '1px solid var(--line)', display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
-              <div
-                style={{
-                  width: 28,
-                  height: 28,
-                  borderRadius: 8,
-                  border: '1px solid var(--line-2)',
-                  background: 'var(--panel-2)',
-                  color: toneColor,
-                  display: 'grid',
-                  placeItems: 'center',
-                  flex: 'none',
-                  marginTop: 1,
-                }}
-              >
+          <div className="sa-desk-strip">
+            <div className="row gap-10 sa-align-start">
+              <div className={`sa-status-badge ${toneClass}`}>
                 <Icon name={statusInfo.icon} size={15} />
               </div>
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div className="spread" style={{ gap: 8 }}>
-                  <div className="small" style={{ fontWeight: 700, color: toneColor }}>
-                    {statusInfo.title}
+              <div className="grow sa-min-0">
+                <div className="spread gap-8">
+                  <div className={`small sa-strong ${toneClass}`}>{statusInfo.title}</div>
+                  <div className="row gap-4">
+                    {result && rated && (
+                      <span className={`badge sa-tnum ${result.diff >= 0 ? 'is-success' : 'is-danger'}`} title="Deine Taktikwertung hier">
+                        {result.diff >= 0 ? '+' : ''}
+                        {result.diff}
+                      </span>
+                    )}
+                    {lichessRes && !lichessRes.pending && lichessRes.diff !== null && (
+                      <span className={`badge sa-tnum ${lichessRes.diff >= 0 ? 'is-success' : 'is-danger'}`} title="Änderung deiner Lichess-Aufgabenwertung">
+                        Lichess {lichessRes.diff >= 0 ? '+' : ''}
+                        {lichessRes.diff}
+                      </span>
+                    )}
                   </div>
-                  {result && rated && (
-                    <span className={`badge ${result.diff >= 0 ? 'green' : 'red'}`} style={{ fontVariantNumeric: 'tabular-nums' }}>
-                      {result.diff >= 0 ? '+' : ''}
-                      {result.diff}
-                    </span>
-                  )}
                 </div>
-                <p className="small muted" style={{ margin: '3px 0 0', lineHeight: 1.45 }}>
-                  {statusInfo.text}
-                </p>
+                <p className="small muted sa-mt-4 sa-no-mb">{statusInfo.text}</p>
+                {lichessRes && (lichessRes.pending || lichessRes.error || lichessRes.diff === null) && (
+                  <p className="tiny dim sa-mt-4 sa-no-mb">
+                    {lichessRes.pending
+                      ? 'Wird an Lichess gemeldet …'
+                      : lichessRes.error
+                        ? `Lichess: nicht gemeldet (${lichessRes.error})`
+                        : 'Lichess: schon einmal gespielt – zählt dort nicht erneut.'}
+                  </p>
+                )}
               </div>
             </div>
 
-            {theme && THEMES[theme] && (
-              <p className="tiny muted" style={{ margin: 0, lineHeight: 1.45 }}>
-                {THEMES[theme].desc}
-              </p>
-            )}
+            {theme && THEMES[theme] && <p className="tiny muted sa-no-margin">{THEMES[theme].desc}</p>}
 
             {tutorUnlocked && puzzle && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 6, borderTop: '1px solid var(--line)' }}>
+              <div className="col gap-8 sa-desk-meta">
                 <div className="spread tiny muted">
                   <span>Aufgabe #{puzzle.id}</span>
-                  <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                    Wertung <b style={{ color: 'var(--text)' }}>{puzzle.rating}</b>
+                  <span className="sa-tnum">
+                    Wertung <b className="sa-text-main">{puzzle.rating}</b>
                   </span>
                 </div>
                 {puzzleThemes.length > 0 && (
@@ -504,13 +746,7 @@ export default function PuzzleTrainer() {
                     ))}
                   </div>
                 )}
-                <a
-                  className="tiny muted"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 4, width: 'fit-content' }}
-                  href={`https://lichess.org/training/${puzzle.id}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
+                <a className="tiny muted sa-inline-link" href={`https://lichess.org/training/${puzzle.id}`} target="_blank" rel="noreferrer">
                   <Icon name="link" size={12} /> Auf Lichess ansehen
                 </a>
               </div>
@@ -518,103 +754,102 @@ export default function PuzzleTrainer() {
           </div>
 
           {/* Aktionen */}
-          <div style={{ padding: '10px 14px', borderBottom: '1px solid var(--line)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div className="sa-desk-strip">
             {!done ? (
-              <div className="grid grid-2" style={{ gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={pz.hint}
-                  disabled={pz.status !== 'playing' && pz.status !== 'wrong'}
-                >
+              <div className="grid grid-2 gap-8">
+                <Button onClick={pz.hint} disabled={!canHint}>
                   <Icon name="bulb" size={15} /> Hinweis {pz.hintLevel > 0 ? `${pz.hintLevel}/2` : ''}
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={pz.showSolution}
-                  disabled={pz.status === 'intro' || pz.status === 'viewing'}
-                >
+                </Button>
+                <Button onClick={pz.showSolution} disabled={!canSolve}>
                   <Icon name="eye" size={15} /> Lösung zeigen
-                </button>
+                </Button>
               </div>
             ) : (
-              <button type="button" className="btn btn-primary" onClick={() => void loadNext()} autoFocus>
+              <Button variant="primary" block onClick={() => void loadNext()}>
                 Nächste Aufgabe <Icon name="right" size={15} />
-              </button>
+              </Button>
             )}
 
-            <button type="button" className="btn" onClick={() => navigate(analysisUrl)} disabled={!puzzle}>
+            <Button block onClick={() => navigate(analysisUrl)} disabled={!puzzle}>
               <Icon name="chart" size={15} /> Auf dem Analysebrett öffnen
-            </button>
+            </Button>
 
             {done && puzzle && (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
+              <Button
+                variant="ghost"
+                size="sm"
+                block
                 onClick={() => navigate(`/play/coach?fen=${encodeURIComponent(pz.liveFen)}&color=${pz.userColor}&assist=1&tc=none`)}
               >
                 <Icon name="bot" size={14} /> Stellung ausspielen
-              </button>
+              </Button>
             )}
 
             {tutorUnlocked && (
-              <button type="button" className="btn only-narrow" onClick={() => setTutorOpen(true)}>
-                <Icon name="bulb" size={15} /> KI-Tutor
-              </button>
+              <Button className="only-narrow" block onClick={() => setTutorOpen(true)}>
+                <Icon name="sparkle" size={15} /> KI-Tutor
+              </Button>
             )}
           </div>
 
           {/* Einstellungen & Sitzungsstand */}
-          <div className="desk-scroll compact" style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="desk-scroll compact sa-desk-prefs">
             {rated && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div className="spread" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <div className="col gap-10">
+                <div className="spread wrap gap-8">
                   <span className="tiny muted">Schwierigkeit</span>
-                  <Seg
-                    value={settings.puzzleDifficulty}
+                  <Seg<'-1' | '0' | '1'>
+                    label="Schwierigkeit"
+                    value={String(settings.puzzleDifficulty) as '-1' | '0' | '1'}
                     options={[
-                      { v: -1, l: 'Leichter' },
-                      { v: 0, l: 'Normal' },
-                      { v: 1, l: 'Schwerer' },
+                      { value: '-1', label: 'Leichter' },
+                      { value: '0', label: 'Normal' },
+                      { value: '1', label: 'Schwerer' },
                     ]}
-                    onChange={(v) => useStore.getState().setSettings({ puzzleDifficulty: v })}
+                    onChange={(v) => useStore.getState().setSettings({ puzzleDifficulty: Number(v) as -1 | 0 | 1 })}
                   />
                 </div>
                 <div className="spread">
                   <span className="tiny muted">Automatisch weiter</span>
-                  <button
-                    type="button"
-                    className={`toggle ${settings.autoNext ? 'on' : ''}`}
-                    onClick={() => useStore.getState().setSettings({ autoNext: !settings.autoNext })}
-                    aria-label="Automatisch weiter"
+                  <Switch
+                    checked={settings.autoNext}
+                    label="Automatisch weiter"
+                    onChange={(v) => useStore.getState().setSettings({ autoNext: v })}
                   />
                 </div>
               </div>
             )}
 
+            {lichessReady && mode !== 'retry' && (
+              <div className={`spread ${rated ? 'sa-desk-sep' : ''}`}>
+                <div className="col">
+                  <span className="tiny muted">Auf Lichess werten</span>
+                  <span className="tiny dim sa-tnum">
+                    Lichess-Aufgabenwertung {lichessPuzzle ? `${lichessPuzzle.rating}${lichessPuzzle.prov ? '?' : ''}` : 'noch keine'}
+                  </span>
+                </div>
+                <Switch
+                  checked={settings.lichessPuzzles !== false}
+                  label="Auf Lichess werten"
+                  onChange={(v) => useStore.getState().setSettings({ lichessPuzzles: v })}
+                />
+              </div>
+            )}
+
             {session.length > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: rated ? 10 : 0, borderTop: rated ? '1px solid var(--line)' : undefined }}>
+              <div className={`col gap-8 ${sessionSep ? 'sa-desk-sep' : ''}`}>
                 <div className="spread tiny">
                   <span className="muted">Diese Sitzung</span>
-                  <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                  <span className="sa-tnum">
                     <b className="up">{session.filter((s) => s.win).length}</b> / {session.length}
                   </span>
                 </div>
-                <div className="row wrap" style={{ gap: 4 }}>
+                <div className="row wrap gap-4">
                   {session.map((s, i) => (
                     <div
                       key={`${s.id}-${i}`}
                       title={`Aufgabe ${s.rating} (${s.diff >= 0 ? '+' : ''}${s.diff})`}
-                      style={{
-                        width: 26,
-                        height: 22,
-                        borderRadius: 5,
-                        display: 'grid',
-                        placeItems: 'center',
-                        background: s.win ? 'rgba(129,195,90,.2)' : 'rgba(239,91,87,.2)',
-                        color: s.win ? 'var(--accent)' : 'var(--red)',
-                      }}
+                      className={`sa-session-dot ${s.win ? 'is-win' : 'is-loss'}`}
                     >
                       <Icon name={s.win ? 'check' : 'x'} size={12} />
                     </div>
@@ -623,30 +858,155 @@ export default function PuzzleTrainer() {
               </div>
             )}
 
-            {mode === 'retry' && (
-              <div className="tiny dim">Noch {retry.length} Aufgaben in der Wiederholungs-Queue.</div>
-            )}
+            {mode === 'retry' && <div className="tiny dim">Noch {retry.length} Aufgaben in der Wiederholungs-Queue.</div>}
           </div>
 
-          {/* Zug-Navigation */}
+          {/* Zug-Navigation (Desktop) */}
           <div className="board-controls desk-footer">
-            <button type="button" className="btn" onClick={() => pz.navigate('first')} disabled={pz.shownIndex <= 0} aria-label="Zum Anfang">
+            <Button onClick={() => pz.navigate('first')} disabled={pz.shownIndex <= 0} aria-label="Zum Anfang">
               <Icon name="first" />
-            </button>
-            <button type="button" className="btn" onClick={() => pz.navigate('prev')} disabled={pz.shownIndex <= 0} aria-label="Zug zurück">
+            </Button>
+            <Button onClick={() => pz.navigate('prev')} disabled={pz.shownIndex <= 0} aria-label="Zug zurück">
               <Icon name="left" />
-            </button>
-            <button type="button" className="btn" onClick={() => pz.navigate('next')} disabled={pz.shownIndex >= lastIndex} aria-label="Zug vor">
+            </Button>
+            <Button onClick={() => pz.navigate('next')} disabled={pz.shownIndex >= lastIndex} aria-label="Zug vor">
               <Icon name="right" />
-            </button>
-            <button type="button" className="btn" onClick={() => pz.navigate('last')} disabled={pz.shownIndex >= lastIndex} aria-label="Zum Ende">
+            </Button>
+            <Button onClick={() => pz.navigate('last')} disabled={pz.shownIndex >= lastIndex} aria-label="Zum Ende">
               <Icon name="last" />
-            </button>
+            </Button>
           </div>
         </div>
       </div>
 
-      {/* Mobiler KI-Tutor Drawer (< 1180px) */}
+      {/* Kompakte feste Aktionsleiste unten für Handy & Hochformat-iPad (< 1024 px): kein Scrollen */}
+      <div className="sa-mobile-dock" role="toolbar" aria-label="Taktik-Steuerung">
+        {!done ? (
+          <>
+            <div className="sa-dock-group">
+              <button
+                type="button"
+                className="sa-dock-btn"
+                onClick={pz.hint}
+                disabled={!canHint}
+                aria-label="Hinweis"
+                title="Hinweis"
+              >
+                <Icon name="bulb" size={20} />
+                <span className="sa-dock-label">Hinweis</span>
+                {pz.hintLevel > 0 && <span className="sa-dock-badge">{pz.hintLevel}/2</span>}
+              </button>
+              <button
+                type="button"
+                className="sa-dock-btn"
+                onClick={pz.showSolution}
+                disabled={!canSolve}
+                aria-label="Lösung zeigen"
+                title="Lösung zeigen"
+              >
+                <Icon name="eye" size={20} />
+                <span className="sa-dock-label">Lösung</span>
+              </button>
+            </div>
+            <div className="sa-dock-group">
+              <button
+                type="button"
+                className="sa-dock-btn is-ghost"
+                onClick={() => pz.navigate('prev')}
+                disabled={pz.shownIndex <= 0}
+                aria-label="Zug zurück"
+                title="Zug zurück"
+              >
+                <Icon name="left" size={20} />
+              </button>
+              <button
+                type="button"
+                className="sa-dock-btn is-ghost"
+                onClick={() => pz.navigate('next')}
+                disabled={pz.shownIndex >= lastIndex}
+                aria-label="Zug vor"
+                title="Zug vor"
+              >
+                <Icon name="right" size={20} />
+              </button>
+              <button
+                type="button"
+                className="sa-dock-btn is-ghost"
+                onClick={() => navigate(analysisUrl)}
+                disabled={!puzzle}
+                aria-label="Analysebrett"
+                title="Analysebrett"
+              >
+                <Icon name="chart" size={20} />
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="sa-dock-group">
+              <button
+                type="button"
+                className="sa-dock-btn is-ghost"
+                onClick={() => pz.navigate('prev')}
+                disabled={pz.shownIndex <= 0}
+                aria-label="Zug zurück"
+                title="Zug zurück"
+              >
+                <Icon name="left" size={20} />
+              </button>
+              <button
+                type="button"
+                className="sa-dock-btn is-ghost"
+                onClick={() => pz.navigate('next')}
+                disabled={pz.shownIndex >= lastIndex}
+                aria-label="Zug vor"
+                title="Zug vor"
+              >
+                <Icon name="right" size={20} />
+              </button>
+              {tutorUnlocked && (
+                <button
+                  type="button"
+                  className="sa-dock-btn"
+                  onClick={() => setTutorOpen(true)}
+                  aria-label="KI-Tutor"
+                  title="KI-Tutor"
+                >
+                  <Icon name="sparkle" size={20} />
+                  <span className="sa-dock-label">Tutor</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="sa-dock-btn"
+                onClick={() => navigate(analysisUrl)}
+                disabled={!puzzle}
+                aria-label="Analysebrett"
+                title="Analysebrett"
+              >
+                <Icon name="chart" size={20} />
+                <span className="sa-dock-label">Analyse</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              className="sa-dock-btn is-primary"
+              onClick={() => void loadNext()}
+              aria-label="Nächste Aufgabe"
+            >
+              <span>Weiter</span>
+              <Icon name="right" size={18} />
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* Zusatzfenster für Einstellungen, Modi & Aufgabe (Handy/Tablet) */}
+      <Dialog open={infoOpen} onClose={() => setInfoOpen(false)} title={`Taktik · ${modeLabel}`}>
+        {prefsContent}
+      </Dialog>
+
+      {/* KI-Tutor Drawer (Handy / iPad / schmale Fenster) */}
       {tutorUnlocked && (
         <TutorDrawer
           mode="drawer"

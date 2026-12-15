@@ -1,0 +1,71 @@
+/*
+ * Schachatelier – Domänen-Tokens (Präfix --sa-*)
+ * Fachliche Farben für Schachbrett, Zugbewertungen, Uhr, Bewertungsbalken und Tutor.
+ * Allgemeine Oberfläche, Text, Akzent und Status kommen aus Museion (src/design/css/tokens.css).
+ */
+
+:root {
+  /* Zugbewertungen (abgeleitet aus Museion-Statusfarben + schachtypischen Nuancen) */
+  --sa-brilliant: #4fd1c5;
+  --sa-great: var(--info);
+  --sa-best: var(--success);
+  --sa-excellent: color-mix(in srgb, var(--success) 82%, var(--info));
+  --sa-good: color-mix(in srgb, var(--success) 55%, var(--muted));
+  --sa-book: color-mix(in srgb, var(--warning) 72%, var(--muted));
+  --sa-inaccuracy: var(--warning);
+  --sa-mistake: color-mix(in srgb, var(--warning) 52%, var(--danger));
+  --sa-miss: color-mix(in srgb, var(--danger) 78%, var(--warning));
+  --sa-blunder: var(--danger);
+
+  /* Auszeichnungen, Serie, Aktivitäts-Heatmap */
+  --sa-gold: var(--warning);
+  --sa-gold-surface: var(--warning-surface);
+  --sa-flame: color-mix(in srgb, var(--warning) 62%, var(--danger));
+  --sa-heat-0: var(--surface-2);
+  --sa-heat-1: color-mix(in srgb, var(--accent) 24%, var(--surface));
+  --sa-heat-2: color-mix(in srgb, var(--accent) 54%, var(--surface));
+  --sa-heat-3: var(--accent);
+
+  /* Schachbrett-Overlays & Hilfen (Brettfarben selbst setzt src/lib/appearance.ts) */
+  --sa-board-shadow: 0 6px 24px color-mix(in srgb, var(--shadow-color) 90%, transparent);
+  --sa-board-move-dest: rgb(10 30 10 / 0.32);
+  --sa-board-move-hover: rgb(255 255 255 / 0.18);
+  --sa-board-premove-dest: rgb(20 30 85 / 0.45);
+  --sa-board-premove-sq: rgb(60 90 200 / 0.45);
+  --sa-board-check-inner: rgb(255 0 0 / 1);
+  --sa-board-check-mid: rgb(231 0 0 / 1);
+  --sa-board-check-outer: rgb(158 0 0 / 0);
+  --sa-board-hint: color-mix(in srgb, var(--info) 55%, transparent);
+  --sa-board-good: color-mix(in srgb, var(--success) 55%, transparent);
+  --sa-board-bad: color-mix(in srgb, var(--danger) 60%, transparent);
+  --sa-board-target: color-mix(in srgb, var(--warning) 95%, transparent);
+  --sa-board-promo-scrim: var(--scrim);
+  --sa-board-promo-bg: radial-gradient(#e8e8e8 25%, #9a9a9a 100%);
+  --sa-board-promo-bg-hover: radial-gradient(#ffffff 25%, var(--accent) 100%);
+
+  /* Bewertungsbalken & Spielerfarben (fachlich Weiß vs. Schwarz) */
+  --sa-side-white-bg: #eef0f2;
+  --sa-side-white-fg: #14171a;
+  --sa-side-black-bg: #262523;
+  --sa-side-black-fg: #f0f0ee;
+  --sa-eval-mid: color-mix(in srgb, var(--danger) 55%, transparent);
+
+  /* Schachuhr & Spieler-Uhr */
+  --sa-clock-active-bg: var(--sa-side-white-bg);
+  --sa-clock-active-fg: var(--sa-side-white-fg);
+  --sa-clock-low-bg: var(--danger);
+  --sa-clock-low-fg: #ffffff;
+  --sa-clock-warn-bg: var(--warning);
+  --sa-clock-warn-fg: #231600;
+
+  /* KI-Tutor-Flächen */
+  --sa-tutor-user-bg: color-mix(in srgb, var(--accent) 15%, var(--surface));
+  --sa-tutor-voice-bg: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+
+:root[data-scheme='light'] {
+  --sa-brilliant: #0f7d75;
+  --sa-board-shadow: 0 6px 22px color-mix(in srgb, var(--shadow-color) 85%, transparent);
+  --sa-tutor-user-bg: color-mix(in srgb, var(--accent) 11%, var(--surface));
+  --sa-tutor-voice-bg: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}

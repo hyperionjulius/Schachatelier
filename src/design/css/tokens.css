@@ -1,0 +1,205 @@
+/* Automatisch kopiert aus Designregeln/kit (Version 1.1.0) – nicht hier bearbeiten */
+/*
+ * Museion – Tokens (Quelle: Designregeln/kit/css/tokens.css)
+ * Farb-Tokens setzt theme/appearance.ts zur Laufzeit. Hier stehen die festen Tokens
+ * und die Varianten für Textgröße, Dichte, Ecken und Bewegung (data-Attribute an <html>).
+ * Nicht in der App bearbeiten – Änderungen nur in Designregeln/kit und dann per sync.mjs verteilen.
+ */
+:root {
+  /* Farben vor dem ersten Skriptlauf (verhindert weißes Aufblitzen im Dunkelmodus) */
+  --bg: #0f1114;
+  --surface: #16181c;
+  --surface-2: #1d2025;
+  --surface-3: #25292f;
+  --sidebar: #131518;
+  --input: #1b1e23;
+  --text: #f1f2f0;
+  --muted: #a3a9ae;
+  --border: #30353b;
+  --border-strong: #6b737b;
+  --focus: #a3e6c1;
+  --accent: #a3e6c1;
+  --accent-hover: #b4ebcc;
+  --accent-ink: #000000;
+  --accent-2: #b9a6f5;
+  --accent-wash: #1e2a25;
+  --accent-line: #5a7e6c;
+  --danger: #ff8b89;
+  --danger-surface: #33201f;
+  --danger-ink: #ff9c9a;
+  --warning: #f5cb79;
+  --warning-surface: #322b1d;
+  --warning-ink: #f6d08a;
+  --success: #8bdaa7;
+  --success-surface: #1e2c24;
+  --success-ink: #96ddb0;
+  --info: #8ec5ff;
+  --info-surface: #1f2a36;
+  --info-ink: #9ccdff;
+  --search-match: #2b3a33;
+  --search-match-ink: #f1f2f0;
+  --cover-start: #25302b;
+  --cover-end: #1f2326;
+  --cover-ink: #f1f2f0;
+  --scrim: rgb(0 0 0 / 0.6);
+  --on-media: #ffffff;
+  --media-scrim: rgb(0 0 0 / 0.62);
+  --shadow-color: rgb(0 0 0 / 0.48);
+
+  /* Schrift */
+  --font-sans: 'DM Sans Variable', 'DM Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Manrope Variable', 'Manrope', 'DM Sans Variable', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
+  --fs-xs: 0.75rem;      /* 12 px – Zeitstempel, Fußnoten */
+  --fs-sm: 0.8125rem;    /* 13 px – Metadaten */
+  --fs-label: 0.875rem;  /* 14 px – Beschriftungen, Knöpfe klein */
+  --fs-body: 1rem;       /* 16 px – Fließtext, Knöpfe */
+  --fs-lg: 1.125rem;     /* 18 px – Hervorgehobener Text, Kartentitel groß */
+  --fs-section: 1.3125rem; /* 21 px – Abschnittstitel (h2) */
+  --fs-title: 1.875rem;  /* 30 px – Seitentitel (h1) */
+  --fs-display: 2.5rem;  /* 40 px – Kopfbereich, große Zahlen */
+  --fw-regular: 400;
+  --fw-medium: 550;
+  --fw-semibold: 650;
+  --fw-bold: 750;
+  --fw-heavy: 800;
+  --lh-tight: 1.15;
+  --lh-snug: 1.3;
+  --lh-body: 1.5;
+  --tracking-title: -0.02em;
+  --tracking-caps: 0.06em;
+
+  /* Abstände – 4-px-Raster */
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-40: 40px;
+  --space-48: 48px;
+  --space-64: 64px;
+  /* Dichte-abhängige Abstände */
+  --row-pad: var(--space-12);
+  --card-pad: var(--space-16);
+  --section-gap: var(--space-32);
+  --grid-gap: var(--space-16);
+
+  /* Ecken */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+  --radius-button: var(--radius-pill);
+
+  /* Größen */
+  --touch: 44px;          /* Mindestgröße jedes Tippziels */
+  --control-sm: 32px;
+  --control: 40px;
+  --control-lg: 48px;
+  --icon-sm: 16px;
+  --icon: 20px;
+  --icon-lg: 24px;
+
+  /* Hülle */
+  --sidebar-w: 256px;
+  --tabbar-h: 56px;
+  --header-h: 52px;
+  --dock-h: 0px;          /* Höhe einer dauerhaften Leiste (z. B. Mini-Player), setzt die App */
+  --page-max: 1200px;
+  --page-narrow: 760px;
+  --page-wide: 1520px;
+  --page-pad: var(--space-16);
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+
+  /* Tiefe */
+  --shadow-1: 0 1px 2px var(--shadow-color), 0 4px 12px color-mix(in srgb, var(--shadow-color) 50%, transparent);
+  --shadow-2: 0 8px 24px var(--shadow-color);
+  --shadow-3: 0 18px 48px var(--shadow-color);
+  --shadow-accent: 0 6px 20px color-mix(in srgb, var(--accent) 30%, transparent);
+
+  /* Ebenen */
+  --z-sticky: 20;
+  --z-nav: 30;
+  --z-dock: 35;
+  --z-popover: 60;
+  --z-overlay: 90;
+  --z-dialog: 100;
+  --z-toast: 200;
+
+  /* Bewegung */
+  --motion-fast: 120ms;
+  --motion: 200ms;
+  --motion-slow: 320ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+
+  color-scheme: dark;
+}
+
+:root[data-scheme='light'] { color-scheme: light; }
+:root[data-scheme='dark'] { color-scheme: dark; }
+
+/* Textgröße: skaliert alle rem-Werte */
+:root[data-text-size='small'] { font-size: 93.75%; }
+:root[data-text-size='large'] { font-size: 112.5%; }
+:root[data-text-size='xlarge'] { font-size: 125%; }
+
+/* Dichte */
+:root[data-density='compact'] {
+  --row-pad: var(--space-8);
+  --card-pad: var(--space-12);
+  --section-gap: var(--space-24);
+  --grid-gap: var(--space-12);
+}
+:root[data-density='comfortable'] {
+  --row-pad: var(--space-16);
+  --card-pad: var(--space-20);
+  --section-gap: var(--space-40);
+  --grid-gap: var(--space-20);
+}
+
+/* Ecken */
+:root[data-corners='sharp'] {
+  --radius-sm: 3px;
+  --radius: 5px;
+  --radius-lg: 7px;
+  --radius-xl: 10px;
+  --radius-button: 6px;
+}
+:root[data-corners='soft'] {
+  --radius-sm: 8px;
+  --radius: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+}
+
+/* Seitenrand wächst mit der Fenstergröße */
+@media (min-width: 600px) { :root { --page-pad: var(--space-24); } }
+@media (min-width: 1024px) { :root { --page-pad: var(--space-32); } }
+
+/* Bewegung reduzieren: Geräteschalter und Systemeinstellung */
+:root[data-reduced-motion] *,
+:root[data-reduced-motion] *::before,
+:root[data-reduced-motion] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

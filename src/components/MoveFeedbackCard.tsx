@@ -1,4 +1,4 @@
-import Icon from './Icon';
+import { Button, Icon } from '../design/react/index.ts';
 import type { MoveFeedbackData, MoveQuality } from '../lib/moveFeedback';
 
 export interface MoveFeedbackCardProps {
@@ -12,10 +12,10 @@ export interface MoveFeedbackCardProps {
 }
 
 const QUALITY_BADGE: Record<MoveQuality, string> = {
-  good: 'green',
-  inaccuracy: 'gold',
-  mistake: 'gold',
-  blunder: 'red',
+  good: 'is-success',
+  inaccuracy: 'is-warning',
+  mistake: 'is-warning',
+  blunder: 'is-danger',
 };
 
 function fmtDePawns(cp: number): string {
@@ -38,7 +38,7 @@ export default function MoveFeedbackCard({
           <span className="small muted" style={{ fontWeight: 650 }}>
             Dein letzter Zug
           </span>
-          <span className="badge gray">Prüfe…</span>
+          <span className="badge">Prüfe…</span>
         </div>
         <p className="small dim" style={{ margin: '6px 0 0' }}>
           Stockfish bewertet deinen Zug…
@@ -101,17 +101,7 @@ export default function MoveFeedbackCard({
             Varianten vergleichen
           </summary>
 
-          <div
-            className="col"
-            style={{
-              marginTop: 6,
-              gap: 8,
-              padding: '8px 10px',
-              borderRadius: 6,
-              background: 'var(--bg-2)',
-              border: '1px solid var(--line)',
-            }}
-          >
+          <div className="col sa-feedback-lines">
             <div className="spread" style={{ gap: 8, alignItems: 'flex-start' }}>
               <div style={{ minWidth: 0 }}>
                 <div className="row" style={{ gap: 6 }}>
@@ -185,31 +175,23 @@ export default function MoveFeedbackCard({
       )}
 
       {/* Action buttons */}
-      <div className="row wrap" style={{ gap: 6, marginTop: 10 }}>
+      <div className="btn-row sa-mt-8">
         {isError && onRetryPosition && (
-          <button type="button" className="btn btn-primary btn-sm" onClick={onRetryPosition}>
-            <Icon name="target" size={13} />
+          <Button variant="primary" size="sm" icon="target" onClick={onRetryPosition}>
             Stellung selbst lösen
-          </button>
+          </Button>
         )}
 
         {onAskWhy && (
-          <button type="button" className="btn btn-sm" onClick={() => onAskWhy(feedback)}>
-            <Icon name="sparkle" size={13} />
+          <Button size="sm" icon="sparkle" onClick={() => onAskWhy(feedback)}>
             Warum?
-          </button>
+          </Button>
         )}
 
         {onDeeper && (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            disabled={deeperLoading}
-            onClick={onDeeper}
-          >
-            <Icon name="search" size={13} />
+          <Button variant="ghost" size="sm" icon="search" disabled={deeperLoading} onClick={onDeeper}>
             {deeperLoading ? 'Rechnet tiefer…' : 'Tiefer prüfen'}
-          </button>
+          </Button>
         )}
       </div>
     </div>

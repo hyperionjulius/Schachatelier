@@ -109,6 +109,9 @@ export const useLichess = create<LichessState>(() => ({
   live: EMPTY_LIVE,
 }));
 
+/** Verbunden und Konto geladen? */
+export const useLichessReady = () => useLichess((s) => s.phase === 'on' && s.valid !== false && !!s.account);
+
 /** Fair-Play-Sperre aktiv? (laufende Echtzeit-Partie auf Lichess) */
 export const useFairPlayLock = () => useLichess((s) => s.live.lock);
 
@@ -153,13 +156,32 @@ export async function refreshLichessStatus(fresh = false): Promise<void> {
   }
 }
 
+/**
+ * Ergebnis einer Aufgabe gewertet an Lichess melden. Die Aufgaben des Schachateliers stammen aus der
+ * Lichess-Datenbank und tragen deren IDs – Lichess wertet sie wie im eigenen Training.
+ */
+export async function reportPuzzleToLichess(id: string, win: boolean): Promise<{ diff: number | null; rating: number | null }> {
+  const r = await lichessApi.solvePuzzles('mix', [{ id, win, rated: true }]);
+  const round = r.rounds?.find((x) => x.id === id);
+  const diff = typeof round?.ratingDiff === 'number' ? round.ratingDiff : null;
+  const g = r.glicko;
+  const rating = g?.rating ? Math.round(g.rating) : null;
+  const acc = useLichess.getState().account;
+  if (acc && g && rating !== null) {
+    const old = acc.perfs.puzzle;
+    useLichess.setState({
+      account: { ...acc, perfs: { ...acc.perfs, puzzle: { games: (old?.games ?? 0) + 1, rating, rd: Math.round(g.deviation), prog: (old?.prog ?? 0) + (diff ?? 0), prov: g.provisional ?? old?.prov } } },
+    });
+  }
+  return { diff, rating };
+}
+
 export const lichessApi = {
   saveToken: (token: string) => api('/api/lichess/token', { body: { token } }),
   disconnect: (revoke: boolean) => api(`/api/lichess/token${revoke ? '?revoke=1' : ''}`, { method: 'DELETE' }),
   seek: (o: { time?: number; increment?: number; days?: number; rated: boolean; color?: string; ratingRange?: string }) => api<{ ok: boolean; correspondence?: boolean }>('/api/lichess/seek', { body: o }),
   cancelSeek: () => api('/api/lichess/seek', { method: 'DELETE' }),
   challenge: (o: { username: string; time?: number; increment?: number; days?: number; rated: boolean; color: string }) => api<{ ok: boolean; challenge?: ChallengeInfo }>('/api/lichess/challenge', { body: o }),
-  challengeAi: (o: { level: number; time?: number; increment?: number; days?: number; color: string }) => api<{ ok: boolean; gameId: string | null }>('/api/lichess/challenge/ai', { body: o }),
   challengeAction: (id: string, action: 'accept' | 'decline' | 'cancel') => api(`/api/lichess/challenge/${id}/${action}`, { body: {} }),
   move: (gameId: string, uci: string) => api(`/api/lichess/game/${gameId}/move`, { body: { uci } }),
   action: (gameId: string, action: 'resign' | 'abort' | 'claim-victory' | 'claim-draw') => api(`/api/lichess/game/${gameId}/${action}`, { body: {} }),
@@ -168,8 +190,6 @@ export const lichessApi = {
   chat: (gameId: string, text: string) => api(`/api/lichess/game/${gameId}/chat`, { body: { text } }),
   exportGame: (gameId: string) => api<{ ok: boolean; game: LichessExportGame }>(`/api/lichess/export/${gameId}`),
   playing: () => api<{ ok: boolean; nowPlaying: LiveGameInfo[] }>('/api/lichess/playing'),
-  puzzles: (angle: string, difficulty: string, nb = 10) =>
-    api<{ ok: boolean; puzzles: LichessPuzzleAndGame[] }>(`/api/lichess/puzzles?angle=${encodeURIComponent(angle)}&difficulty=${difficulty}&nb=${nb}`),
   solvePuzzles: (angle: string, solutions: { id: string; win: boolean; rated: boolean }[]) =>
     api<{ ok: boolean; rounds?: { id: string; win: boolean; ratingDiff: number }[]; glicko?: { rating: number; deviation: number; provisional?: boolean } }>('/api/lichess/puzzles/solve', {
       body: { angle, solutions },
@@ -196,11 +216,6 @@ export interface LichessExportGame {
   opening?: { name: string };
   initialFen?: string;
   clock?: { initial: number; increment: number };
-}
-
-export interface LichessPuzzleAndGame {
-  game: { id: string; pgn: string; clock?: string; perf?: { key: string; name: string }; rated?: boolean; players: { color: string; name: string; rating: number }[] };
-  puzzle: { id: string; rating: number; plays: number; solution: string[]; themes: string[]; initialPly: number };
 }
 
 // ---------- Live-Ereignisse ----------

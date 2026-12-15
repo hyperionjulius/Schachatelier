@@ -172,51 +172,68 @@ describe('Geräte-Sync', () => {
     await d.sync.startSync();
     expect(d.sync.useSync.getState().available).toBe(false);
   });
-});
 
-describe('Darstellung: Zwei-Achsen-Palette und Migration', () => {
-  it('ältere Ein-Achsen-Themes werden auf Erscheinungsbild + Preset abgebildet', async () => {
-    const { normalizeState } = await import('../src/lib/store');
-    const pick = (uiTheme: string, extra: Record<string, unknown> = {}) => {
-      const s = normalizeState({ settings: { uiTheme, ...extra } } as never).settings;
-      return [s.colorScheme, s.uiTheme];
+  it('ausgeblendete Partie wandert in unterbrochene Partien, kommt beim Sync nicht zurück und endgültiges Löschen bleibt bestehen', async () => {
+    const pc = await device({});
+    const g = {
+      id: 'gpaused1',
+      botId: 'lina',
+      botElo: 950,
+      userColor: 'white' as const,
+      tc: 'none',
+      assist: true,
+      startFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      sans: ['e4', 'e5'],
+      updatedAt: Date.now(),
     };
-    expect(pick('system')).toEqual(['system', 'atelier']);
-    expect(pick('paper')).toEqual(['light', 'papier']);
-    expect(pick('sand')).toEqual(['light', 'papier']);
-    expect(pick('slate')).toEqual(['dark', 'nacht']);
-    expect(pick('midnight')).toEqual(['dark', 'nacht']);
-    expect(pick('forest')).toEqual(['dark', 'atelier']);
-    expect(pick('ozean', { colorScheme: 'light' })).toEqual(['light', 'ozean']);
-    expect(pick('unbekannt')).toEqual(['dark', 'atelier']);
-    const s = normalizeState({ settings: { customAccent: '#ABCDEF', accent: 'nope' } } as never).settings;
-    expect(s.customAccent).toBe('#abcdef');
-    expect(s.accent).toBe('preset');
-    expect(normalizeState({ settings: { customAccent: 'red' } } as never).settings.customAccent).toBeNull();
+    pc.store.useStore.getState().setActiveGame(g);
+    await pc.sync.startSync();
+    await pc.sync.syncNow();
+    const pcStorage = pc.snapshot();
+
+    // Handy blendet die Partie über × aus
+    const phone = await device({});
+    await phone.sync.startSync();
+    expect(phone.store.useStore.getState().activeGame?.id).toBe('gpaused1');
+    await tick();
+    phone.store.useStore.getState().dismissActiveGame();
+    expect(phone.store.useStore.getState().activeGame).toBeNull();
+    expect(phone.store.useStore.getState().pausedGames.map((p) => p.id)).toContain('gpaused1');
+    await phone.sync.syncNow();
+
+    // PC synchronisiert: Banner bleibt weg, Partie ist unter pausierten Partien
+    const pc2 = await device(pcStorage);
+    await pc2.sync.startSync();
+    expect(pc2.store.useStore.getState().activeGame).toBeNull();
+    expect(pc2.store.useStore.getState().pausedGames.map((p) => p.id)).toContain('gpaused1');
+
+    // Endgültiges Löschen unter „Meine Partien“ entfernt sie dauerhaft
+    await tick();
+    pc2.store.useStore.getState().deletePausedGame('gpaused1');
+    expect(pc2.store.useStore.getState().pausedGames.map((p) => p.id)).not.toContain('gpaused1');
+    await pc2.sync.syncNow();
+
+    await phone.sync.syncNow();
+    expect(phone.store.useStore.getState().activeGame).toBeNull();
+    expect(phone.store.useStore.getState().pausedGames.map((p) => p.id)).not.toContain('gpaused1');
   });
 
-  it('jede Kombination hält ≥ 4,5:1 für Text/Akzent und ≥ 3:1 für Bediengrenzen', async () => {
-    const { ACCENT_SWATCHES, UI_PRESETS, accentSeed, contrastRatio, derivePalette } = await import('../src/lib/appearance');
-    const surfaces = ['--bg', '--bg-2', '--panel', '--panel-2', '--panel-3', '--surface-composer'];
-    const accents = ['preset', ...ACCENT_SWATCHES.map((a) => a.id)] as const;
-    const customs = [null, '#ffff00', '#000080', '#808080'];
-    for (const preset of UI_PRESETS) {
-      for (const scheme of ['light', 'dark'] as const) {
-        for (const accent of accents) {
-          for (const custom of customs) {
-            const p = derivePalette(preset.id, scheme, accentSeed(preset.id, scheme, accent, custom)) as Record<string, `#${string}`>;
-            for (const bg of surfaces) {
-              for (const fg of ['--text', '--text-2', '--text-3', '--accent', '--gold', '--red', '--blue', '--blunder']) {
-                expect(contrastRatio(p[fg], p[bg]), `${preset.id}/${scheme}/${accent}/${custom}: ${fg} auf ${bg}`).toBeGreaterThanOrEqual(4.5);
-              }
-              expect(contrastRatio(p['--control-border'], p[bg])).toBeGreaterThanOrEqual(3);
-            }
-            expect(contrastRatio(p['--accent'], p['--accent-soft'])).toBeGreaterThanOrEqual(4.5);
-            expect(contrastRatio(p['--accent-ink'], p['--accent'])).toBeGreaterThanOrEqual(4.5);
-            expect(contrastRatio(p['--accent-ink'], p['--accent-2'])).toBeGreaterThanOrEqual(4.5);
-          }
-        }
-      }
-    }
+  it('Eröffnungs-Schnellzugriff merkt Kurse vor und entfernt sie per × dauerhaft über Sync', async () => {
+    const pc = await device({});
+    pc.store.useStore.getState().markCourseLearning('italienisch');
+    expect(pc.store.useStore.getState().learningCourseIds).toContain('italienisch');
+    await pc.sync.startSync();
+    await pc.sync.syncNow();
+
+    const phone = await device({});
+    await phone.sync.startSync();
+    expect(phone.store.useStore.getState().learningCourseIds).toContain('italienisch');
+    await tick();
+    phone.store.useStore.getState().dismissLearningCourse('italienisch');
+    expect(phone.store.useStore.getState().dismissedLearningCourseIds).toContain('italienisch');
+    await phone.sync.syncNow();
+
+    await pc.sync.syncNow();
+    expect(pc.store.useStore.getState().dismissedLearningCourseIds).toContain('italienisch');
   });
 });

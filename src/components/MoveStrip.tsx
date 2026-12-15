@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import Icon from './Icon';
+import { Button, IconButton } from '../design/react/index.ts';
 import { formatSan } from '../lib/chess';
 import { useStore } from '../lib/store';
 
@@ -42,9 +42,7 @@ export default function MoveStrip({
   return (
     <div className={`move-strip ${className}`}>
       {arrows && (
-        <button className="btn btn-sm btn-icon" onClick={() => onSelect(shown - 1)} disabled={shown <= 0} aria-label="Zurück">
-          <Icon name="left" />
-        </button>
+        <IconButton icon="left" label="Zug zurück" size="sm" onClick={() => onSelect(shown - 1)} disabled={shown <= 0} />
       )}
       <div className="move-strip-list" ref={ref}>
         {sans.map((s, i) => {
@@ -61,14 +59,12 @@ export default function MoveStrip({
         {!sans.length && <span className="tiny dim">Noch keine Züge</span>}
       </div>
       {arrows && (
-        <button className="btn btn-sm btn-icon" onClick={() => onSelect(shown + 1)} disabled={shown >= last} aria-label="Vor">
-          <Icon name="right" />
-        </button>
+        <IconButton icon="right" label="Zug vor" size="sm" onClick={() => onSelect(shown + 1)} disabled={shown >= last} />
       )}
       {live && shown < last && (
-        <button className="btn btn-sm btn-blue" onClick={() => onSelect(last)}>
+        <Button size="sm" variant="primary" onClick={() => onSelect(last)}>
           Live
-        </button>
+        </Button>
       )}
     </div>
   );

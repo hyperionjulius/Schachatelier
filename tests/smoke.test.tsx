@@ -72,8 +72,9 @@ afterEach(async () => {
   document.body.innerHTML = '';
 });
 
-async function visit(hash: string, ms = 400) {
-  window.location.hash = hash;
+async function visit(route: string, ms = 400) {
+  const { navigate } = await import('../src/design/react/index.ts');
+  navigate(route, { replace: true });
   const { default: App } = await import('../src/App');
   const el = document.createElement('div');
   document.body.appendChild(el);
@@ -94,9 +95,10 @@ const ROUTES = [
   '/openings-train?course=caro-kann&mode=review', '/explorer', '/repertoire/new', '/play',
   '/play/coach?color=white&tc=5+3&assist=1', '/play/lina?color=black&tc=none&assist=0', '/play/coach?course=london',
   '/games', '/analysis', '/analysis?fen=r1bqkbnr%2Fpppp1ppp%2F2n5%2F4p3%2F4P3%2F5N2%2FPPPP1PPP%2FRNBQKB1R%20w%20KQkq%20-%202%203',
-  '/endgames', '/endgames/kq-k', '/endgames/square', '/profile', '/path', '/settings', '/einstellungen', '/einstellungen/darstellung', '/einstellungen/daten',
+  '/endgames', '/endgames/kq-k', '/endgames/square', '/profile', '/path', '/mehr',
+  '/einstellungen', '/einstellungen/darstellung', '/einstellungen/schachbrett', '/settings',
   '/local', '/clock', '/import', '/blindfold', '/play/lina?color=white&tc=5%2B3&assist=1',
-  '/lichess', '/lichess/puzzles', '/lichess/tv', '/lichess/game/abcdefgh',
+  '/lichess', '/lichess/tv', '/lichess/game/abcdefgh',
 ];
 
 describe('SelfChess Rauchtest', () => {
@@ -189,14 +191,17 @@ describe('SelfChess Rauchtest', () => {
     expect(opp.deviation?.byUser).toBe(false);
   });
 
-  it('Lichess-Aufgabe wird umgerechnet', async () => {
-    const { lichessToPuzzle } = await import('../src/pages/LichessPuzzles');
-    const p = lichessToPuzzle({
-      game: { id: 'g', pgn: 'e4 e5 Nf3 Nc6 Bc4 Nd4', players: [] },
-      puzzle: { id: 'p1', rating: 1200, plays: 1, solution: ['f3e5', 'd8g5'], themes: ['fork'], initialPly: 5 },
-    });
-    expect(p?.moves).toEqual(['c6d4', 'f3e5', 'd8g5']);
-    expect(p?.fen.split(' ')[1]).toBe('b');
+  it('Kurs wird als Lichess-Studie in Kapitel zerlegt', async () => {
+    const { courseChapters } = await import('../src/components/LichessStudyExport');
+    const { findCourse } = await import('../src/lib/openings');
+    const c = findCourse('italienisch')!;
+    const all = courseChapters(c, false, () => false);
+    expect(all.length).toBe(c.lines.length);
+    expect(all[0].pgn).toMatch(/^\[Event "/);
+    expect(all[0].pgn).toMatch(/1\. e4/);
+    expect(all[0].orientation).toBe(c.side);
+    expect(courseChapters(c, true, () => false)).toHaveLength(0);
+    expect(courseChapters(c, true, (id) => id === c.lines[0].id)).toHaveLength(1);
   });
 
   it('Aufgabe wird gewertet', async () => {
@@ -205,5 +210,172 @@ describe('SelfChess Rauchtest', () => {
     const res = useStore.getState().recordPuzzle({ id: 'x1', fen: '', moves: [], rating: 1500, themes: ['fork'], openings: [] }, true, true);
     expect(res.after).toBeGreaterThan(before);
     expect(useStore.getState().themeStats.fork.win).toBe(1);
+  });
+
+  it('Alte Darstellungs-Einstellungen werden nach Museion migriert', async () => {
+    const { migrateLegacyAppearance } = await import('../src/app/appearance');
+    expect(migrateLegacyAppearance(null)).toBeNull();
+    expect(
+      migrateLegacyAppearance({
+        uiTheme: 'paper',
+        accent: 'ocean',
+        uiFont: 'serif',
+        uiScale: 108,
+        density: 'spacious',
+        radius: 'sharp',
+        reducedMotion: true,
+      }),
+    ).toEqual({
+      theme: 'papier',
+      scheme: 'light',
+      accent: 'ozean',
+      font: 'serif',
+      textSize: 'large',
+      density: 'comfortable',
+      corners: 'sharp',
+      reducedMotion: true,
+    });
+    expect(migrateLegacyAppearance({ uiTheme: 'atelier', accent: 'sage' })).toEqual({
+      theme: 'atelier',
+      scheme: 'dark',
+      accent: 'theme',
+    });
+  });
+
+  it('Seitenleiste und Studio-Panels lassen sich einklappen und mobil gibt es eine feste Aktionsleiste', async () => {
+    const el = await visit('/puzzles/train');
+    const shell = el.querySelector('.app-shell');
+    expect(shell).not.toBeNull();
+    const collapseSidebarBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Seitenleiste einklappen"]');
+    expect(collapseSidebarBtn).not.toBeNull();
+    await act(async () => {
+      collapseSidebarBtn!.click();
+    });
+    expect(shell!.hasAttribute('data-sidebar-collapsed')).toBe(true);
+    const reopenSidebarBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Seitenleiste einblenden"]');
+    expect(reopenSidebarBtn).not.toBeNull();
+    await act(async () => {
+      reopenSidebarBtn!.click();
+    });
+    expect(shell!.hasAttribute('data-sidebar-collapsed')).toBe(false);
+
+    const desk = el.querySelector('.desk');
+    expect(desk).not.toBeNull();
+    const collapsePanelBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Steuerleiste einklappen"]');
+    expect(collapsePanelBtn).not.toBeNull();
+    await act(async () => {
+      collapsePanelBtn!.click();
+    });
+    expect(desk!.hasAttribute('data-panel-collapsed')).toBe(true);
+
+    const dock = el.querySelector('.sa-mobile-dock');
+    expect(dock).not.toBeNull();
+    expect(dock!.querySelector('button[aria-label="Hinweis"]')).not.toBeNull();
+    expect(dock!.querySelector('button[aria-label="Lösung zeigen"]')).not.toBeNull();
+    expect(errors).toEqual([]);
+  });
+
+  it('usePuzzle behält usedHint über mehrzügige Aufgaben bei', async () => {
+    const { usePuzzle } = await import('../src/components/usePuzzle');
+    const results: { win: boolean; usedHint: boolean }[] = [];
+    let latest: ReturnType<typeof usePuzzle> | null = null;
+    const multiMovePuzzle = {
+      id: 'multi-hint-test',
+      fen: '6k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 1',
+      // Schwarz spielt h7-h6, Weiß spielt d1-d8+, Schwarz spielt g8-h7, Weiß spielt d8-h8#? Nein, nehmen wir eine echte 2-Zug-Folge:
+      // g8h7 ist legal, dann d8d7 etc.
+      moves: ['h7h6', 'd1d8', 'g8h7', 'd8d7'],
+      rating: 1200,
+      themes: ['fork'],
+      openings: [],
+    };
+    function Harness() {
+      latest = usePuzzle(multiMovePuzzle, {
+        startDelay: 10,
+        replyDelay: 10,
+        onResult: (win, usedHint) => results.push({ win, usedHint }),
+      });
+      return null;
+    }
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    await act(async () => {
+      root = createRoot(el);
+      root.render(<Harness />);
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    expect(latest!.status).toBe('playing');
+    await act(async () => {
+      latest!.hint();
+    });
+    await act(async () => {
+      latest!.onMove('d1', 'd8');
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    await act(async () => {
+      latest!.onMove('d8', 'd7');
+    });
+    expect(latest!.status).toBe('solved');
+    expect(results).toEqual([{ win: true, usedHint: true }]);
+    expect(errors).toEqual([]);
+  });
+
+  it('Verlassen von Taktik entfernt Fokus-Lock und ausgeblendete Partie bleibt in Meine Partien', async () => {
+    const { navigate } = await import('../src/design/react/index.ts');
+    const { useStore } = await import('../src/lib/store');
+    const el = await visit('/puzzles/train', 300);
+    expect(el.querySelector('.app-shell')?.hasAttribute('data-focus')).toBe(true);
+    expect(el.querySelector('.page-studio')).not.toBeNull();
+
+    // Wechsel zurück auf Startseite: Fokus und preserved .page-studio müssen sauber weg sein
+    await act(async () => {
+      navigate('/');
+      await new Promise((r) => setTimeout(r, 150));
+    });
+    expect(el.querySelector('.app-shell')?.hasAttribute('data-focus')).toBe(false);
+    expect(el.querySelector('.page-studio')).toBeNull();
+
+    // Ausgeblendete Partie verschwindet aus dem Banner und taucht unter /games auf
+    await act(async () => {
+      useStore.getState().setActiveGame({
+        id: 'gdismiss',
+        botId: 'lina',
+        botElo: 950,
+        userColor: 'white',
+        tc: 'none',
+        assist: true,
+        startFen: new Chess().fen(),
+        sans: ['e4', 'e5'],
+        updatedAt: Date.now(),
+      });
+      useStore.getState().dismissActiveGame();
+      navigate('/games');
+      await new Promise((r) => setTimeout(r, 150));
+    });
+    expect(useStore.getState().activeGame).toBeNull();
+    expect(el.textContent).toContain('Unterbrochene Partien');
+    expect(el.textContent).toContain('Lina');
+
+    // Endgültig löschen entfernt sie vollständig
+    await act(async () => {
+      useStore.getState().deletePausedGame('gdismiss');
+      await new Promise((r) => setTimeout(r, 100));
+    });
+    expect(useStore.getState().pausedGames.some((g) => g.id === 'gdismiss')).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
+  it('Zen-Modus klappt alle Leisten ein und stellt vorherigen Stand wieder her', async () => {
+    const layout = await import('../src/lib/useBoardLayout');
+    if (layout.isZenState()) layout.toggleZenLayout();
+    expect(layout.isZenState()).toBe(false);
+    layout.toggleZenLayout();
+    expect(layout.isZenState()).toBe(true);
+    layout.toggleZenLayout();
+    expect(layout.isZenState()).toBe(false);
   });
 });

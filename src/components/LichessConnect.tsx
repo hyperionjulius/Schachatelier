@@ -1,9 +1,7 @@
 // Bausteine rund um das Lichess-Konto: Verbinden/Trennen, Wertungsübersicht, Wertungsverlauf.
 import { useEffect, useMemo, useState } from 'react';
-import Icon from './Icon';
-import { toast } from './ui';
-import { navigate } from '../lib/router';
-import { PERF_LABEL, TOKEN_CREATE_URL, lichessApi, syncLichess, useLichess, type LichessAccount } from '../lib/lichess';
+import { Button, Icon, Spinner, navigate, toast } from '../design/react/index.ts';
+import { PERF_LABEL, TOKEN_CREATE_URL, lichessApi, syncLichess, useLichess, useLichessReady, type LichessAccount } from '../lib/lichess';
 
 /** Verbinden per Lichess-Anmeldung (OAuth) oder persönlichem Token */
 export function LichessConnectCard({ compact = false }: { compact?: boolean }) {
@@ -33,59 +31,58 @@ export function LichessConnectCard({ compact = false }: { compact?: boolean }) {
       await lichessApi.saveToken(t);
       setToken('');
       await syncLichess(true);
-      toast({ icon: '✓', title: 'Lichess verbunden' });
+      toast({ icon: 'checkCircle', title: 'Lichess verbunden' });
     } catch (e) {
-      toast({ icon: '!', title: 'Token nicht gespeichert', text: (e as Error).message });
+      toast({ icon: 'alert', tone: 'danger', title: 'Token nicht gespeichert', text: (e as Error).message });
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="card col" style={{ gap: 12 }}>
+    <div className="card stack">
       {!compact && (
-        <div className="row" style={{ gap: 12 }}>
-          <div className="icon-box" style={{ width: 44, height: 44, borderRadius: 12, display: 'grid', placeItems: 'center', background: 'var(--panel-2)', border: '1px solid var(--line-2)' }}>
+        <div className="cluster">
+          <div className="list-lead is-accent">
             <Icon name="link" size={20} />
           </div>
-          <div>
-            <h2 style={{ fontSize: 19 }}>Mit Lichess verbinden</h2>
-            <p className="small muted">Dann kannst du hier echte Partien spielen, Freunde herausfordern, gewertete Lichess-Aufgaben lösen und Repertoires als Studie exportieren.</p>
+          <div className="grow">
+            <h3>Mit Lichess verbinden</h3>
+            <p className="text-sm muted">Dann spielst du hier echte Partien gegen Gegner und Freunde, siehst überall deine Lichess-Wertung, Aufgaben im Training zählen für deine Lichess-Aufgabenwertung und Kurse lassen sich als Studie exportieren.</p>
           </div>
         </div>
       )}
       {valid === false && error && (
-        <div className="feedback bad">
-          <div className="icon">!</div>
-          <div>
-            <p style={{ color: 'var(--text)' }}>{error}</p>
-          </div>
+        <div className="notice is-danger">
+          <Icon name="alert" size={20} />
+          <div className="notice-body">{error}</div>
         </div>
       )}
       <a className="btn btn-primary btn-lg" href="/api/lichess/oauth/start">
-        <Icon name="link" /> Bei Lichess anmelden
+        <Icon name="link" size={20} />
+        <span>Bei Lichess anmelden</span>
       </a>
-      <p className="tiny dim">
+      <p className="text-xs muted">
         Du wirst zu lichess.org weitergeleitet und bestätigst dort die Berechtigungen. Kein Passwort landet im Schachatelier – nur ein Zugangsschlüssel, verschlüsselt auf deinem Server.
       </p>
       {!showToken ? (
-        <button className="btn btn-ghost btn-sm" onClick={() => setShowToken(true)}>
+        <Button variant="ghost" size="sm" onClick={() => setShowToken(true)}>
           Stattdessen persönlichen Token eintragen
-        </button>
+        </Button>
       ) : (
-        <div className="col" style={{ gap: 8 }}>
-          <div className="small">
+        <div className="stack">
+          <div className="text-sm">
             1.{' '}
-            <a href={TOKEN_CREATE_URL} target="_blank" rel="noreferrer">
+            <a className="text-link" href={TOKEN_CREATE_URL} target="_blank" rel="noreferrer">
               Token auf Lichess erstellen
             </a>{' '}
             (die nötigen Rechte sind schon angehakt) · 2. hier einfügen:
           </div>
-          <div className="row" style={{ gap: 6 }}>
+          <div className="cluster">
             <input className="input grow" type="password" placeholder="lip_…" value={token} onChange={(e) => setToken(e.target.value)} />
-            <button className="btn" onClick={() => void saveToken()} disabled={!token.trim() || busy}>
-              {busy ? <span className="spinner" /> : 'Speichern'}
-            </button>
+            <Button onClick={() => void saveToken()} disabled={!token.trim() || busy}>
+              {busy ? <Spinner /> : 'Speichern'}
+            </Button>
           </div>
         </div>
       )}
@@ -174,7 +171,7 @@ export function LichessRatingChart({ username, perf }: { username: string; perf:
   return (
     <div>
       <svg viewBox={`0 0 ${w} ${h}`} width="100%" height={h} preserveAspectRatio="none" role="img" aria-label={`Wertungsverlauf ${PERF_LABEL[perf] ?? perf}`}>
-        <path d={`${path} L${x(last.t)},${h} L${x(t0)},${h} Z`} fill="var(--accent-soft)" stroke="none" />
+        <path d={`${path} L${x(last.t)},${h} L${x(t0)},${h} Z`} fill="var(--accent-wash)" stroke="none" />
         <path d={path} fill="none" stroke="var(--accent)" strokeWidth={2} vectorEffect="non-scaling-stroke" />
       </svg>
       <div className="spread tiny dim">
@@ -188,36 +185,78 @@ export function LichessRatingChart({ username, perf }: { username: string; perf:
   );
 }
 
-/** Kompakte Karte für die Startseite */
+const GAME_PERFS = ['rapid', 'blitz', 'classical', 'correspondence', 'bullet'];
+
+/** Die wichtigsten Spielarten: die meistgespielten, sonst Schnellschach/Blitz/Klassisch */
+export function mainPerfs(account: LichessAccount, n = 3): string[] {
+  const played = GAME_PERFS.filter((k) => (account.perfs?.[k]?.games ?? 0) > 0).sort((a, b) => account.perfs[b].games - account.perfs[a].games);
+  return (played.length ? played : ['rapid', 'blitz', 'classical']).slice(0, n);
+}
+
+function ratingText(p: { rating: number; prov?: boolean } | undefined) {
+  return p ? `${p.rating}${p.prov ? '?' : ''}` : '–';
+}
+
+/** Kleine Wertungsleiste (z. B. im Kopf von „Spielen“); führt in den Lichess-Bereich */
+export function LichessRatingPill({ withPuzzle = false }: { withPuzzle?: boolean }) {
+  const ready = useLichessReady();
+  const account = useLichess((s) => s.account);
+  if (!ready || !account) return null;
+  const keys = [...mainPerfs(account), ...(withPuzzle ? ['puzzle'] : [])];
+  return (
+    <div
+      className="kpi-strip sa-clickable"
+      onClick={() => navigate('/lichess')}
+      title={`Lichess-Wertungen von ${account.username} – „?“ = noch vorläufig`}
+    >
+      {keys.map((k) => (
+        <div key={k} className="stat">
+          <span className="l">Lichess {PERF_LABEL[k]}</span>
+          <span className="v">{ratingText(account.perfs?.[k])}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Karte für Startseite und Profil */
 export function LichessSummaryCard() {
-  const phase = useLichess((s) => s.phase);
+  const ready = useLichessReady();
   const account = useLichess((s) => s.account);
   const games = useLichess((s) => s.live.games);
   const challenges = useLichess((s) => s.live.challenges);
-  if (phase !== 'on' || !account) return null;
+  if (!ready || !account) return null;
   const myTurn = games.filter((g) => g.isMyTurn).length;
   const incoming = challenges.filter((c) => c.direction === 'in').length;
   const p = account.perfs ?? {};
+  const keys = [...mainPerfs(account), 'puzzle'];
   return (
-    <section className="block">
-      <div className="block-head">
-        <h2>Lichess · {account.username}</h2>
-        <span className="row" style={{ gap: 6 }}>
-          {myTurn > 0 && <span className="badge green">{myTurn} am Zug</span>}
-          {incoming > 0 && <span className="badge gold">{incoming} Herausforderung{incoming > 1 ? 'en' : ''}</span>}
-          {games.length > 0 && !myTurn && <span className="meta">{games.length} läuft</span>}
-        </span>
+    <div className="card" style={{ cursor: 'pointer' }} onClick={() => navigate('/lichess')}>
+      <div className="spread" style={{ marginBottom: 10 }}>
+        <div className="row" style={{ gap: 8 }}>
+          <Icon name="globe" size={16} style={{ color: 'var(--accent)' }} />
+          <b>Lichess · {account.username}</b>
+        </div>
+        <div className="row" style={{ gap: 6 }}>
+          {myTurn > 0 && <span className="badge is-success">{myTurn} am Zug</span>}
+          {incoming > 0 && <span className="badge is-warning">{incoming} Herausforderung{incoming > 1 ? 'en' : ''}</span>}
+          {games.length > 0 && !myTurn && <span className="badge">{games.length} läuft</span>}
+        </div>
       </div>
-      <div className="stat-row block-body" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
-        {(['blitz', 'rapid', 'classical', 'puzzle'] as const).map((k) => (
-          <button key={k} type="button" className="stat" onClick={() => navigate('/lichess')}>
+      <div className="row wrap" style={{ gap: 18 }}>
+        {keys.map((k) => (
+          <div key={k} className="stat">
             <span className="l">{PERF_LABEL[k]}</span>
-            <span className="v" style={{ fontSize: 18 }}>
-              {p[k]?.rating ?? '–'}
+            <span className="v" style={{ fontSize: 20 }}>
+              {ratingText(p[k])}
             </span>
-          </button>
+            <span className={`d ${p[k]?.prog ? (p[k].prog > 0 ? 'up' : 'down') : 'dim'}`}>
+              {p[k]?.prog ? `${p[k].prog > 0 ? '+' : '−'}${Math.abs(p[k].prog)}` : `${p[k]?.games ?? 0} ${k === 'puzzle' ? 'Aufgaben' : 'Partien'}`}
+            </span>
+          </div>
         ))}
       </div>
-    </section>
+      {keys.every((k) => !p[k]?.games) && <div className="tiny dim" style={{ marginTop: 8 }}>„?“ = vorläufig – Lichess stellt die Wertung in den ersten gewerteten Partien ein.</div>}
+    </div>
   );
 }

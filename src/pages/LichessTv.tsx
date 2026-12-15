@@ -1,25 +1,26 @@
 // Lichess-TV: Top-Partien live mitverfolgen – mit lokaler Stockfish-Bewertung und Sprachkommentar.
 // Zuschauen ist kein Mitspielen, daher ist Analyse hier erlaubt.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
+import { Dialog, Icon, IconButton, Page, PageHeader, Seg, Spinner, Switch, back } from '../design/react/index.ts';
 import Board from '../components/Board';
-import Icon from '../components/Icon';
-import { EvalBar, Seg, Toggle } from '../components/ui';
+import { EvalBar } from '../components/ui';
 import { formatEval, getEngine, lineToCp, type EngineLine } from '../lib/engine';
 import { formatSan, uciLineToSan, type Color } from '../lib/chess';
 import { spokenChess } from '../lib/moveFeedback';
 import { moveSound } from '../lib/sound';
 import { useStore } from '../lib/store';
+import { useBoardLayout } from '../lib/useBoardLayout';
 import { normalizeCastling } from '../lib/lichess';
 import { speak } from '../lib/voiceMoves';
 
 const CHANNELS = [
-  { v: 'best', l: 'Top' },
-  { v: 'blitz', l: 'Blitz' },
-  { v: 'rapid', l: 'Schnell' },
-  { v: 'classical', l: 'Klassisch' },
-  { v: 'bullet', l: 'Bullet' },
-  { v: 'bot', l: 'Bots' },
+  { value: 'best', label: 'Top' },
+  { value: 'blitz', label: 'Blitz' },
+  { value: 'rapid', label: 'Schnell' },
+  { value: 'classical', label: 'Klassisch' },
+  { value: 'bullet', label: 'Bullet' },
+  { value: 'bot', label: 'Bots' },
 ];
 
 interface FeedPlayer {
@@ -34,8 +35,37 @@ function fmt(sec: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+function TvPlayerStrip({
+  color,
+  player,
+  seconds,
+  active,
+}: {
+  color: Color;
+  player: FeedPlayer | undefined;
+  seconds: number | null;
+  active: boolean;
+}) {
+  return (
+    <div className="player-strip">
+      <div className={`avatar ${color === 'white' ? 'sa-side-w' : 'sa-side-b'}`}>
+        {color === 'white' ? '♔' : '♚'}
+      </div>
+      <div className="grow sa-min-0">
+        <span className="name sa-ellipsis">
+          {player?.user?.title ? <span className="text-warning">{player.user.title} </span> : null}
+          {player?.user?.name ?? '…'}
+        </span>{' '}
+        {player?.rating ? <span className="sub num">({player.rating})</span> : null}
+      </div>
+      {seconds !== null && <div className={`clock ${active ? 'active' : ''}`}>{fmt(seconds)}</div>}
+    </div>
+  );
+}
+
 export default function LichessTv() {
   const notation = useStore((s) => s.settings.notation);
+  const { panelCollapsed, togglePanel } = useBoardLayout();
   const [channel, setChannel] = useState('best');
   const [gameId, setGameId] = useState<string | null>(null);
   const [players, setPlayers] = useState<FeedPlayer[]>([]);
@@ -49,11 +79,14 @@ export default function LichessTv() {
   const [voice, setVoice] = useState(false);
   const [notes, setNotes] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [optsOpen, setOptsOpen] = useState(false);
   const [, setTick] = useState(0);
   const prevFen = useRef<string | null>(null);
   const prevCp = useRef<number | null>(null);
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
+  const analyzeId = useId();
+  const voiceId = useId();
 
   // Live-Übertragung
   useEffect(() => {
@@ -166,96 +199,150 @@ export default function LichessTv() {
   const top: Color = orientation === 'white' ? 'black' : 'white';
   const bestSan = line && fen ? uciLineToSan(fen, line.pv, 6) : [];
 
-  const Strip = ({ color }: { color: Color }) => {
-    const pl = p(color);
-    const t = left(color);
-    return (
-      <div className="player-strip">
-        <div className="avatar" style={{ background: color === 'white' ? '#e9ebee' : '#15171c', color: color === 'white' ? '#111' : '#eee', border: '1px solid var(--line-2)' }}>
-          {color === 'white' ? '♔' : '♚'}
-        </div>
-        <div className="grow">
-          <span className="name">
-            {pl?.user?.title ? <span style={{ color: 'var(--gold)' }}>{pl.user.title} </span> : null}
-            {pl?.user?.name ?? '…'}
-          </span>{' '}
-          {pl?.rating ? <span className="sub">({pl.rating})</span> : null}
-        </div>
-        {t !== null && <div className={`clock ${turn === color ? 'active' : ''}`}>{fmt(t)}</div>}
+  const sideContent = (
+    <div className="col gap-12">
+      <div className="card stack">
+        <Seg label="Kanal" value={channel} options={CHANNELS} onChange={setChannel} />
+        {error && <div className="text-sm text-danger">{error}</div>}
       </div>
-    );
-  };
+      <div className="card stack">
+        <div className="spread">
+          <div>
+            <label htmlFor={analyzeId} className="field-label">Stockfish mitlaufen lassen</label>
+            <div className="field-help">Bewertung und beste Fortsetzung</div>
+          </div>
+          <Switch id={analyzeId} checked={analyze} onChange={setAnalyze} />
+        </div>
+        <div className="spread">
+          <div>
+            <label htmlFor={voiceId} className="field-label">Sprachkommentar</label>
+            <div className="field-help">Züge und kritische Momente ansagen</div>
+          </div>
+          <Switch id={voiceId} checked={voice} onChange={setVoice} />
+        </div>
+        {analyze && line && (
+          <div className="text-sm">
+            <strong className="num">{formatEval(line)}</strong>{' '}
+            <span className="muted">· {bestSan.map((s) => formatSan(s, notation)).join(' ')}</span>
+          </div>
+        )}
+      </div>
+      {notes.length > 0 && (
+        <div className="card stack">
+          <strong className="text-sm">Kommentar</strong>
+          {notes.map((n, i) => (
+            <div key={i} className="text-sm muted">
+              {n}
+            </div>
+          ))}
+        </div>
+      )}
+      {sans.length > 0 && (
+        <div className="card text-sm">
+          <div className="text-xs muted sa-mb-4">Letzte Züge</div>
+          {sans.slice(-16).map((s) => formatSan(s, notation)).join('  ')}
+        </div>
+      )}
+    </div>
+  );
 
   return (
-    <div className="page page-wide">
-      <div className="board-layout">
-        <div className="board-col">
-          <Strip color={top} />
-          <div className="board-row">
-            {analyze && <EvalBar line={line ?? undefined} orientation={orientation} />}
-            <div className={`board-size ${analyze ? '' : 'no-eval'}`}>
-              {fen ? <Board fen={fen} orientation={orientation} lastMove={lastMove} viewOnly movable={null} /> : <div className="card empty" style={{ aspectRatio: '1' }}><span className="spinner" /></div>}
-            </div>
-          </div>
-          <Strip color={orientation} />
+    <Page width="wide" className="sa-board-page">
+      {/* Kompakte mobile Kopfzeile (< 1024 px) */}
+      <header className="sa-mobile-topbar">
+        <IconButton icon="left" size="sm" label="Zurück" onClick={() => back('/lichess')} />
+        <div className="sa-mobile-top-main">
+          <span className="sa-mobile-top-title">Lichess-TV</span>
+          <span className="badge">{CHANNELS.find((c) => c.value === channel)?.label ?? channel}</span>
+          {analyze && line && <span className="badge is-accent sa-tnum">{formatEval(line)}</span>}
         </div>
+        <div className="sa-mobile-top-actions">
+          <IconButton icon="settings" size="sm" label="Kanäle und Optionen" onClick={() => setOptsOpen(true)} />
+        </div>
+      </header>
+
+      <PageHeader
+        title="Lichess-TV"
+        back="/lichess"
+        actions={
+          <div className="row gap-6">
+            {gameId ? (
+              <a className="btn btn-sm btn-ghost" href={`https://lichess.org/${gameId}`} target="_blank" rel="noreferrer">
+                Auf Lichess
+              </a>
+            ) : null}
+            <IconButton
+              icon="panelRight"
+              size="sm"
+              label={panelCollapsed ? 'TV-Leiste einblenden' : 'TV-Leiste einklappen'}
+              active={!panelCollapsed}
+              onClick={togglePanel}
+            />
+          </div>
+        }
+      />
+
+      <div className="board-layout" data-panel-collapsed={panelCollapsed ? '' : undefined}>
+        <div className="board-col">
+          <TvPlayerStrip color={top} player={p(top)} seconds={left(top)} active={turn === top} />
+          <div className="sa-board-fit">
+            <div className="board-row">
+              {analyze && <EvalBar line={line ?? undefined} orientation={orientation} />}
+              <div className={`board-size ${analyze ? '' : 'no-eval'}`}>
+                {fen ? (
+                  <Board fen={fen} orientation={orientation} lastMove={lastMove} viewOnly movable={null} />
+                ) : (
+                  <div className="card page-loading" style={{ aspectRatio: '1', minHeight: 0, height: '100%' }}>
+                    <Spinner />
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+          <TvPlayerStrip color={orientation} player={p(orientation)} seconds={left(orientation)} active={turn === orientation} />
+        </div>
+
         <div className="side-panel">
-          <div className="card col" style={{ gap: 10 }}>
-            <div className="spread">
-              <h2 style={{ fontSize: 19 }}>Lichess-TV</h2>
-              {gameId && (
-                <a className="tiny" href={`https://lichess.org/${gameId}`} target="_blank" rel="noreferrer">
-                  Auf Lichess
-                </a>
-              )}
-            </div>
-            <Seg value={channel} options={CHANNELS} onChange={setChannel} />
-            {error && <div className="small" style={{ color: 'var(--red)' }}>{error}</div>}
-          </div>
-          <div className="card col" style={{ gap: 10 }}>
-            <div className="spread">
-              <div>
-                <div style={{ fontWeight: 600 }}>Stockfish mitlaufen lassen</div>
-                <div className="tiny muted">Bewertung und beste Fortsetzung</div>
-              </div>
-              <Toggle on={analyze} onChange={setAnalyze} />
-            </div>
-            <div className="spread">
-              <div>
-                <div style={{ fontWeight: 600 }}>Sprachkommentar</div>
-                <div className="tiny muted">Züge und kritische Momente ansagen</div>
-              </div>
-              <Toggle on={voice} onChange={setVoice} />
-            </div>
-            {analyze && line && (
-              <div className="small">
-                <b>{formatEval(line)}</b> <span className="muted">· {bestSan.map((s) => formatSan(s, notation)).join(' ')}</span>
-              </div>
-            )}
-          </div>
-          {notes.length > 0 && (
-            <div className="card col" style={{ gap: 6 }}>
-              <b className="small">Kommentar</b>
-              {notes.map((n, i) => (
-                <div key={i} className="small muted">
-                  {n}
-                </div>
-              ))}
-            </div>
-          )}
-          {sans.length > 0 && (
-            <div className="card-flat small">
-              <div className="tiny dim" style={{ marginBottom: 4 }}>
-                Letzte Züge
-              </div>
-              {sans.slice(-16).map((s) => formatSan(s, notation)).join('  ')}
-            </div>
-          )}
-          <p className="tiny dim">
-            <Icon name="info" size={12} /> Läuft die Übertragung, wechselt Lichess nach jeder beendeten Partie automatisch zur nächsten Top-Partie.
+          {sideContent}
+          <p className="text-xs muted cluster">
+            <Icon name="info" size={14} /> Läuft die Übertragung, wechselt Lichess nach jeder beendeten Partie automatisch zur nächsten Top-Partie.
           </p>
         </div>
       </div>
-    </div>
+
+      {/* Kompakte mobile Aktionsleiste unten (< 1024 px) */}
+      <div className="sa-mobile-dock" role="toolbar" aria-label="TV-Steuerung">
+        <div className="sa-dock-group">
+          <button
+            type="button"
+            className={`sa-dock-btn ${analyze ? 'is-active' : ''}`}
+            onClick={() => setAnalyze((a) => !a)}
+            aria-label="Stockfish"
+            title="Stockfish"
+          >
+            <Icon name="chart" size={20} />
+            <span className="sa-dock-label">Engine</span>
+          </button>
+          <button
+            type="button"
+            className={`sa-dock-btn ${voice ? 'is-active' : ''}`}
+            onClick={() => setVoice((v) => !v)}
+            aria-label="Sprachkommentar"
+            title="Sprachkommentar"
+          >
+            <Icon name="volume" size={20} />
+            <span className="sa-dock-label">Ton</span>
+          </button>
+        </div>
+        <button type="button" className="sa-dock-btn" onClick={() => setOptsOpen(true)} aria-label="Kanäle wählen">
+          <Icon name="tv" size={20} />
+          <span className="sa-dock-label">Kanäle</span>
+        </button>
+      </div>
+
+      <Dialog open={optsOpen} onClose={() => setOptsOpen(false)} title="Lichess-TV">
+        {sideContent}
+      </Dialog>
+    </Page>
   );
 }

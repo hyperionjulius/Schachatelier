@@ -18,18 +18,33 @@ function parse(r: Raw): Puzzle {
 export function loadBand(band: number): Promise<Puzzle[]> {
   const b = bandOf(band);
   if (!cache.has(b)) {
-    cache.set(
-      b,
-      fetch(`${BASE}puzzles/r${b}.json`)
-        .then((r) => r.json() as Promise<Raw[]>)
-        .then((list) => list.map(parse)),
-    );
+    const p = fetch(`${BASE}puzzles/r${b}.json`)
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json() as Promise<Raw[]>;
+      })
+      .then((list) => list.map(parse))
+      .catch((err) => {
+        cache.delete(b);
+        throw err;
+      });
+    cache.set(b, p);
   }
   return cache.get(b)!;
 }
 
 export function loadIndex() {
-  indexPromise ??= fetch(`${BASE}puzzles/index.json`).then((r) => r.json());
+  if (!indexPromise) {
+    indexPromise = fetch(`${BASE}puzzles/index.json`)
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .catch((err) => {
+        indexPromise = null;
+        throw err;
+      });
+  }
   return indexPromise;
 }
 

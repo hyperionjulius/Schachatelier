@@ -1,21 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import Icon from '../components/Icon';
-import { Seg } from '../components/ui';
+import { Button, Icon, Page, PageHeader, Seg } from '../design/react/index.ts';
 import { playSound } from '../lib/sound';
 
 // Schachuhr fürs echte Brett: Handy zwischen die Spieler legen, jeder tippt nach seinem Zug auf seine Hälfte.
 
 const PRESETS = [
-  { v: '1+0', l: '1+0' },
-  { v: '3+0', l: '3+0' },
-  { v: '3+2', l: '3+2' },
-  { v: '5+0', l: '5+0' },
-  { v: '5+3', l: '5+3' },
-  { v: '10+0', l: '10+0' },
-  { v: '10+5', l: '10+5' },
-  { v: '15+10', l: '15+10' },
-  { v: '30+0', l: '30+0' },
-  { v: '90+30', l: '90+30' },
+  { value: '1+0', label: '1+0' },
+  { value: '3+0', label: '3+0' },
+  { value: '3+2', label: '3+2' },
+  { value: '5+0', label: '5+0' },
+  { value: '5+3', label: '5+3' },
+  { value: '10+0', label: '10+0' },
+  { value: '10+5', label: '10+5' },
+  { value: '15+10', label: '15+10' },
+  { value: '30+0', label: '30+0' },
+  { value: '90+30', label: '90+30' },
 ];
 
 type Side = 'top' | 'bottom';
@@ -56,38 +55,35 @@ export default function ChessClock() {
   if (running) return <ClockFace tc={tcStr} onExit={() => setRunning(false)} />;
 
   return (
-    <div className="page" style={{ maxWidth: 640 }}>
-      <div className="page-header">
-        <div>
-          <h1>Schachuhr</h1>
-          <p>Für Partien am echten Brett: Lege das Handy zwischen euch. Wer gezogen hat, tippt auf seine Hälfte.</p>
-        </div>
-      </div>
-      <div className="card col" style={{ gap: 16 }}>
-        <div>
-          <div className="small muted" style={{ marginBottom: 8 }}>
-            Bedenkzeit (Minuten + Sekunden pro Zug)
-          </div>
-          <Seg value={pref.tc} options={[...PRESETS, { v: 'custom', l: 'Eigene' }]} onChange={(tc) => save({ ...pref, tc })} />
+    <Page width="narrow">
+      <PageHeader
+        title="Schachuhr"
+        subtitle="Für Partien am echten Brett: Lege das Handy zwischen euch. Wer gezogen hat, tippt auf seine Hälfte."
+        back="/play"
+      />
+      <div className="card stack">
+        <div className="field">
+          <span className="field-label">Bedenkzeit (Minuten + Sekunden pro Zug)</span>
+          <Seg label="Bedenkzeit" value={pref.tc} options={[...PRESETS, { value: 'custom', label: 'Eigene' }]} onChange={(tc) => save({ ...pref, tc })} />
         </div>
         {pref.tc === 'custom' && (
-          <div className="grid grid-2" style={{ gap: 12 }}>
-            <label className="col" style={{ gap: 4 }}>
-              <span className="small muted">Minuten</span>
+          <div className="grid grid-2">
+            <label className="field">
+              <span className="field-label">Minuten</span>
               <input className="input" type="number" min={1} max={300} value={pref.custom[0]} onChange={(e) => save({ ...pref, custom: [Math.max(1, Math.min(300, +e.target.value || 1)), pref.custom[1]] })} />
             </label>
-            <label className="col" style={{ gap: 4 }}>
-              <span className="small muted">Sekunden Zuschlag</span>
+            <label className="field">
+              <span className="field-label">Sekunden Zuschlag</span>
               <input className="input" type="number" min={0} max={120} value={pref.custom[1]} onChange={(e) => save({ ...pref, custom: [pref.custom[0], Math.max(0, Math.min(120, +e.target.value || 0))] })} />
             </label>
           </div>
         )}
-        <button className="btn btn-primary btn-lg btn-block" onClick={() => setRunning(true)}>
-          <Icon name="clock" /> Uhr starten ({tcStr})
-        </button>
-        <p className="tiny dim">Der Bildschirm bleibt an, solange die Uhr läuft. Schwarz tippt zuerst – dann läuft die Zeit von Weiß.</p>
+        <Button variant="primary" size="lg" block icon="clock" onClick={() => setRunning(true)}>
+          Uhr starten ({tcStr})
+        </Button>
+        <p className="text-xs muted">Der Bildschirm bleibt an, solange die Uhr läuft. Schwarz tippt zuerst – dann läuft die Zeit von Weiß.</p>
       </div>
-    </div>
+    </Page>
   );
 }
 
@@ -189,9 +185,7 @@ function ClockFace({ tc, onExit }: { tc: string; onExit: () => void }) {
         <button className="btn" onClick={reset} aria-label="Zurücksetzen">
           <Icon name="refresh" />
         </button>
-        <span className="badge gray" style={{ alignSelf: 'center' }}>
-          {tc}
-        </span>
+        <span className="badge sa-self-center">{tc}</span>
       </div>
       {face('bottom')}
     </div>

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-const QUERY = '(max-width: 900px)';
+const QUERY = '(max-width: 1023.98px)';
 
 function subscribe(cb: () => void) {
   const m = window.matchMedia?.(QUERY);

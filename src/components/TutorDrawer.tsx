@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Icon from './Icon';
+import { Button, Icon, IconButton, type IconName } from '../design/react/index.ts';
 import { formatSan } from '../lib/chess';
 import type { MoveFeedbackData } from '../lib/moveFeedback';
 import {
@@ -28,6 +28,7 @@ export interface TutorDrawerProps {
   onConsumeInitialQuestion?: () => void;
   focused?: boolean;
   onToggleFocus?: () => void;
+  onCollapse?: () => void;
   hasMove?: boolean;
   positionLabel?: string;
 }
@@ -44,11 +45,11 @@ interface ArchivedRound {
   messages: DisplayMessage[];
 }
 
-const SUGGESTIONS = [
+const SUGGESTIONS: readonly { label: string; prompt: string; icon: IconName; requiresMove: boolean }[] = [
   { label: 'Was ist der Plan?', prompt: 'Was ist hier der beste Plan?', icon: 'target', requiresMove: false },
   { label: 'Droht etwas?', prompt: 'Droht meinem Gegner etwas?', icon: 'zap', requiresMove: false },
   { label: 'Letzten Zug prüfen', prompt: 'Erkläre meinen letzten Zug', icon: 'search', requiresMove: true },
-] as const;
+];
 
 function readArchive(sessionKey: string): ArchivedRound[] {
   try {
@@ -91,86 +92,6 @@ function formatTime(ts: number): string {
   }
 }
 
-function MicSvg({ size = 15 }: { size?: number }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width={size}
-      height={size}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <rect x="9" y="2" width="6" height="12" rx="3" />
-      <path d="M5 10a7 7 0 0 0 14 0" />
-      <path d="M12 17v5" />
-      <path d="M8 22h8" />
-    </svg>
-  );
-}
-
-function FocusSvg({ expanded, size = 14 }: { expanded: boolean; size?: number }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width={size}
-      height={size}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      {expanded ? (
-        <>
-          <path d="M4 14h6v6" />
-          <path d="M20 10h-6V4" />
-          <path d="M14 10 21 3" />
-          <path d="M3 21l7-7" />
-        </>
-      ) : (
-        <>
-          <path d="M15 3h6v6" />
-          <path d="M9 21H3v-6" />
-          <path d="M21 3l-7 7" />
-          <path d="M3 21l7-7" />
-        </>
-      )}
-    </svg>
-  );
-}
-
-function SendSvg({ size = 15 }: { size?: number }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width={size}
-      height={size}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="M12 19V5" />
-      <path d="M5 12l7-7 7 7" />
-    </svg>
-  );
-}
-
-function StopSvg({ size = 13 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor" aria-hidden>
-      <rect x="5" y="5" width="14" height="14" rx="2" />
-    </svg>
-  );
-}
-
 export default function TutorDrawer({
   mode = 'drawer',
   open,
@@ -185,6 +106,7 @@ export default function TutorDrawer({
   onConsumeInitialQuestion,
   focused = false,
   onToggleFocus,
+  onCollapse,
   hasMove = true,
   positionLabel,
 }: TutorDrawerProps) {
@@ -241,8 +163,17 @@ export default function TutorDrawer({
     };
   }, [isActive]);
 
-  // Load history when sessionKey changes
+  // Load history when sessionKey changes (and reset stale messages from previous session)
+  const prevSessionRef = useRef(sessionKey);
   useEffect(() => {
+    if (prevSessionRef.current !== sessionKey) {
+      prevSessionRef.current = sessionKey;
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setLoading(false);
+      messagesRef.current = [];
+      setMessages([]);
+    }
     if (!isActive) return;
     let alive = true;
     void getTutorHistory(sessionKey).then((hist) => {
@@ -494,7 +425,7 @@ export default function TutorDrawer({
               onClick={() => voice.speak(m.text)}
               title="Antwort vorlesen"
             >
-              <Icon name="sound" size={12} />
+              <Icon name="volume" size={14} />
               Vorlesen
             </button>
           </div>
@@ -506,78 +437,46 @@ export default function TutorDrawer({
   const content = (
     <aside
       aria-label="KI-Schachtutor"
+      className={isDocked ? 'sa-tutor-aside is-docked' : 'sa-tutor-aside is-drawer'}
       onClick={isDocked ? undefined : (e) => e.stopPropagation()}
-      style={
-        isDocked
-          ? {
-              height: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              minHeight: 0,
-              overflow: 'hidden',
-            }
-          : {
-              width: 'min(440px, 100vw)',
-              height: '100%',
-              background: 'var(--panel)',
-              borderLeft: '1px solid var(--line-2)',
-              boxShadow: 'var(--shadow)',
-              display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden',
-            }
-      }
     >
       {/* Header */}
       <div className="tutor-title">
-        <div className="row" style={{ gap: 8, minWidth: 0 }}>
-          <h3 style={{ fontSize: 15, margin: 0 }}>KI-Tutor</h3>
-          <span className={`badge ${status.mode === 'cloud' ? 'blue' : 'gray'}`} style={{ fontSize: 11 }}>
+        <div className="cluster">
+          <h3 className="sa-tutor-heading">KI-Tutor</h3>
+          <span className={`badge ${status.mode === 'cloud' ? 'is-accent' : ''}`}>
             {sourceBadge}
           </span>
         </div>
 
-        <div className="row" style={{ gap: 4 }}>
-          <button
-            type="button"
-            className={`btn btn-ghost btn-icon btn-sm ${showArchive ? 'on' : ''}`}
+        <div className="cluster">
+          <IconButton
+            icon="clock"
+            size="sm"
+            label={showArchive ? 'Zurück zur aktuellen Runde' : `Gesprächsverlauf (${archivedRounds.length})`}
+            active={showArchive}
             onClick={() => setShowArchive((v) => !v)}
-            title={showArchive ? 'Zurück zur aktuellen Runde' : `Gesprächsverlauf (${archivedRounds.length})`}
-            aria-label="Verlauf umschalten"
-            aria-pressed={showArchive}
-          >
-            <Icon name="clock" size={14} />
-          </button>
-
-          <button
-            type="button"
-            className={`btn btn-ghost btn-icon btn-sm ${paused ? 'on' : ''}`}
+          />
+          <IconButton
+            icon={paused ? 'play' : 'pause'}
+            size="sm"
+            label={paused ? 'Tutor fortsetzen' : 'Tutor pausieren'}
+            active={paused}
             onClick={togglePause}
-            title={paused ? 'Tutor fortsetzen' : 'Tutor pausieren'}
-            aria-label={paused ? 'Tutor fortsetzen' : 'Tutor pausieren'}
-            aria-pressed={paused}
-          >
-            <Icon name={paused ? 'play' : 'pause'} size={13} />
-          </button>
-
-          {isDocked && onToggleFocus && (
-            <button
-              type="button"
-              className={`btn btn-ghost btn-icon btn-sm ${focused ? 'on' : ''}`}
+          />
+          {isDocked && onToggleFocus ? (
+            <IconButton
+              icon="expand"
+              size="sm"
+              label={focused ? 'Tutor verkleinern' : 'Tutor vergrößern'}
+              active={focused}
               onClick={onToggleFocus}
-              title={focused ? 'Standardansicht' : 'Tutor vergrößern'}
-              aria-label={focused ? 'Tutor verkleinern' : 'Tutor vergrößern'}
-              aria-pressed={focused}
-            >
-              <FocusSvg expanded={focused} size={14} />
-            </button>
-          )}
-
-          {!isDocked && (
-            <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={onClose} aria-label="Schließen">
-              <Icon name="x" size={16} />
-            </button>
-          )}
+            />
+          ) : null}
+          {isDocked && onCollapse ? (
+            <IconButton icon="panelLeft" size="sm" label="Tutor einklappen" onClick={onCollapse} />
+          ) : null}
+          {!isDocked ? <IconButton icon="x" size="sm" label="Schließen" onClick={onClose} /> : null}
         </div>
       </div>
 
@@ -654,7 +553,7 @@ export default function TutorDrawer({
           ) : (
             archivedRounds.map((round) => (
               <div key={round.id} className="col" style={{ gap: 10 }}>
-                <div className="spread tiny dim" style={{ borderBottom: '1px solid var(--line)', paddingBottom: 4 }}>
+                <div className="spread text-xs muted sa-archive-head">
                   <span>{round.label}</span>
                   <span>{formatTime(round.archivedAt)}</span>
                 </div>
@@ -684,38 +583,21 @@ export default function TutorDrawer({
       </div>
 
       {/* Footer: Voice Active OR Suggestions + Composer */}
-      <div
-        style={{
-          padding: '10px 14px 12px',
-          borderTop: '1px solid var(--line)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 8,
-        }}
-      >
+      <div className="sa-tutor-footer">
         {voiceActive ? (
           <div className="voice-panel-active">
-            <div className="spread" style={{ gap: 8 }}>
-              <div className="row" style={{ gap: 8 }}>
-                <MicSvg size={15} />
-                <strong style={{ fontSize: 13 }}>{voice.speaking ? 'Spricht' : 'Hört zu'}</strong>
+            <div className="spread">
+              <div className="cluster">
+                <Icon name="mic" size={16} />
+                <strong className="text-sm">{voice.speaking ? 'Spricht' : 'Hört zu'}</strong>
               </div>
-              <div className="row" style={{ gap: 6 }}>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  style={{
-                    background: 'rgba(217, 155, 42, 0.16)',
-                    borderColor: 'rgba(217, 155, 42, 0.45)',
-                    color: '#e5b14c',
-                  }}
-                  onClick={voice.cut}
-                >
+              <div className="cluster">
+                <Button size="sm" variant="outline" onClick={voice.cut}>
                   Unterbrechen
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
                   onClick={() => {
                     voice.stop();
                     voice.cut();
@@ -723,24 +605,20 @@ export default function TutorDrawer({
                   }}
                 >
                   Voice beenden
-                </button>
+                </Button>
               </div>
             </div>
             {(voice.partial || voice.error) && (
-              <div className="tiny" style={{ color: voice.error ? 'var(--red)' : 'var(--text-2)', marginTop: 6 }}>
+              <div className={`text-xs sa-mt-6 ${voice.error ? 'text-danger' : 'muted'}`}>
                 {voice.error ? voice.error : `„${voice.partial}…“`}
               </div>
             )}
           </div>
         ) : (
           <>
-            {voice.error && (
-              <div className="tiny" style={{ color: 'var(--red)' }}>
-                {voice.error}
-              </div>
-            )}
+            {voice.error && <div className="text-xs text-danger">{voice.error}</div>}
 
-            <div className="suggestions">
+            <div className="suggestions chip-row">
               {SUGGESTIONS.map((item) => {
                 const disabled = loading || paused || (item.requiresMove && !hasMove);
                 return (
@@ -751,7 +629,7 @@ export default function TutorDrawer({
                     disabled={disabled}
                     onClick={() => void sendQuestion(item.prompt, false)}
                   >
-                    <Icon name={item.icon} size={13} />
+                    <Icon name={item.icon} size={16} />
                     {item.label}
                   </button>
                 );
@@ -778,41 +656,35 @@ export default function TutorDrawer({
                 }}
                 disabled={paused}
               />
-              <div className="row" style={{ gap: 6, alignSelf: 'flex-end' }}>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-icon btn-sm"
+              <div className="cluster sa-self-end">
+                <IconButton
+                  icon="mic"
+                  size="sm"
                   disabled={!voice.supported || paused}
-                  title={voice.supported ? 'Sprach-Tutor starten' : 'Browser unterstützt keine Spracherkennung'}
-                  aria-label="Sprach-Tutor starten"
+                  label={voice.supported ? 'Sprach-Tutor starten' : 'Browser unterstützt keine Spracherkennung'}
                   onClick={() => {
                     setAutoSpeak(true);
                     voice.start();
                   }}
-                >
-                  <MicSvg size={15} />
-                </button>
+                />
 
                 {loading ? (
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-icon btn-sm"
+                  <IconButton
+                    icon="x"
+                    size="sm"
+                    danger
+                    label="Anfrage abbrechen"
                     onClick={cancelRequest}
-                    title="Anfrage abbrechen"
-                    aria-label="Anfrage abbrechen"
-                  >
-                    <StopSvg size={13} />
-                  </button>
+                  />
                 ) : (
-                  <button
+                  <IconButton
                     type="submit"
-                    className="btn btn-primary btn-icon btn-sm"
+                    icon="up"
+                    size="sm"
+                    filled
                     disabled={paused || !input.trim()}
-                    title="Frage senden"
-                    aria-label="Frage senden"
-                  >
-                    <SendSvg size={15} />
-                  </button>
+                    label="Frage senden"
+                  />
                 )}
               </div>
             </form>
@@ -825,17 +697,7 @@ export default function TutorDrawer({
   if (isDocked) return content;
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 85,
-        background: 'rgba(5, 6, 9, 0.5)',
-        display: 'flex',
-        justifyContent: 'flex-end',
-      }}
-      onClick={onClose}
-    >
+    <div className="sa-tutor-backdrop" onClick={onClose}>
       {content}
     </div>
   );

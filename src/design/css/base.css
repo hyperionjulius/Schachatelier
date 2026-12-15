@@ -1,0 +1,193 @@
+/* Automatisch kopiert aus Designregeln/kit (Version 1.1.0) – nicht hier bearbeiten */
+/*
+ * Museion – Grundlagen (Quelle: Designregeln/kit/css/base.css)
+ * Reset, Typografie, Fokus und kleine Hilfsklassen. Nicht in der App bearbeiten.
+ */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+body {
+  min-height: 100dvh;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-family: var(--font-display);
+  line-height: var(--lh-tight);
+  letter-spacing: var(--tracking-title);
+  text-wrap: balance;
+}
+h1 { font-size: var(--fs-title); font-weight: var(--fw-heavy); }
+h2 { font-size: var(--fs-section); font-weight: var(--fw-bold); }
+h3 { font-size: var(--fs-lg); font-weight: var(--fw-bold); }
+h4 { font-size: var(--fs-body); font-weight: var(--fw-bold); }
+
+p {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+.text-link {
+  color: var(--accent);
+  font-weight: var(--fw-semibold);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  text-align: inherit;
+  touch-action: manipulation;
+}
+button:disabled,
+[aria-disabled='true'] {
+  cursor: default;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+img,
+svg,
+video,
+canvas {
+  display: block;
+  max-width: 100%;
+}
+svg {
+  flex: none;
+}
+
+ul[role='list'],
+ol[role='list'] {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+::selection {
+  color: var(--accent-ink);
+  background: var(--accent);
+}
+
+/* Schmale, ruhige Scrollbalken auf dem Desktop */
+@media (hover: hover) and (pointer: fine) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--surface-3) transparent;
+  }
+}
+
+/* ---------- Text-Hilfsklassen ---------- */
+.muted { color: var(--muted); }
+.text-xs { font-size: var(--fs-xs); }
+.text-sm { font-size: var(--fs-sm); }
+.text-label { font-size: var(--fs-label); }
+.text-lg { font-size: var(--fs-lg); }
+.num { font-variant-numeric: tabular-nums; }
+.eyebrow {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.truncate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.text-danger { color: var(--danger); }
+.text-success { color: var(--success); }
+.text-warning { color: var(--warning); }
+
+/* Nur für Screenreader */
+.visually-hidden {
+  position: absolute !important;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- Layout-Hilfsklassen ---------- */
+.stack { display: flex; flex-direction: column; gap: var(--stack-gap, var(--space-12)); }
+.cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cluster-gap, var(--space-8)); }
+.spread { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); }
+.grow { flex: 1; min-width: 0; }
+.auto-grid {
+  display: grid;
+  gap: var(--grid-gap);
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--grid-min, 220px), 100%), 1fr));
+}
+.split {
+  display: grid;
+  gap: var(--grid-gap);
+  align-items: start;
+}
+@media (min-width: 1024px) {
+  .split { grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); }
+  .split.split-aside { grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); }
+}
+@media (max-width: 1023.98px) {
+  .only-desktop { display: none !important; }
+}
+@media (min-width: 1024px) {
+  .only-mobile { display: none !important; }
+}

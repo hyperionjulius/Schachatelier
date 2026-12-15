@@ -1,8 +1,6 @@
 import { useState } from 'react';
-import Icon from '../components/Icon';
-import { Seg, toast } from '../components/ui';
+import { Button, Icon, IconButton, Page, PageHeader, Seg, Spinner, navigate, toast } from '../design/react/index.ts';
 import { useStore } from '../lib/store';
-import { navigate } from '../lib/router';
 import { fetchChessCom, fetchLichess, outcomeFor, parsePgnGames, playable, type ImportCandidate } from '../lib/importGames';
 
 type Src = 'lichess' | 'chesscom' | 'pgn';
@@ -58,124 +56,131 @@ export default function ImportGames() {
   const importAll = () => {
     if (!list) return;
     const n = useStore.getState().addGames(list.map((c) => c.game));
-    toast({ icon: '📥', title: n ? `${n} Partien importiert` : 'Alles schon vorhanden', text: n ? 'Tippe eine Partie an, um sie analysieren zu lassen.' : undefined });
+    toast({ icon: 'download', title: n ? `${n} Partien importiert` : 'Alles schon vorhanden', text: n ? 'Tippe eine Partie an, um sie analysieren zu lassen.' : undefined });
   };
 
   const fresh = list?.filter((c) => !have.has(c.game.id)).length ?? 0;
 
   return (
-    <div className="page" style={{ maxWidth: 900 }}>
-      <div className="page-header">
-        <div>
-          <h1>Partien importieren</h1>
-          <p>Hole deine echten Partien ins Schachatelier: Stockfish analysiert sie wie eine Bot-Partie, und deine Fehler werden zu persönlichen Trainingsaufgaben.</p>
-        </div>
-      </div>
+    <Page width="narrow">
+      <PageHeader
+        title="Partien importieren"
+        subtitle="Hole deine echten Partien ins Schachatelier – Stockfish analysiert sie und deine Fehler werden zu Aufgaben."
+        back="/games"
+      />
 
-      <div className="card col" style={{ gap: 14 }}>
+      <div className="card stack">
         <Seg
+          label="Quelle"
           value={src}
           options={[
-            { v: 'lichess', l: '🐴 Lichess' },
-            { v: 'chesscom', l: '♟️ Chess.com' },
-            { v: 'pgn', l: '📄 PGN einfügen' },
+            { value: 'lichess', label: 'Lichess', icon: 'globe' },
+            { value: 'chesscom', label: 'Chess.com', icon: 'grid' },
+            { value: 'pgn', label: 'PGN einfügen', icon: 'edit' },
           ]}
           onChange={switchSrc}
         />
         {src !== 'pgn' ? (
           <form
-            className="row"
+            className="cluster"
             onSubmit={(e) => {
               e.preventDefault();
               void load();
             }}
           >
             <input className="input grow" placeholder={src === 'lichess' ? 'Lichess-Benutzername' : 'Chess.com-Benutzername'} value={user} onChange={(e) => setUser(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-            <button className="btn btn-primary" type="submit" disabled={loading || !user.trim()}>
-              {loading ? <span className="spinner" /> : <Icon name="download" />} Laden
-            </button>
+            <Button variant="primary" type="submit" icon={loading ? undefined : 'download'} disabled={loading || !user.trim()}>
+              {loading ? <Spinner /> : null} Laden
+            </Button>
           </form>
         ) : (
           <>
-            <textarea className="input" rows={7} placeholder="[Event &quot;…&quot;] 1. e4 e5 2. Sf3 …  (auch mehrere Partien auf einmal)" value={pgn} onChange={(e) => setPgn(e.target.value)} />
-            <div className="spread" style={{ flexWrap: 'wrap' }}>
-              <div className="row small muted" style={{ gap: 8 }}>
-                Ich hatte:
+            <textarea className="textarea" rows={7} placeholder="[Event &quot;…&quot;] 1. e4 e5 2. Sf3 …  (auch mehrere Partien auf einmal)" value={pgn} onChange={(e) => setPgn(e.target.value)} />
+            <div className="spread wrap">
+              <div className="cluster text-sm muted">
+                <span>Ich hatte:</span>
                 <Seg
+                  label="Eigene Farbe"
                   value={color}
                   options={[
-                    { v: 'auto', l: 'Automatisch' },
-                    { v: 'white', l: 'Weiß' },
-                    { v: 'black', l: 'Schwarz' },
+                    { value: 'auto', label: 'Automatisch' },
+                    { value: 'white', label: 'Weiß' },
+                    { value: 'black', label: 'Schwarz' },
                   ]}
                   onChange={setColor}
                 />
               </div>
-              <button className="btn btn-primary" onClick={() => void load()} disabled={!pgn.trim()}>
-                <Icon name="search" /> Lesen
-              </button>
+              <Button variant="primary" icon="search" onClick={() => void load()} disabled={!pgn.trim()}>
+                Lesen
+              </Button>
             </div>
           </>
         )}
-        <p className="tiny dim">
+        <p className="text-xs muted">
           {src === 'lichess'
             ? 'Lädt deine letzten 30 beendeten Partien über die öffentliche Lichess-Schnittstelle. Kein Passwort nötig.'
             : src === 'chesscom'
               ? 'Lädt deine Partien der letzten Monate über die öffentliche Chess.com-Schnittstelle. Kein Passwort nötig.'
               : 'Funktioniert mit PGN aus jeder Quelle, z. B. aus Turnierprogrammen oder anderen Apps. „Automatisch“ erkennt deine Farbe an deinem Namen im Profil.'}
         </p>
-        {error && <div className="feedback bad"><div className="icon">!</div><div><p style={{ color: 'var(--text)' }}>{error}</p></div></div>}
+        {error ? (
+          <div className="notice is-danger">
+            <Icon name="alert" size={20} />
+            <div className="notice-body">{error}</div>
+          </div>
+        ) : null}
       </div>
 
       {list && list.length > 0 && (
-        <div className="section">
-          <div className="section-title">
+        <section className="section">
+          <div className="section-head">
             <h2>{list.length} Partien gefunden</h2>
-            <button className="btn btn-primary btn-sm" onClick={importAll} disabled={!fresh}>
-              <Icon name="download" /> {fresh ? `${fresh} neue importieren` : 'Alle importiert'}
-            </button>
+            <Button variant="primary" size="sm" icon="download" onClick={importAll} disabled={!fresh}>
+              {fresh ? `${fresh} neue importieren` : 'Alle importiert'}
+            </Button>
           </div>
-          <div className="col" style={{ gap: 8 }}>
+          <div className="list is-boxed">
             {list.map((c) => {
               const g = c.game;
               const o = outcomeFor(g);
               const done = have.has(g.id);
               return (
-                <div key={g.id} className="line-item" onClick={() => importOne(c, true)}>
-                  <div className="status" style={{ background: g.userColor === 'white' ? '#e9ebee' : '#15171c', color: g.userColor === 'white' ? '#111' : '#eee', border: '1px solid var(--line-2)' }}>
+                <div key={g.id} className="list-row sa-clickable" onClick={() => importOne(c, true)}>
+                  <span className={`list-lead ${g.userColor === 'white' ? 'sa-side-w' : 'sa-side-b'}`}>
                     {g.userColor === 'white' ? '♔' : '♚'}
-                  </div>
-                  <div className="grow">
-                    <div style={{ fontWeight: 650, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      gegen {g.botName} {g.botElo > 0 && <span className="dim small">({g.botElo})</span>}
-                    </div>
-                    <div className="tiny dim" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {new Date(g.date).toLocaleDateString('de-DE')} · {c.speed} · {Math.ceil(g.sans.length / 2)} Züge{g.opening ? ` · ${g.opening}` : ''}
-                    </div>
-                  </div>
-                  <span className={`badge ${o === 'win' ? 'green' : o === 'draw' ? 'gray' : 'red'}`}>{o === 'win' ? 'Sieg' : o === 'draw' ? 'Remis' : 'Niederlage'}</span>
-                  {done ? (
-                    <span className="tiny dim" title="Bereits importiert">
-                      ✓
+                  </span>
+                  <span className="list-body">
+                    <span className="list-title">
+                      gegen {g.botName} {g.botElo > 0 ? <span className="muted num">({g.botElo})</span> : null}
                     </span>
-                  ) : (
-                    <button
-                      className="btn btn-sm btn-icon"
-                      title="Nur importieren"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        importOne(c, false);
-                      }}
-                    >
-                      <Icon name="plus" />
-                    </button>
-                  )}
+                    <span className="list-meta">
+                      {new Date(g.date).toLocaleDateString('de-DE')} · {c.speed} · {Math.ceil(g.sans.length / 2)} Züge{g.opening ? ` · ${g.opening}` : ''}
+                    </span>
+                  </span>
+                  <span className="list-trail">
+                    <span className={`badge ${o === 'win' ? 'is-success' : o === 'draw' ? '' : 'is-danger'}`}>
+                      {o === 'win' ? 'Sieg' : o === 'draw' ? 'Remis' : 'Niederlage'}
+                    </span>
+                    {done ? (
+                      <Icon name="check" size={18} className="muted" />
+                    ) : (
+                      <IconButton
+                        icon="plus"
+                        size="sm"
+                        label="Nur importieren"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          importOne(c, false);
+                        }}
+                      />
+                    )}
+                  </span>
                 </div>
               );
             })}
           </div>
-        </div>
+        </section>
       )}
-    </div>
+    </Page>
   );
 }

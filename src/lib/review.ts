@@ -5,16 +5,16 @@ import { loadOpenings } from './openings';
 import type { Classification, ReviewData, ReviewMove } from './types';
 
 export const CLS: Record<Classification, { label: string; sym: string; color: string; order: number }> = {
-  brilliant: { label: 'Brillant', sym: '!!', color: 'var(--brilliant)', order: 0 },
-  great: { label: 'Großartig', sym: '!', color: 'var(--great)', order: 1 },
-  best: { label: 'Bester Zug', sym: '★', color: 'var(--best)', order: 2 },
-  excellent: { label: 'Exzellent', sym: '👍', color: 'var(--excellent)', order: 3 },
-  good: { label: 'Gut', sym: '✓', color: 'var(--good)', order: 4 },
-  book: { label: 'Theorie', sym: '📖', color: 'var(--book)', order: 5 },
-  inaccuracy: { label: 'Ungenauigkeit', sym: '?!', color: 'var(--inaccuracy)', order: 6 },
-  mistake: { label: 'Fehler', sym: '?', color: 'var(--mistake)', order: 7 },
-  miss: { label: 'Verpasst', sym: '✗', color: 'var(--miss)', order: 8 },
-  blunder: { label: 'Patzer', sym: '??', color: 'var(--blunder)', order: 9 },
+  brilliant: { label: 'Brillant', sym: '!!', color: 'var(--sa-brilliant)', order: 0 },
+  great: { label: 'Großartig', sym: '!', color: 'var(--sa-great)', order: 1 },
+  best: { label: 'Bester Zug', sym: '★', color: 'var(--sa-best)', order: 2 },
+  excellent: { label: 'Exzellent', sym: '👍', color: 'var(--sa-excellent)', order: 3 },
+  good: { label: 'Gut', sym: '✓', color: 'var(--sa-good)', order: 4 },
+  book: { label: 'Theorie', sym: '📖', color: 'var(--sa-book)', order: 5 },
+  inaccuracy: { label: 'Ungenauigkeit', sym: '?!', color: 'var(--sa-inaccuracy)', order: 6 },
+  mistake: { label: 'Fehler', sym: '?', color: 'var(--sa-mistake)', order: 7 },
+  miss: { label: 'Verpasst', sym: '✗', color: 'var(--sa-miss)', order: 8 },
+  blunder: { label: 'Patzer', sym: '??', color: 'var(--sa-blunder)', order: 9 },
 };
 
 /** Hex-Farben für SVG auf dem Brett (CSS-Variablen funktionieren dort nicht zuverlässig) */

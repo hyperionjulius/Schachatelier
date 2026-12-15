@@ -3,9 +3,8 @@
 // Beide Stände werden zusammengeführt (nicht überschrieben), dazu legt der Server tägliche Backups an.
 import { create } from 'zustand';
 import { flushStorage, normalizeState, snapshot, todayKey, useStore, type StoreData } from './store';
-import { navigate } from './router';
+import { navigate, toast } from '../design/react/index.ts';
 import { hasProgress, mergeStates } from './merge';
-import { toast } from '../components/ui';
 
 const BASE = import.meta.env.BASE_URL;
 const META_KEY = 'selfchess-sync';
@@ -139,7 +138,7 @@ export async function syncNow(notify = false): Promise<void> {
       const key = stable(merged);
       if (key !== stable(local)) {
         apply(merged);
-        if (remote.device !== meta.device && hasProgress(remoteState)) toast({ icon: '🔄', title: 'Fortschritt abgeglichen', text: `Stand vom Gerät „${remote.device}“ übernommen.` });
+        if (remote.device !== meta.device && hasProgress(remoteState)) toast({ icon: 'repeat', title: 'Fortschritt abgeglichen', text: `Stand vom Gerät „${remote.device}“ übernommen.` });
       }
       meta.localAt = Math.max(meta.localAt, remote.updatedAt);
       if (key !== stable(remoteState)) {
@@ -153,10 +152,10 @@ export async function syncNow(notify = false): Promise<void> {
     saveMeta();
     await dailyBackup(result).catch(() => undefined);
     useSync.setState({ status: 'bereit', last: Date.now() });
-    if (notify) toast({ icon: '✅', title: 'Synchronisiert' });
+    if (notify) toast({ icon: 'checkCircle', title: 'Synchronisiert' });
   } catch {
     useSync.setState({ status: 'fehler' });
-    if (notify) toast({ icon: '⚠️', title: 'Sync fehlgeschlagen', text: 'Der Server ist gerade nicht erreichbar.' });
+    if (notify) toast({ icon: 'alert', tone: 'danger', title: 'Sync fehlgeschlagen', text: 'Der Server ist gerade nicht erreichbar.' });
   } finally {
     busy = false;
     if (again) {
