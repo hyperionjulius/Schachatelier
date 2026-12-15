@@ -72,6 +72,12 @@ export const THEME_PRESETS = {
     light: { canvas: '#fff0ed', accent: '#9e3854' },
     dark: { canvas: '#241019', accent: '#f48caa' },
   },
+  reinweiss: {
+    label: 'Reinweiß',
+    description: 'Reines Weiß ohne Farbstich, dunkel neutrales Graphit',
+    light: { canvas: '#ffffff', accent: '#1b78d0' },
+    dark: { canvas: '#121212', accent: '#6cb4ff' },
+  },
 } as const satisfies Record<string, ThemePreset>;
 
 export type ThemeId = keyof typeof THEME_PRESETS;
