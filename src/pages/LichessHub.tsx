@@ -308,13 +308,25 @@ function PlayPanel({ opponent, setOpponent }: { opponent: string | null; setOppo
 }
 
 function ChallengeRow({ c }: { c: ChallengeInfo }) {
-  const incoming = c.direction === 'in';
+  const myId = useLichess((s) => s.account?.id?.toLowerCase());
+  const incoming = c.direction === 'in' || (!c.direction && Boolean(myId && c.challenger?.id?.toLowerCase() !== myId));
   const other = incoming ? c.challenger : c.destUser;
-  const act = (a: 'accept' | 'decline' | 'cancel') =>
-    lichessApi
+  const [busy, setBusy] = useState(false);
+  const act = (a: 'accept' | 'decline' | 'cancel') => {
+    setBusy(true);
+    return lichessApi
       .challengeAction(c.id, a)
-      .then(() => a === 'decline' && toast({ icon: 'checkCircle', title: 'Abgelehnt' }))
-      .catch((e: Error) => toast({ icon: 'alert', tone: 'danger', title: 'Nicht möglich', text: e.message }));
+      .then(() => {
+        if (a === 'accept') {
+          toast({ icon: 'play', title: 'Herausforderung angenommen', text: other?.name ? `Partie gegen ${other.name} startet …` : 'Partie startet …' });
+          navigate(`/lichess/game/${c.id}`);
+        } else if (a === 'decline') {
+          toast({ icon: 'checkCircle', title: 'Abgelehnt' });
+        }
+      })
+      .catch((e: Error) => toast({ icon: 'alert', tone: 'danger', title: 'Nicht möglich', text: e.message }))
+      .finally(() => setBusy(false));
+  };
   return (
     <div className="line-item" style={{ cursor: 'default' }}>
       <div className="status sa-status-neutral">
@@ -331,15 +343,15 @@ function ChallengeRow({ c }: { c: ChallengeInfo }) {
       </div>
       {incoming ? (
         <div className="row" style={{ gap: 6 }}>
-          <button className="btn btn-primary btn-sm" onClick={() => void act('accept')}>
-            Annehmen
+          <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => void act('accept')}>
+            {busy ? 'Nehme an …' : 'Annehmen'}
           </button>
-          <button className="btn btn-sm" onClick={() => void act('decline')}>
+          <button className="btn btn-sm" disabled={busy} onClick={() => void act('decline')}>
             Ablehnen
           </button>
         </div>
       ) : (
-        <button className="btn btn-sm" onClick={() => void act('cancel')}>
+        <button className="btn btn-sm" disabled={busy} onClick={() => void act('cancel')}>
           Zurückziehen
         </button>
       )}

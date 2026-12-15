@@ -206,7 +206,9 @@ export default function App() {
     startLichess();
     const seenChallenges = new Set<string>();
     const notifyChallenge = (c: ChallengeInfo) => {
-      if (!c || c.direction !== 'in' || c.status !== 'created') return;
+      const myId = useLichess.getState().account?.id?.toLowerCase();
+      const isIn = c?.direction === 'in' || (!c?.direction && Boolean(myId && c?.challenger?.id?.toLowerCase() !== myId));
+      if (!c || !isIn || c.status !== 'created') return;
       setIncoming(c);
       if (seenChallenges.has(c.id)) return;
       seenChallenges.add(c.id);
@@ -250,7 +252,10 @@ export default function App() {
     const unsub = onLichessEvent((event, data) => {
       if (event === 'status') {
         const snap = data as { challenges?: ChallengeInfo[] } | null;
-        const firstIn = snap?.challenges?.find((c) => c.direction === 'in' && c.status === 'created');
+        const myId = useLichess.getState().account?.id?.toLowerCase();
+        const firstIn = snap?.challenges?.find(
+          (c) => (c.direction === 'in' || (!c.direction && Boolean(myId && c.challenger?.id?.toLowerCase() !== myId))) && c.status === 'created',
+        );
         if (firstIn) notifyChallenge(firstIn);
       } else if (event === 'gameStart') {
         const { game, initial } = data as { game: LiveGameInfo; initial: boolean };
@@ -489,9 +494,17 @@ export default function App() {
                 onClick={() => {
                   const c = incoming;
                   setIncoming(null);
-                  void fetch(`/api/lichess/challenge/${c.id}/accept`, { method: 'POST' }).then((r) => {
-                    if (!r.ok) toast({ icon: 'alert', tone: 'danger', title: 'Annehmen fehlgeschlagen' });
-                  });
+                  void fetch(`/api/lichess/challenge/${c.id}/accept`, { method: 'POST' })
+                    .then(async (r) => {
+                      if (!r.ok) {
+                        const d = (await r.json().catch(() => null)) as { error?: string } | null;
+                        toast({ icon: 'alert', tone: 'danger', title: 'Annehmen fehlgeschlagen', text: d?.error });
+                        return;
+                      }
+                      toast({ icon: 'play', title: 'Herausforderung angenommen', text: `Partie gegen ${c.challenger.name} startet …` });
+                      navigate(`/lichess/game/${c.id}`);
+                    })
+                    .catch(() => toast({ icon: 'alert', tone: 'danger', title: 'Annehmen fehlgeschlagen' }));
                 }}
               >
                 Annehmen

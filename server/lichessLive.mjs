@@ -139,8 +139,9 @@ export function createLichessLive({ db, fetchImpl, log = () => {} }) {
         return;
       }
       case 'challenge': {
-        const c = ev.challenge;
-        if (!c?.id) return;
+        const raw = ev.challenge;
+        if (!raw?.id) return;
+        const c = raw.direction ? raw : { ...raw, direction: outgoing.has(raw.id) ? 'out' : 'in' };
         state.challenges.set(c.id, c);
         broadcast('challenge', { challenge: c });
         pushStatus();
@@ -352,7 +353,7 @@ export function createLichessLive({ db, fetchImpl, log = () => {} }) {
     }
     state.challenges.delete(id);
     pushStatus();
-    return { ok: true };
+    return { ok: true, gameId: action === 'accept' ? id : undefined };
   }
 
   // ---------- laufende Partien (Board-API) ----------
