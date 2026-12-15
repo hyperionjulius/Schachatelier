@@ -16,12 +16,14 @@ import { FOOTER_NAV, MAIN_NAV, MOBILE_TABS, SIDEBAR_GROUPS } from './app/navigat
 import { KEEP_ALIVE_ROUTES, resolveRoute, routeTitle } from './app/routes.tsx';
 import GameSetupModal from './components/GameSetupModal';
 import { applyBoardAppearance } from './lib/appearance';
+import { playSound } from './lib/sound';
 import { useEngineStatus } from './lib/engine';
 import { toggleZenLayout, useBoardLayout, useIsTabletDesktop } from './lib/useBoardLayout';
 import {
   onLichessEvent,
   startLichess,
   syncLichess,
+  tcLabel,
   useLichess,
   type ChallengeInfo,
   type LiveGameInfo,
@@ -197,14 +199,62 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Lichess: Live-Kanal öffnen, neue Partien direkt öffnen, Herausforderungen melden
+  // Lichess: Live-Kanal öffnen, neue Partien direkt öffnen, Herausforderungen mit Ton + Browser-Notification melden
   useEffect(() => {
     startLichess();
-    return onLichessEvent((event, data) => {
-      if (event === 'gameStart') {
+    const seenChallenges = new Set<string>();
+    const notifyChallenge = (c: ChallengeInfo) => {
+      if (!c || c.direction !== 'in' || c.status !== 'created') return;
+      setIncoming(c);
+      if (seenChallenges.has(c.id)) return;
+      seenChallenges.add(c.id);
+      playSound('notify');
+      const who = c.challenger?.name ?? 'Ein Spieler';
+      const detail = `${tcLabel(c.timeControl)}${c.rated ? ' · gewertet' : ''}`;
+      toast({
+        icon: 'sword',
+        title: `Herausforderung von ${who}`,
+        text: detail,
+      });
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+        try {
+          const n = new Notification(`Herausforderung von ${who}`, {
+            body: `Lichess · ${detail}`,
+            tag: `lichess-challenge-${c.id}`,
+          });
+          n.onclick = () => {
+            window.focus();
+            n.close();
+          };
+        } catch {
+          // ignore notification errors in restricted contexts
+        }
+      }
+    };
+
+    const askPermOnce = () => {
+      if (
+        useLichess.getState().phase === 'on' &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'default'
+      ) {
+        void Notification.requestPermission().catch(() => {});
+      }
+      window.removeEventListener('pointerdown', askPermOnce);
+    };
+    window.addEventListener('pointerdown', askPermOnce, { passive: true });
+
+    const unsub = onLichessEvent((event, data) => {
+      if (event === 'status') {
+        const snap = data as { challenges?: ChallengeInfo[] } | null;
+        const firstIn = snap?.challenges?.find((c) => c.direction === 'in' && c.status === 'created');
+        if (firstIn) notifyChallenge(firstIn);
+      } else if (event === 'gameStart') {
         const { game, initial } = data as { game: LiveGameInfo; initial: boolean };
         if (initial || !game?.gameId) return;
         if (location.pathname !== `/lichess/game/${game.gameId}`) {
+          playSound('notify');
           toast({
             icon: 'play',
             title: 'Lichess-Partie beginnt',
@@ -216,7 +266,7 @@ export default function App() {
         window.setTimeout(() => void syncLichess(true), 4000);
       } else if (event === 'challenge') {
         const c = (data as { challenge: ChallengeInfo }).challenge;
-        if (c?.direction === 'in' && c.status === 'created') setIncoming(c);
+        if (c) notifyChallenge(c);
       } else if (event === 'challengeCanceled' || event === 'challengeDeclined') {
         const c = (data as { challenge: ChallengeInfo }).challenge;
         setIncoming((cur) => (cur && c && cur.id === c.id ? null : cur));
@@ -225,6 +275,10 @@ export default function App() {
         }
       }
     });
+    return () => {
+      window.removeEventListener('pointerdown', askPermOnce);
+      unsub();
+    };
   }, []);
 
   const statusDotClass =

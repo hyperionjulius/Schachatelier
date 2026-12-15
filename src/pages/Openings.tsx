@@ -1,7 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button, Icon, IconButton, Page, PageHeader, Seg, navigate } from '../design/react/index.ts';
 import { LEVELS } from '../data/courses';
-import { allCourses } from '../lib/openings';
+import {
+  allCourses, coursePrefix, formatMovePreview, searchCourses, searchOpenings,
+  useOpeningData, variationsForCourse, type OpeningEntry,
+} from '../lib/openings';
 import { lineKey, useStore } from '../lib/store';
 import { isDue } from '../lib/srs';
 import type { Course } from '../lib/types';
@@ -43,15 +46,9 @@ export function courseFen(c: Course): string {
 }
 
 function computeCourseFen(c: Course): string {
-  const all = c.lines.map((l) => lineSans(l.pgn));
-  if (!all.length) return fenAfterSans([]);
-  const common: string[] = [];
-  for (let i = 0; i < all[0].length; i++) {
-    if (all.every((s) => s[i] === all[0][i])) common.push(all[0][i]);
-    else break;
-  }
-  const n = common.length >= 2 ? Math.min(common.length, 6) : 0;
-  return fenAfterSans(n ? common.slice(0, n) : all[0].slice(0, 4));
+  if (!c.lines.length) return fenAfterSans([]);
+  const common = coursePrefix(c);
+  return fenAfterSans(common.length >= 2 ? common.slice(0, 6) : lineSans(c.lines[0].pgn).slice(0, 4));
 }
 
 const LEVEL_BADGE: Record<string, string> = {
@@ -136,6 +133,86 @@ function CourseRow({ c, recommended }: { c: Course; recommended?: boolean }) {
   );
 }
 
+function OpeningSearch({ value, onChange, label, placeholder }: {
+  value: string; onChange: (value: string) => void; label: string; placeholder: string;
+}) {
+  return (
+    <div className="search-field" style={{ flex: '1 1 300px', minWidth: 0 }}>
+      <Icon name="search" size={20} />
+      <input type="search" className="input" placeholder={placeholder} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
+      {value && <IconButton icon="x" size="sm" label="Suche leeren" onClick={() => onChange('')} />}
+    </div>
+  );
+}
+
+function EcoRows({ entries, side, inCourse }: { entries: OpeningEntry[]; side: Course['side']; inCourse: boolean }) {
+  const notation = useStore((s) => s.settings.notation);
+  const batch = inCourse ? 25 : 40;
+  const [limit, setLimit] = useState(batch);
+  if (!entries.length) return null;
+  return (
+    <>
+      <div className="list is-boxed">
+        {entries.slice(0, limit).map(({ eco, sans, name, en, epd }) => (
+          <div className="list-row eco-row row wrap" key={epd + name + sans.join()}>
+            <span className="badge num">{eco}</span>
+            <div className="list-body" style={{ flex: '1 1 195px', overflowWrap: 'anywhere' }}>
+              <span className="sa-semibold">{name}</span>
+              {!inCourse && en !== name && <div className="text-xs muted" lang="en">{en}</div>}
+              <div className="text-sm muted num">{formatMovePreview(sans, notation)}</div>
+            </div>
+            <div className="btn-row" role="group" aria-label={name}>
+              <Button size="sm" variant="ghost" icon="tree" onClick={() => navigate(`/explorer?moves=${encodeURIComponent(sans.join(' '))}`)}>Im Baum</Button>
+              <Button size="sm" icon="bot" onClick={() => navigate(`/play/coach?fen=${encodeURIComponent(fenAfterSans(sans))}&color=${side}`)}>
+                {inCourse ? 'Gegen Bot' : 'Spielen'}
+              </Button>
+            </div>
+          </div>
+        ))}
+      </div>
+      {entries.length > batch && (
+        <div className="btn-row sa-mt-12">
+          {limit + batch < entries.length && <Button size="sm" onClick={() => setLimit(limit + batch)}>Weitere anzeigen</Button>}
+          <Button size="sm" variant="ghost" onClick={() => setLimit(limit < entries.length ? entries.length : batch)}>
+            {limit < entries.length ? 'Alle anzeigen' : 'Weniger anzeigen'}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function EcoSection({ course, query = '', side }: { course?: Course; query?: string; side: Course['side'] }) {
+  const { data, failed } = useOpeningData();
+  const [filter, setFilter] = useState('');
+  const variation = course && !course.custom ? course.name.split(': ')[1] : undefined;
+  const search = course ? filter.trim() : query;
+  const list = useMemo(() => data && course ? variationsForCourse(data.list, course) : data?.list, [data, course]);
+  const hits = useMemo(() => list ? searchOpenings(list, search) : [], [list, search]);
+  return (
+    <section className="section">
+      <div className="section-head row wrap">
+        <h2>{course ? `Alle ECO-Variationen (${list?.length ?? (failed ? '–' : '…')})` : 'Eröffnungsdatenbank (Lichess ECO)'}</h2>
+        <span className="text-xs muted" role="status">
+          {failed ? 'Eröffnungsdatenbank nicht verfügbar.' : !list ? 'Lade Varianten …'
+            : course ? `${hits.length} Treffer` : `${hits.length} von ${list.length.toLocaleString('de-DE')} Varianten`}
+        </span>
+      </div>
+      {course && (
+        <div className="cluster sa-mb-12">
+          <OpeningSearch value={filter} onChange={setFilter} label="Variante oder Zugfolge filtern" placeholder="Variante, ECO oder Zugfolge filtern" />
+          {variation && (
+            <Button size="sm" aria-pressed={search === variation} onClick={() => setFilter(search === variation ? '' : variation)}>
+              {search === variation ? 'Alle Varianten' : `Nur ${variation}`}
+            </Button>
+          )}
+        </div>
+      )}
+      <EcoRows key={search} entries={hits} side={side} inCourse={!!course} />
+    </section>
+  );
+}
+
 export default function Openings() {
   const rating = useStore((s) => s.puzzleRating.r);
   const lines = useStore((s) => s.lines);
@@ -144,7 +221,10 @@ export default function Openings() {
   useStore((s) => s.customCourses);
   const [side, setSide] = useState<'all' | 'white' | 'black'>('all');
 
+  const [search, setSearch] = useState('');
+  const query = search.trim();
   const courses = allCourses();
+  const matches = query ? searchCourses(courses.filter((c) => side === 'all' || c.side === side), query) : [];
   const rec = recommendedLevel(rating);
   const builtin = courses.filter((c) => !c.custom && (side === 'all' || c.side === side));
   const custom = courses.filter((c) => c.custom && (side === 'all' || c.side === side));
@@ -184,7 +264,11 @@ export default function Openings() {
         }
       />
 
-      {activeLearning.length > 0 && (
+      <div className="cluster sa-mb-16">
+        <OpeningSearch value={search} onChange={setSearch} label="Eröffnung suchen" placeholder="Eröffnung, Variante, ECO oder Züge (z. B. e4 c5)" />
+      </div>
+
+      {!query && activeLearning.length > 0 && (
         <section className="sa-mb-16" aria-label="Aktuell im Training">
           <div className="section-head sa-mb-6">
             <span className="eyebrow">Aktuell im Training</span>
@@ -260,55 +344,72 @@ export default function Openings() {
         </Button>
       </div>
 
-      {/* Kurse nach Niveau */}
-      <div className="stack">
-        {[1, 2, 3, 4].map((lvl) => {
-          const list = builtin.filter((c) => c.level === lvl);
-          if (!list.length) return null;
-          return (
-            <section key={lvl} className="section">
-              <div className="section-head">
-                <h2>{LEVELS[lvl].name}</h2>
-                <span className="text-xs muted">{LEVELS[lvl].range}</span>
-              </div>
-              <div className="list is-boxed">
-                {list.map((c) => (
-                  <CourseRow key={c.id} c={c} recommended={recommendedIds.has(c.id)} />
-                ))}
-              </div>
-            </section>
-          );
-        })}
-
-        {/* Eigene Repertoires */}
-        <section className="section">
-          <div className="section-head">
-            <h2>Eigene Repertoires</h2>
-            <Button variant="ghost" size="sm" icon="plus" onClick={() => navigate('/repertoire/new')}>
-              Neu
-            </Button>
-          </div>
-          {custom.length > 0 ? (
-            <div className="list is-boxed">
-              {custom.map((c) => (
-                <CourseRow key={c.id} c={c} />
-              ))}
+      {query ? (
+        <div className="stack">
+          <section className="section">
+            <div className="section-head">
+              <h2>Kurse und Repertoires ({matches.length})</h2>
             </div>
-          ) : (
-            <div className="card spread wrap">
-              <div className="cluster">
-                <Icon name="book" size={20} className="muted" />
-                <span className="text-sm muted">
-                  Noch keine eigenen Repertoires angelegt. Erstelle Linien mit Kommentaren und trainiere sie im selben Ablauf.
-                </span>
+            {matches.length ? (
+              <div className="list is-boxed">
+                {matches.map((c) => <CourseRow key={c.id} c={c} recommended={recommendedIds.has(c.id)} />)}
               </div>
-              <Button size="sm" icon="plus" onClick={() => navigate('/repertoire/new')}>
-                Repertoire-Editor öffnen
+            ) : <p className="text-sm muted" role="status">Keine passenden Kurse.</p>}
+          </section>
+          {query.length >= 2 ? <EcoSection query={query} side={side === 'black' ? 'black' : 'white'} />
+            : <p className="text-sm muted">Für die ECO-Suche mindestens zwei Zeichen eingeben.</p>}
+        </div>
+      ) : (
+        /* Kurse nach Niveau */
+        <div className="stack">
+          {[1, 2, 3, 4].map((lvl) => {
+            const list = builtin.filter((c) => c.level === lvl);
+            if (!list.length) return null;
+            return (
+              <section key={lvl} className="section">
+                <div className="section-head">
+                  <h2>{LEVELS[lvl].name}</h2>
+                  <span className="text-xs muted">{LEVELS[lvl].range}</span>
+                </div>
+                <div className="list is-boxed">
+                  {list.map((c) => (
+                    <CourseRow key={c.id} c={c} recommended={recommendedIds.has(c.id)} />
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+
+          {/* Eigene Repertoires */}
+          <section className="section">
+            <div className="section-head">
+              <h2>Eigene Repertoires</h2>
+              <Button variant="ghost" size="sm" icon="plus" onClick={() => navigate('/repertoire/new')}>
+                Neu
               </Button>
             </div>
-          )}
-        </section>
-      </div>
+            {custom.length > 0 ? (
+              <div className="list is-boxed">
+                {custom.map((c) => (
+                  <CourseRow key={c.id} c={c} />
+                ))}
+              </div>
+            ) : (
+              <div className="card spread wrap">
+                <div className="cluster">
+                  <Icon name="book" size={20} className="muted" />
+                  <span className="text-sm muted">
+                    Noch keine eigenen Repertoires angelegt. Erstelle Linien mit Kommentaren und trainiere sie im selben Ablauf.
+                  </span>
+                </div>
+                <Button size="sm" icon="plus" onClick={() => navigate('/repertoire/new')}>
+                  Repertoire-Editor öffnen
+                </Button>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
     </Page>
   );
 }

@@ -89,6 +89,7 @@ interface State {
   dismissedActiveIds: string[];
   /** Eröffnungskurse im Schnellzugriff „Aktuell im Training“ */
   learningCourseIds: string[];
+  lichessFriends: string[];
   /** Kurse, die der Nutzer per × aus dem Schnellzugriff entfernt hat */
   dismissedLearningCourseIds: string[];
   /** Zeitpunkt des letzten Zurücksetzens/Backup-Imports – dieser Stand gewinnt beim Sync komplett */
@@ -121,6 +122,8 @@ interface Actions {
   setActiveGame: (g: ActiveGame | null) => void;
   dismissActiveGame: () => void;
   deletePausedGame: (id: string) => void;
+  addLichessFriend: (username: string) => 'added' | 'duplicate' | 'invalid';
+  removeLichessFriend: (username: string) => void;
   markCourseLearning: (courseId: string) => void;
   dismissLearningCourse: (courseId: string) => void;
   addGames: (g: GameRecord[]) => number;
@@ -146,7 +149,7 @@ const initial: State = {
     volume: 0.7,
     coords: true,
     notation: 'figurine',
-    animation: 100,
+    animation: 60,
     showDests: true,
     dailyGoal: 100,
     puzzleDifficulty: 0,
@@ -176,10 +179,24 @@ const initial: State = {
   pausedGames: [],
   dismissedActiveIds: [],
   learningCourseIds: [],
+  lichessFriends: [],
   dismissedLearningCourseIds: [],
   resetAt: 0,
   deletedIds: [],
 };
+
+export const LICHESS_USERNAME = /^[A-Za-z0-9_-]{2,30}$/;
+
+function normalizeFriends(value: unknown): string[] {
+  const friends = new Map<string, string>();
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const name = typeof item === 'string' ? item.trim() : '';
+      if (LICHESS_USERNAME.test(name) && !friends.has(name.toLowerCase())) friends.set(name.toLowerCase(), name);
+    }
+  }
+  return [...friends.values()];
+}
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -213,6 +230,7 @@ export function normalizeState(data: Partial<State> | null | undefined): State {
     const base = (initial as unknown as Record<string, unknown>)[k];
     out[k] = isObj(base) && isObj(v) && !['days', 'lines', 'themeStats', 'botResults', 'endgames', 'achievements'].includes(k) ? { ...base, ...v } : v;
   }
+  out.lichessFriends = normalizeFriends(out.lichessFriends);
   if (isObj(out.settings)) out.settings = normalizeAppearance(out.settings as unknown as Settings);
   return out as unknown as State;
 }
@@ -456,6 +474,18 @@ export const useStore = create<State & Actions>()(
           deletedIds: [id, ...s.deletedIds.filter((x) => x !== id)].slice(0, 500),
         });
         flushStorage();
+      },
+      addLichessFriend: (username) => {
+        const name = username.trim();
+        if (!LICHESS_USERNAME.test(name)) return 'invalid';
+        const friends = get().lichessFriends;
+        if (friends.some((friend) => friend.toLowerCase() === name.toLowerCase())) return 'duplicate';
+        set({ lichessFriends: [...friends, name] });
+        return 'added';
+      },
+      removeLichessFriend: (username) => {
+        const key = username.trim().toLowerCase();
+        set({ lichessFriends: get().lichessFriends.filter((friend) => friend.toLowerCase() !== key) });
       },
       markCourseLearning: (courseId) => {
         const s = get();

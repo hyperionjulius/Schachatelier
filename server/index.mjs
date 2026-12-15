@@ -4,10 +4,10 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { openDatabase } from './db.mjs';
 import { createLichessClient, setTokenMeta } from './lichess.mjs';
-import { httpError, openSse, openStream, ndjson } from './lichessApi.mjs';
+import { httpError, openSse, openStream, ndjson, USER_AGENT } from './lichessApi.mjs';
 import { createLichessLive } from './lichessLive.mjs';
 import { createLichessOAuth } from './lichessOAuth.mjs';
-import { askTutor } from './tutor.mjs';
+import { askTutor, detectClaudeCli, tutorStatus } from './tutor.mjs';
 
 const SYNC_FILE_RE = /^(state|backup-[0-6]|backup-vor-wiederherstellung)\.json$/;
 const MAX_SYNC_BYTES = 32 * 1024 * 1024; // 32 MiB
@@ -90,6 +90,67 @@ async function readJsonBody(req, maxBytes = MAX_JSON_BYTES) {
   }
 }
 
+function parseGameUrl(raw) {
+  const invalid = httpError(400, 'Bitte einen gültigen HTTPS-Link zu einer Lichess-Partie, Studie oder Chess.com-Partie einfügen.');
+  if (!raw || !/^https:\/\/(?:www\.)?(?:lichess\.org|chess\.com)\//i.test(raw) || /[\\\s]/.test(raw)) throw invalid;
+  const { hostname, pathname } = new URL(raw);
+  if (hostname === 'lichess.org' || hostname === 'www.lichess.org') {
+    const study = pathname.match(/^\/study\/([A-Za-z0-9]{8})(?:\/([A-Za-z0-9]{8}))?\/?$/);
+    if (study) {
+      const chapter = study[2] ? '/' + study[2] : '';
+      return { source: 'lichess-study', endpoint: 'https://lichess.org/api/study/' + study[1] + chapter + '.pgn' };
+    }
+    const game = pathname.match(/^\/([A-Za-z0-9]{8,12})(?:\/(?:white|black))?\/?$/);
+    if (!game) throw invalid;
+    const gameId = game[1].slice(0, 8);
+    return { source: 'lichess', gameId, endpoint: 'https://lichess.org/game/export/' + gameId + '?evals=0&clocks=0' };
+  }
+  const game = pathname.match(/^\/(?:analysis\/)?(?:game\/)?(live|daily)\/(\d{1,20})(?:\/(?:analysis|review))?\/?$/);
+  if (!game) throw invalid;
+  return { source: 'chesscom', gameId: game[2], type: game[1] };
+}
+
+async function fetchGameUrl(raw, fetchImpl) {
+  const { source, gameId, endpoint, type } = parseGameUrl(raw);
+  const signal = AbortSignal.timeout(15_000);
+  // Nur selbst zusammengesetzte Ziele abrufen. Auch Weiterleitungen dürfen den Host nicht wechseln.
+  async function download(url, accept, limit = 4 * MAX_JSON_BYTES) {
+    const response = await fetchImpl(url, {
+      headers: { Accept: accept, 'User-Agent': USER_AGENT },
+      redirect: 'error',
+      signal,
+    });
+    if (!response.ok || !response.body) throw new Error('Download fehlgeschlagen');
+    let bytes = 0;
+    const chunks = [];
+    for await (const chunk of response.body) {
+      bytes += chunk.length;
+      if (bytes > limit) throw new Error('Download zu groß');
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks).toString('utf8').trim();
+  }
+  try {
+    let pgn;
+    if (source === 'chesscom') {
+      // Die öffentliche Monatsliste enthält die PGN. Der Partielink liefert zunächst Spieler und Endzeit.
+      const { game } = JSON.parse(await download('https://www.chess.com/callback/' + type + '/game/' + gameId, 'application/json'));
+      const player = game?.pgnHeaders?.White;
+      if (String(game?.id) !== gameId || !/^[a-z0-9_-]{1,50}$/i.test(player || '') || !game.endTime) throw new Error('Partiedaten fehlen');
+      const month = new Date(game.endTime * 1000).toISOString().slice(0, 7).replace('-', '/');
+      const archive = 'https://api.chess.com/pub/player/' + player.toLowerCase() + '/games/' + month;
+      const { games } = JSON.parse(await download(archive, 'application/json', 32 * MAX_JSON_BYTES));
+      pgn = games.find((entry) => entry.url?.endsWith('/game/' + type + '/' + gameId))?.pgn?.trim();
+    } else {
+      pgn = await download(endpoint, 'application/x-chess-pgn');
+    }
+    if (!pgn || !/^(?:\[\w+\s+"|1\.\s*)/.test(pgn)) throw new Error('Keine PGN');
+    return { ok: true, pgn, source, gameId };
+  } catch {
+    throw httpError(502, 'PGN konnte nicht geladen werden. Prüfe, ob die Partie oder Studie öffentlich verfügbar ist.');
+  }
+}
+
 function cacheHeaderForStaticPath(pathname) {
   if (pathname.startsWith('/assets/')) {
     return 'public, max-age=31536000, immutable';
@@ -160,6 +221,10 @@ export function createAppServer({ dataDir = path.resolve('data'), distDir = path
   const oauth = createLichessOAuth({ db, fetchImpl, env, onToken: onTokenChanged });
   const tvStreams = new Set();
   const resolvedDist = path.resolve(distDir);
+  const autoClaude = env === process.env && !env.TUTOR_PROVIDER && !env.TUTOR_USE_CLI
+    && tutorStatus(env).mode === 'local' && detectClaudeCli(env);
+  // Automatisch erkannte persönliche Anmeldung nur für lokale Anfragen verwenden.
+  const cliEnv = autoClaude ? { ...env, TUTOR_PROVIDER: 'claude-cli' } : null;
 
   const noStore = { 'Cache-Control': 'no-store' };
 
@@ -295,6 +360,9 @@ export function createAppServer({ dataDir = path.resolve('data'), distDir = path
 
       const url = new URL(rawUrl, 'http://127.0.0.1');
       const pathname = url.pathname;
+      const localRequest = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
+        && req.headers['sec-fetch-site'] !== 'cross-site';
+      const tutorEnv = cliEnv && localRequest ? cliEnv : env;
 
       // Health endpoints
       if (method === 'GET' && pathname === '/api/health') {
@@ -305,7 +373,7 @@ export function createAppServer({ dataDir = path.resolve('data'), distDir = path
             ok: true,
             version: '1.0.0',
             storage: 'sqlite',
-            tutorCloud: Boolean(env?.OPENAI_API_KEY && String(env.OPENAI_API_KEY).trim()),
+            tutorCloud: tutorStatus(tutorEnv).mode === 'cloud',
           },
           { 'Cache-Control': 'no-store' },
         );
@@ -358,18 +426,18 @@ export function createAppServer({ dataDir = path.resolve('data'), distDir = path
         return;
       }
 
+      if (method === 'GET' && pathname === '/api/import-url') {
+        sendJson(res, 200, await fetchGameUrl(url.searchParams.get('url')?.trim(), fetchImpl), noStore);
+        return;
+      }
+
       // Tutor endpoints
       if (method === 'GET' && pathname === '/api/tutor/status') {
-        sendJson(
-          res,
-          200,
-          {
-            ok: true,
-            cloudConfigured: Boolean(env?.OPENAI_API_KEY && String(env.OPENAI_API_KEY).trim()),
-            model: env?.OPENAI_MODEL || 'gpt-4o-mini',
-          },
-          { 'Cache-Control': 'no-store' },
-        );
+        const status = tutorStatus(tutorEnv);
+        const legacy = { ok: true, cloudConfigured: status.mode === 'cloud', model: status.model };
+        // Eingebettete Offline-Server behalten für alte Clients das bisherige Format.
+        const extended = env === process.env || legacy.cloudConfigured || req.headers.accept?.includes('application/json');
+        sendJson(res, 200, extended ? { ...legacy, ...status } : legacy, { ...noStore, Vary: 'Accept' });
         return;
       }
 
@@ -390,13 +458,15 @@ export function createAppServer({ dataDir = path.resolve('data'), distDir = path
         }
 
         const reply = await askTutor({
-          fen: body.fen || '',
+          fen: typeof body.fen === 'string' ? body.fen : '',
           question,
           lines: Array.isArray(body.lines) ? body.lines : [],
           opening: body.opening || null,
           moveComparison: body.moveComparison || null,
           style: body.style === 'detailed' ? 'detailed' : 'brief',
-          env,
+          history: body.history,
+          pgn: body.pgn,
+          env: tutorEnv,
           fetchImpl,
         });
 
@@ -408,7 +478,7 @@ export function createAppServer({ dataDir = path.resolve('data'), distDir = path
           evidence: reply.evidence,
         });
 
-        sendJson(res, 200, reply, { 'Cache-Control': 'no-store' });
+        sendJson(res, 200, { ...reply, actions: reply.actions || [] }, noStore);
         return;
       }
 

@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Chess } from 'chess.js';
 import type { Key } from '@lichess-org/chessground/types';
-import { Dialog, Icon, IconButton, Page, PageHeader, Seg, Spinner, back, navigate } from '../design/react/index.ts';
+import { Dialog, Icon, IconButton, Page, PageHeader, Seg, Spinner, back, navigate, useRoute } from '../design/react/index.ts';
 import Board, { type DrawShape } from '../components/Board';
-import { loadOpenings, allCourses, type OpeningEntry, type TrieNode } from '../lib/openings';
+import { allCourses, parseMoveQuery, searchOpenings, useOpeningData, type OpeningEntry, type TrieNode } from '../lib/openings';
 import { lineSans } from '../lib/coursePgn';
 import { useStore } from '../lib/store';
 import { useBoardLayout } from '../lib/useBoardLayout';
-import { epd, fenAfterSans, formatSan, moveToUci } from '../lib/chess';
+import { epd, fenAfterSans, formatSan, moveToUci, playSan } from '../lib/chess';
 import { moveSound } from '../lib/sound';
 import { formatEval, getEngine, type EngineLine } from '../lib/engine';
 
-interface MastersMove {
+interface DatabaseMove {
   uci: string;
   san: string;
   white: number;
@@ -20,34 +20,50 @@ interface MastersMove {
   averageRating?: number;
 }
 
-interface MastersData {
-  white: number;
-  draws: number;
-  black: number;
-  moves: MastersMove[];
-  opening?: { eco: string; name: string };
+interface ExplorerResponse {
+  data: { moves: DatabaseMove[] };
+  notice?: string | null;
+}
+
+function pathFromQuery(moves: string): string[] {
+  const chess = new Chess();
+  const path: string[] = [];
+  for (const san of parseMoveQuery(moves) ?? []) {
+    const move = playSan(chess, san);
+    if (!move) return [];
+    path.push(move.san);
+  }
+  return path;
 }
 
 export default function Explorer() {
+  const { query, url } = useRoute();
+  const { data, failed } = useOpeningData();
+  const moves = query.get('moves');
+  const eco = query.get('eco')?.trim().toUpperCase();
+  if (!moves && eco && !data && !failed) return <Page><span role="status">Lade Varianten …</span></Page>;
+  const opening = !moves && eco && data && /^[A-E]\d{2}$/.test(eco) ? searchOpenings(data.list, eco, 1)[0] : null;
+  return <ExplorerBoard key={url} data={data} failed={failed} moves={moves} opening={opening} />;
+}
+
+function ExplorerBoard({ data, failed, moves, opening }: ReturnType<typeof useOpeningData> & {
+  moves: string | null; opening: OpeningEntry | null;
+}) {
   const notation = useStore((s) => s.settings.notation);
+  const [path, setPath] = useState<string[]>(() => moves ? pathFromQuery(moves) : opening?.sans ?? []);
   const { panelCollapsed, togglePanel } = useBoardLayout();
-  const [data, setData] = useState<Awaited<ReturnType<typeof loadOpenings>> | null>(null);
-  const [path, setPath] = useState<string[]>([]);
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
   const [search, setSearch] = useState('');
   const [hover, setHover] = useState<string | null>(null);
   const [evalLine, setEvalLine] = useState<EngineLine | null>(null);
-  const [source, setSource] = useState<'eco' | 'masters'>('eco');
-  const [masters, setMasters] = useState<MastersData | null>(null);
-  const [mastersErr, setMastersErr] = useState<string | null>(null);
-  const [mastersLoading, setMastersLoading] = useState(false);
+  const [source, setSource] = useState<'eco' | 'masters' | 'lichess'>('eco');
+  const [response, setResponse] = useState<{ url: string; stats: ExplorerResponse | null } | null>(null);
+  const games = source === 'masters' ? 'Meisterpartien' : 'Lichess-Partien';
+
   const [panelOpen, setPanelOpen] = useState(false);
-
-  useEffect(() => {
-    void loadOpenings().then(setData);
-  }, []);
-
   const fen = useMemo(() => fenAfterSans(path), [path]);
+  const url = source === 'eco' ? '' : `/api/lichess/explore?fen=${encodeURIComponent(fen)}&db=${source}`;
+  const stats = response?.url === url ? response.stats : undefined;
   const node = useMemo(() => {
     if (!data) return null;
     let n: TrieNode | undefined = data.root;
@@ -72,34 +88,23 @@ export default function Explorer() {
   }, [fen]);
 
   useEffect(() => {
-    if (source !== 'masters') return;
-    let alive = true;
+    if (!url) return;
     const ctrl = new AbortController();
-    setMasters(null);
-    setMastersLoading(true);
-    setMastersErr(null);
-    fetch(`/api/lichess/explore?fen=${encodeURIComponent(fen)}&db=masters`, { signal: ctrl.signal })
+    fetch(url, { signal: ctrl.signal })
       .then(async (r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return (await r.json()) as MastersData;
+        const result = await r.json() as ExplorerResponse;
+        if (!Array.isArray(result.data?.moves)) throw new Error('Ungültige Explorer-Daten');
+        return result;
       })
-      .then((d) => {
-        if (alive) setMasters(d);
+      .then((stats) => {
+        if (!ctrl.signal.aborted) setResponse({ url, stats });
       })
-      .catch((e: unknown) => {
-        if (alive && !(e instanceof DOMException && e.name === 'AbortError')) {
-          setMasters(null);
-          setMastersErr('Meisterexplorer benötigt den Schachatelier-Server mit Internetverbindung.');
-        }
-      })
-      .finally(() => {
-        if (alive) setMastersLoading(false);
+      .catch(() => {
+        if (!ctrl.signal.aborted) setResponse({ url, stats: null });
       });
-    return () => {
-      alive = false;
-      ctrl.abort();
-    };
-  }, [fen, source]);
+    return () => ctrl.abort();
+  }, [url]);
 
   const children = node ? [...node.children.values()].sort((a, b) => b.count - a.count) : [];
   const total = children.reduce((n, c) => n + c.count, 0);
@@ -116,8 +121,7 @@ export default function Explorer() {
 
   const results = useMemo<OpeningEntry[]>(() => {
     if (!data || search.trim().length < 2) return [];
-    const q = search.trim().toLowerCase();
-    return data.list.filter((e) => e.name.toLowerCase().includes(q) || e.en.toLowerCase().includes(q) || e.eco.toLowerCase() === q).slice(0, 30);
+    return searchOpenings(data.list, search, 40);
   }, [data, search]);
 
   const onMove = (from: string, to: string, promotion?: string) => {
@@ -156,17 +160,17 @@ export default function Explorer() {
             <Icon name="tree" size={18} />
             <span className="card-title">Eröffnungsbaum</span>
           </div>
-          <span className="text-xs muted num">{data ? `${data.list.length.toLocaleString('de-DE')} Varianten` : 'lädt …'}</span>
+          <span className="text-xs muted num">{data ? `${data.list.length.toLocaleString('de-DE')} Varianten` : failed ? 'ECO nicht verfügbar' : 'lädt …'}</span>
         </div>
         <div>
           {named ? (
             <>
               <span className="badge">{named.eco}</span>
-              <div className="sa-semibold sa-mt-4">{named.name}</div>
+              <h3 className="sa-semibold sa-mt-4">{named.name}</h3>
               <div className="text-xs muted">{named.en}</div>
             </>
           ) : (
-            <div className="text-sm muted">{path.length ? 'Keine benannte Stellung' : 'Ausgangsstellung'}</div>
+            <h3 className="text-sm muted">{path.length ? 'Keine benannte Stellung' : 'Ausgangsstellung'}</h3>
           )}
         </div>
         <div className="cluster text-label">
@@ -190,19 +194,21 @@ export default function Explorer() {
 
       <div className="card stack">
         <div className="spread wrap">
-          <span className="text-xs muted">{source === 'eco' ? 'Bekannte Fortsetzungen (Offline)' : 'Lichess Meisterpartien (Cache 7 Tage)'}</span>
+          <span className="text-xs muted">{source === 'eco' ? 'Bekannte Fortsetzungen (Offline)' : games}</span>
           <Seg
             label="Quelle"
             value={source}
             options={[
               { value: 'eco', label: 'ECO' },
               { value: 'masters', label: 'Masters' },
+              { value: 'lichess', label: 'Lichess' },
             ]}
             onChange={setSource}
           />
         </div>
+        {stats?.notice && <p className="text-xs muted">{stats.notice}</p>}
         {source === 'eco' ? (
-          children.length ? (
+          !data ? <div className="text-sm muted">{failed ? 'Eröffnungsdatenbank nicht verfügbar.' : 'Lade Varianten …'}</div> : children.length ? (
             <div className="sa-explorer-list">
               {children.map((c) => (
                 <div
@@ -228,20 +234,21 @@ export default function Explorer() {
           ) : (
             <div className="text-sm muted">Hier endet die Eröffnungsdatenbank – ab jetzt beginnt das Mittelspiel.</div>
           )
-        ) : mastersLoading ? (
+        ) : stats === undefined ? (
           <div className="cluster">
             <Spinner />
-            <span className="text-sm muted">Lade Meisterpartien …</span>
+            <span className="text-sm muted">Lade {games} …</span>
           </div>
-        ) : mastersErr ? (
-          <div className="text-sm muted">{mastersErr}</div>
-        ) : masters && masters.moves.length > 0 ? (
+        ) : stats === null ? (
+          <div className="text-sm muted">{games} sind gerade nicht verfügbar. Prüfe die Verbindung zum Server und zu Lichess.</div>
+        ) : stats.data.moves.length > 0 ? (
           <div className="sa-explorer-list">
-            {masters.moves.map((m) => {
+            {stats.data.moves.map((m) => {
               const sum = Math.max(1, m.white + m.draws + m.black);
               const wPct = Math.round((m.white / sum) * 100);
               const dPct = Math.round((m.draws / sum) * 100);
               const bPct = Math.max(0, 100 - wPct - dPct);
+              const outcomes = `Weiß ${wPct} % · Remis ${dPct} % · Schwarz ${bPct} %`;
               return (
                 <div
                   key={m.uci}
@@ -257,7 +264,7 @@ export default function Explorer() {
                 >
                   <strong className="sa-mv-col">{formatSan(m.san, notation)}</strong>
                   <span className="text-xs muted num sa-count-col">{sum.toLocaleString('de-DE')}</span>
-                  <span title={`Weiß ${wPct} % · Remis ${dPct} % · Schwarz ${bPct} %`} className="sa-wdl-bar">
+                  <span role="img" aria-label={outcomes} title={outcomes} className="sa-wdl-bar opening-outcomes">
                     <span className="sa-wdl-w" style={{ width: `${wPct}%` }} />
                     <span className="sa-wdl-d" style={{ width: `${dPct}%` }} />
                     <span className="sa-wdl-b" style={{ width: `${bPct}%` }} />
@@ -267,7 +274,7 @@ export default function Explorer() {
             })}
           </div>
         ) : (
-          <div className="text-sm muted">Keine Meisterpartien für diese Stellung gefunden.</div>
+          <div className="text-sm muted">Keine {games} für diese Stellung gefunden.</div>
         )}
       </div>
 
@@ -291,13 +298,14 @@ export default function Explorer() {
           <input
             type="search"
             className="input"
-            placeholder="Eröffnung suchen, z. B. „Najdorf“ oder „B12“"
+            placeholder="Name, ECO oder Züge, z. B. e4 c5"
             aria-label="Eröffnung suchen"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
           {search ? <IconButton icon="x" size="sm" label="Suche leeren" onClick={() => setSearch('')} /> : null}
         </div>
+        {data && search.trim().length >= 2 && !results.length && <span className="text-sm muted" role="status">Keine Variante gefunden.</span>}
         {results.length > 0 && (
           <div className="sa-explorer-list">
             {results.map((r) => (
@@ -320,7 +328,7 @@ export default function Explorer() {
     </div>
   );
 
-  const quickMoves = source === 'eco' ? children.slice(0, 4).map((c) => c.san) : (masters?.moves ?? []).slice(0, 4).map((m) => m.san);
+  const quickMoves = source === 'eco' ? children.slice(0, 4).map((c) => c.san) : (stats?.data.moves ?? []).slice(0, 4).map((m) => m.san);
 
   return (
     <Page width="wide" className="sa-board-page">

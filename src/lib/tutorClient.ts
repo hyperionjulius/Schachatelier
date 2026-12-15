@@ -16,6 +16,14 @@ export interface TutorEvidence {
   san?: string[];
 }
 
+export type TutorAction =
+  | { type: 'toggle_engine'; on: boolean }
+  | { type: 'start_bot_game'; color?: 'white' | 'black'; elo?: number }
+  | { type: 'play_moves'; sans: string[]; fork?: boolean }
+  | { type: 'draw_arrows'; arrows: { from: string; to: string; color?: 'green' | 'red' | 'blue' | 'yellow' }[] }
+  | { type: 'navigate'; direction: 'first' | 'prev' | 'next' | 'last' }
+  | { type: 'flip_board'; orientation?: 'white' | 'black' };
+
 export interface TutorMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -23,6 +31,7 @@ export interface TutorMessage {
   createdAt: number;
   source?: 'cloud' | 'local';
   evidence?: TutorEvidence[];
+  actions?: TutorAction[];
 }
 
 export interface TutorAskPayload {
@@ -34,6 +43,7 @@ export interface TutorAskPayload {
   moveComparison?: MoveFeedbackData | null;
   style?: 'brief' | 'detailed';
   history?: { role: 'user' | 'assistant'; text: string }[];
+  pgn?: string;
 }
 
 export interface TutorReply {
@@ -41,6 +51,7 @@ export interface TutorReply {
   source: 'cloud' | 'local';
   provider?: string;
   evidence: TutorEvidence[];
+  actions?: TutorAction[];
 }
 
 export interface TutorStatus {
@@ -241,13 +252,9 @@ async function fetchJsonWithTimeout<T>(url: string, init?: RequestInit, timeoutM
 }
 
 export async function getTutorStatus(): Promise<TutorStatus> {
-  const data = await fetchJsonWithTimeout<Partial<TutorStatus> & { cloudConfigured?: boolean }>('/api/tutor/status', undefined, 2500);
-  // Format des Node-Servers: { ok, cloudConfigured, model }
-  if (data && typeof data.cloudConfigured === 'boolean') {
-    return data.cloudConfigured
-      ? { available: true, mode: 'cloud', provider: 'OpenAI', model: data.model, label: `Cloud AI${data.model ? ` · ${data.model}` : ''}` }
-      : { available: true, mode: 'local', provider: 'Stockfish', label: 'Stockfish · lokal' };
-  }
+  const data = await fetchJsonWithTimeout<Partial<TutorStatus> & { cloudConfigured?: boolean }>(
+    '/api/tutor/status', { headers: { Accept: 'application/json' } }, 2500,
+  );
   if (data && typeof data.mode === 'string') {
     const mode = data.mode === 'cloud' ? 'cloud' : 'local';
     return {
@@ -255,15 +262,31 @@ export async function getTutorStatus(): Promise<TutorStatus> {
       mode,
       provider: data.provider,
       model: data.model,
-      label: data.label ?? (mode === 'cloud' ? 'Cloud AI' : 'Stockfish · lokal'),
+      label: data.provider === 'openai' && data.model
+        ? `${data.label ?? 'KI-Tutor · Cloud'} · ${data.model}`
+        : data.label ?? (mode === 'cloud' ? 'KI-Tutor · Cloud' : 'Stockfish · lokal'),
     };
+  }
+  if (data?.cloudConfigured) {
+    return { available: true, mode: 'cloud', provider: 'openai', model: data.model, label: `KI-Tutor · Cloud${data.model ? ` · ${data.model}` : ''}` };
   }
   return {
     available: true,
     mode: 'local',
-    provider: 'Stockfish',
+    provider: 'local',
     label: 'Stockfish · lokal',
   };
+}
+
+export async function importGameUrl(url: string): Promise<{ pgn: string; source: string; gameId?: string }> {
+  const response = await fetch(`/api/import-url?url=${encodeURIComponent(url.trim())}`, {
+    signal: AbortSignal.timeout(20_000),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || typeof data?.pgn !== 'string' || !data.pgn.trim() || typeof data.source !== 'string') {
+    throw new Error(data?.error || 'Die Partie konnte nicht importiert werden.');
+  }
+  return data;
 }
 
 export async function getTutorHistory(sessionKey: string): Promise<TutorMessage[]> {
@@ -296,6 +319,25 @@ export async function clearTutorHistory(sessionKey: string): Promise<void> {
   }
 }
 
+function checkedActions(actions: TutorAction[] | undefined, fen: string): TutorAction[] {
+  if (!Array.isArray(actions)) return [];
+  // Nach einer Navigation kennt nur der Analysebaum die neue Stellung.
+  let board: Chess | undefined;
+  for (const action of actions) {
+    if (!action || typeof action !== 'object') return [];
+    if (action.type === 'navigate') break;
+    if (action.type !== 'play_moves') continue;
+    try {
+      board ??= new Chess(fen);
+      for (const san of action.sans) board.move(san, { strict: true });
+    } catch {
+      // Auch Folgeaktionen könnten sich auf die fehlerhafte Variante beziehen.
+      return [];
+    }
+  }
+  return actions;
+}
+
 export async function askTutor(payload: TutorAskPayload): Promise<TutorReply> {
   const data = await fetchJsonWithTimeout<Partial<TutorReply> & { text?: string; evidence?: unknown }>(
     '/api/tutor/ask',
@@ -305,7 +347,7 @@ export async function askTutor(payload: TutorAskPayload): Promise<TutorReply> {
       // Der Server liest die Gesprächs-Kennung aus "session"
       body: JSON.stringify({ ...payload, session: payload.sessionKey }),
     },
-    12000,
+    30_000,
   );
 
   // Der Node-Server antwortet mit "text", ältere Varianten mit "reply"
@@ -316,6 +358,7 @@ export async function askTutor(payload: TutorAskPayload): Promise<TutorReply> {
       reply: text.trim(),
       source: 'cloud',
       provider: data.provider ?? 'OpenAI',
+      actions: checkedActions(data.actions, payload.fen),
       // Klickbare Varianten (mit UCI-Zügen) baut der Client aus den eigenen Engine-Linien
       evidence: Array.isArray(data.evidence) ? (data.evidence as TutorEvidence[]) : buildClientLocalReply(payload).evidence,
     };

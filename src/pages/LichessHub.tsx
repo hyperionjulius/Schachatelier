@@ -1,10 +1,10 @@
 // Lichess-Bereich: echte Partien spielen und die Lichess-Wertungen im Blick behalten.
 // Alles, was die App ohnehin kann (Aufgaben, Eröffnungen, Analyse, Import), bleibt an seinem Platz
 // und ist dort mit Lichess verknüpft – hier gibt es nichts doppelt.
-import { useEffect, useId, useState } from 'react';
-import { Button, Dialog, Icon, Page, PageHeader, Seg, Spinner, Switch, navigate, toast, useRoute } from '../design/react/index.ts';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Button, Dialog, Icon, IconButton, Page, PageHeader, Seg, Spinner, Switch, navigate, toast, useRoute } from '../design/react/index.ts';
 import { LichessConnectCard, LichessRatingChart, LichessRatings } from '../components/LichessConnect';
-import { useStore } from '../lib/store';
+import { LICHESS_USERNAME, useStore } from '../lib/store';
 import { PERF_LABEL, lichessApi, speedOf, syncLichess, tcLabel, useLichess, type ChallengeInfo, type LiveGameInfo } from '../lib/lichess';
 import { fetchLichess } from '../lib/importGames';
 
@@ -87,15 +87,77 @@ function findTc(mode: Mode, v: string): Tc | null {
   return (mode === 'seek' ? SEEK_TCS : CHALLENGE_TCS).find((t) => t.v === v) ?? parseCustom(v);
 }
 
-function PlayPanel() {
+function FriendsPanel({ onChallenge }: { onChallenge?: (name: string) => void }) {
+  const friends = useStore((s) => s.lichessFriends);
+  const seeking = useLichess((s) => !!s.live.seek);
+  const [username, setUsername] = useState('');
+  const add = () => {
+    const name = username.trim();
+    const result = useStore.getState().addLichessFriend(name);
+    if (result === 'invalid') {
+      toast({ icon: 'alert', tone: 'danger', title: 'Ungültiger Benutzername', text: 'Nutze 2 bis 30 Zeichen aus A–Z, a–z, 0–9, Bindestrich und Unterstrich.' });
+      return;
+    }
+    if (result === 'duplicate') {
+      toast({ icon: 'user', title: `${name} ist schon in deiner Liste.` });
+      return;
+    }
+    setUsername('');
+    toast({ icon: 'checkCircle', title: `${name} hinzugefügt` });
+  };
+
+  return (
+    <section className="card stack" aria-label="Freunde">
+      <h2>Freunde</h2>
+      <form className="cluster" onSubmit={(event) => { event.preventDefault(); add(); }}>
+        <input
+          className="input"
+          style={{ flex: '1 1 190px', minWidth: 0 }}
+          placeholder="Lichess-Benutzername"
+          aria-label="Lichess-Benutzername hinzufügen"
+          value={username}
+          onChange={(event) => setUsername(event.target.value)}
+          autoCapitalize="none" autoCorrect="off" spellCheck={false}
+        />
+        <Button type="submit" icon="plus" disabled={!username.trim()}>Freund hinzufügen</Button>
+      </form>
+      {friends.length > 0 && (
+        <div className="list">
+          {friends.map((name) => (
+            <div className="list-row row wrap" key={name}>
+              <a className="grow sa-semibold" style={{ flexBasis: 110, overflowWrap: 'anywhere' }} href={`https://lichess.org/@/${name}`} target="_blank" rel="noreferrer" title="Profil auf Lichess öffnen">
+                @{name}
+              </a>
+              <div className="cluster gap-4">
+                <Button size="sm" icon="sword" disabled={!onChallenge} onClick={() => onChallenge?.(name)}>Herausfordern</Button>
+                <IconButton size="sm" icon="x" label={`${name} entfernen`} onClick={() => {
+                  useStore.getState().removeLichessFriend(name);
+                  toast({ icon: 'checkCircle', title: `${name} entfernt` });
+                }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="text-xs muted">
+        Die Liste bleibt im Atelier. {onChallenge ? 'Die Einladung sendest du erst unter „Partie starten“.'
+          : seeking ? 'Beende zuerst die laufende Gegnersuche.' : 'Verbinde dein Lichess-Konto, um Freunde herauszufordern.'}
+      </p>
+    </section>
+  );
+}
+
+function PlayPanel({ opponent, setOpponent }: { opponent: string | null; setOpponent: (value: string | null) => void }) {
   const seek = useLichess((s) => s.live.seek);
   const connected = useLichess((s) => s.live.connected);
   const perfs = useLichess((s) => s.account?.perfs);
-  const [mode, setMode] = useState<Mode>('seek');
+  const friends = useStore((s) => s.lichessFriends);
+  const mode: Mode = opponent === null ? 'seek' : 'friend';
+  const friend = opponent ?? '';
+  const validFriend = LICHESS_USERNAME.test(friend.trim());
   const [tcv, setTcv] = useState('10+5');
   const [rated, setRated] = useState(true);
   const [color, setColor] = useState<'random' | 'white' | 'black'>('random');
-  const [friend, setFriend] = useState('');
   const [busy, setBusy] = useState(false);
   const ratedId = useId();
   const blindId = useId();
@@ -130,7 +192,7 @@ function PlayPanel() {
         if (r.correspondence) toast({ icon: 'checkCircle', title: 'Fernschach-Gesuch erstellt', text: 'Die Partie startet, sobald jemand annimmt.' });
       } else {
         const name = friend.trim();
-        if (!name) return;
+        if (!validFriend) return;
         await lichessApi.challenge({ username: name, ...t, rated, color });
         toast({ icon: 'sword', title: 'Herausforderung gesendet', text: `Warte auf ${name} …` });
       }
@@ -176,12 +238,25 @@ function PlayPanel() {
           { value: 'friend', label: 'Freund herausfordern' },
         ]}
         onChange={(m) => {
-          setMode(m);
+          setOpponent(m === 'seek' ? null : friend);
           if (m === 'seek' && !findTc('seek', tcv)) setTcv('10+5');
         }}
       />
       {mode === 'friend' && (
-        <input className="input" placeholder="Lichess-Benutzername deines Freundes" value={friend} onChange={(e) => setFriend(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+        <div className="stack gap-8">
+          {friends.length > 0 && (
+            <div className="cluster" role="group" aria-label="Freund auswählen">
+              {friends.map((name) => (
+                <button key={name} type="button" className="chip sa-ellipsis" style={{ maxWidth: '100%' }}
+                  aria-pressed={name.toLowerCase() === friend.trim().toLowerCase()} onClick={() => setOpponent(name)}>
+                  {name}
+                </button>
+              ))}
+            </div>
+          )}
+          <input className="input" aria-label="Gegner" placeholder="Lichess-Benutzername deines Freundes" value={friend} onChange={(e) => setOpponent(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+          {friend.trim() && !validFriend && <span className="text-xs text-warning">Ungültiger Lichess-Benutzername.</span>}
+        </div>
       )}
       <div className="field">
         <span className="field-label">Bedenkzeit</span>
@@ -222,7 +297,7 @@ function PlayPanel() {
       </div>
       {problem && <div className="text-xs text-warning">{problem}</div>}
       {!connected && <div className="text-xs muted">Verbindung zu Lichess wird aufgebaut …</div>}
-      <Button variant="primary" size="lg" block icon={busy ? undefined : 'play'} onClick={() => void start()} disabled={busy || !!problem || (mode === 'friend' && !friend.trim())}>
+      <Button variant="primary" size="lg" block icon={busy ? undefined : 'play'} onClick={() => void start()} disabled={busy || !!problem || (mode === 'friend' && !validFriend)}>
         {busy ? <Spinner /> : null} {mode === 'seek' ? 'Gegner suchen' : 'Herausfordern'}
       </Button>
       <p className="text-xs muted">
@@ -282,6 +357,13 @@ export default function LichessHub() {
   const live = useLichess((s) => s.live);
   const lichessGames = useStore((s) => s.games.filter((g) => g.source === 'lichess').length);
   const [perf, setPerf] = useState('rapid');
+  const [opponent, setOpponent] = useState<string | null>(null);
+  const playPanel = useRef<HTMLDivElement>(null);
+  const prepareChallenge = (name: string) => {
+    setOpponent(name);
+    playPanel.current?.focus({ preventScroll: true });
+    playPanel.current?.scrollIntoView?.({ block: 'start' });
+  };
   const [confirmOff, setConfirmOff] = useState(false);
 
   useEffect(() => {
@@ -364,6 +446,8 @@ export default function LichessHub() {
         </div>
       )}
 
+      {!connectedView && phase !== 'unknown' && <FriendsPanel />}
+
       {connectedView && account && (
         <>
           {missing.length > 0 && (
@@ -418,6 +502,8 @@ export default function LichessHub() {
                   </div>
                 </div>
               )}
+
+              <FriendsPanel onChallenge={live.seek ? undefined : prepareChallenge} />
 
               <div className="card">
                 <div className="spread wrap" style={{ gap: 10, marginBottom: 12 }}>
@@ -478,8 +564,8 @@ export default function LichessHub() {
                 </div>
               </div>
             </div>
-            <div className="sticky-card">
-              <PlayPanel />
+            <div className="sticky-card" tabIndex={-1} ref={playPanel}>
+              <PlayPanel opponent={opponent} setOpponent={setOpponent} />
             </div>
           </div>
         </>

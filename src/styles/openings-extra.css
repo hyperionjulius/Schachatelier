@@ -1,0 +1,32 @@
+.opening-library .opening-tools .opening-search { flex-basis: 400px; max-width: none; }
+.course-detail .eco-results { margin-top: calc(36px * var(--density)); }
+.eco-results .block-head { align-items: center; flex-wrap: wrap; }
+.eco-results .opening-search { flex: 1 1 250px; max-width: 380px; }
+.eco-results .eco-row { align-items: flex-start; }
+.eco-row .grow { min-width: 0; overflow-wrap: anywhere; }
+.eco-row .home-actions { align-self: center; flex-shrink: 0; }
+.eco-code {
+  padding: 3px 7px;
+  background: var(--panel-2);
+  color: var(--text-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: 600 calc(12px * var(--ui-scale)) monospace;
+}
+.eco-moves {
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: calc(13px * var(--ui-scale));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+}
+.eco-moves .tiny { white-space: nowrap; }
+@media (max-width: 680px) {
+  .eco-results .eco-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px 10px;
+  }
+  .eco-row .home-actions { grid-column: 2; }
+  .eco-results .opening-search { order: 1; flex-basis: 100%; max-width: none; }
+}

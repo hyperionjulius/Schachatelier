@@ -8,7 +8,7 @@ import { lineKey, useStore } from '../lib/store';
 import { dueIn, isDue, masteryLabel } from '../lib/srs';
 import { parseCoursePgn } from '../lib/coursePgn';
 import { formatSan } from '../lib/chess';
-import { courseFen, courseProgress } from './Openings';
+import { courseFen, courseProgress, EcoSection } from './Openings';
 
 const MASTERY_COLORS = ['var(--surface-3)', 'var(--info)', 'var(--warning)', 'var(--accent)'];
 
@@ -176,6 +176,8 @@ export default function CourseDetail({ id }: { id: string }) {
           )}
         </div>
       </div>
+
+      <EcoSection key={id} course={c} side={trainSide} />
 
       <Dialog
         open={confirmDelete}

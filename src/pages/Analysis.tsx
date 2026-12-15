@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Chess, type Move } from 'chess.js';
 import type { Key } from '@lichess-org/chessground/types';
 import Board, { type DrawShape } from '../components/Board';
-import TutorDrawer from '../components/TutorDrawer';
+import TutorDrawer, { type TutorAction } from '../components/TutorDrawer';
+import EvalChart, { type EvalChartPoint, type EvalChartProgress } from '../components/EvalChart';
 import { EvalBar } from '../components/ui';
-import { Button, Dialog, Icon, IconButton, Spinner, Switch, back, navigate, toast, useRoute } from '../design/react/index.ts';
-import { formatEval, getEngine, type EngineLine } from '../lib/engine';
-import { identifyOpening } from '../lib/openings';
+import { Button, Dialog, Icon, IconButton, Seg, Spinner, Switch, back, navigate, toast, useRoute } from '../design/react/index.ts';
+import { formatEval, getEngine, isEngineLocked, type EngineLine } from '../lib/engine';
+import { identifyOpening, useOpeningData, type OpeningEntry, type TrieNode } from '../lib/openings';
 import { useStore } from '../lib/store';
-import { buildPgn, formatSan, moveToUci, parseUci, playUci, START_FEN, turnColor, uciLineToSan, type Color } from '../lib/chess';
+import { buildPgn, epd, formatSan, moveToUci, parseUci, playUci, START_FEN, turnColor, uciLineToSan, type Color, type Notation } from '../lib/chess';
 import { moveSound } from '../lib/sound';
 import { useBoardLayout, useBoardShortcuts, useIsWideStudio } from '../lib/useBoardLayout';
 
@@ -31,8 +32,17 @@ interface PreviewState {
 }
 
 let nextId = 1;
+
+/** Halbzug der Stellung laut FEN (Zugnummer + Seite am Zug), damit FEN-Starts korrekt nummeriert werden. */
+function basePlyFromFen(fen: string): number {
+  const parts = fen.trim().split(/\s+/);
+  const turn = parts[1] === 'b' ? 1 : 0;
+  const full = Math.max(1, Number.parseInt(parts[5] || '1', 10) || 1);
+  return (full - 1) * 2 + turn;
+}
+
 function makeRoot(fen: string): Node {
-  return { id: nextId++, san: '', uci: '', fen, ply: 0, children: [], parent: null };
+  return { id: nextId++, san: '', uci: '', fen, ply: basePlyFromFen(fen), children: [], parent: null };
 }
 
 function addMove(parent: Node, uci: string): Node | null {
@@ -60,6 +70,364 @@ function mainlineSans(root: Node): string[] {
     out.push(n.san);
   }
   return out;
+}
+
+/** Bewertung einer Stellung aus Sicht von Weiß (Partieende: ±10000 cp bzw. 0). */
+interface NodeEval {
+  cp?: number;
+  mate?: number;
+  depth: number;
+}
+
+/** Tiefe der schnellen Hintergrund-Berechnung für den Bewertungsverlauf */
+const CHART_DEPTH = 12;
+/** Höhe des Bewertungsverlaufs unter dem Brett (inkl. Kopfzeile) */
+const CHART_H = 84;
+
+function terminalEval(fen: string): NodeEval | null {
+  try {
+    const c = new Chess(fen);
+    if (c.isCheckmate()) return { cp: c.turn() === 'w' ? -10000 : 10000, depth: 99 };
+    if (c.isGameOver()) return { cp: 0, depth: 99 };
+  } catch {
+    // ungültige FEN
+  }
+  return null;
+}
+
+const DE_PIECES: Record<string, string> = { S: 'N', L: 'B', T: 'R', D: 'Q' };
+
+/** Wandelt einen (auch deutschen oder nummerierten) SAN-Zug der KI in UCI für die Stellung um. */
+function sanToUci(fen: string, raw: string): string | null {
+  const clean = raw
+    .trim()
+    .replace(/^\d+\s*\.+\s*/, '')
+    .replace(/^\.+\s*/, '')
+    .replace(/[!?]+$/, '')
+    .replace(/0-0-0/g, 'O-O-O')
+    .replace(/0-0/g, 'O-O')
+    .trim();
+  if (!clean) return null;
+  const candidates = [clean];
+  if (DE_PIECES[clean[0]]) candidates.push(DE_PIECES[clean[0]] + clean.slice(1));
+  for (const cand of candidates) {
+    try {
+      const m = new Chess(fen).move(cand);
+      return moveToUci(m);
+    } catch {
+      // nächster Kandidat
+    }
+  }
+  return null;
+}
+
+const NAV_LABEL: Record<'first' | 'prev' | 'next' | 'last', string> = {
+  first: 'Zum Anfang gesprungen',
+  prev: 'Einen Zug zurück',
+  next: 'Einen Zug vor',
+  last: 'Zum Ende gesprungen',
+};
+
+function stepNode(n: Node, dir: 'first' | 'prev' | 'next' | 'last'): Node {
+  if (dir === 'prev') return n.parent ?? n;
+  if (dir === 'next') return n.children[0] ?? n;
+  let x = n;
+  if (dir === 'first') while (x.parent) x = x.parent;
+  else while (x.children[0]) x = x.children[0];
+  return x;
+}
+
+// ---------- Eröffnungsbuch (ECO + Lichess-Datenbank) ----------
+
+interface ExplorerMove {
+  uci: string;
+  san: string;
+  white: number;
+  draws: number;
+  black: number;
+  averageRating?: number;
+}
+
+interface ExplorerStats {
+  white?: number;
+  draws?: number;
+  black?: number;
+  moves: ExplorerMove[];
+  notice?: string | null;
+}
+
+/** Erfolgreiche Explorer-Antworten pro URL (Server cacht zusätzlich 7 Tage) */
+const explorerCache = new Map<string, ExplorerStats>();
+
+function firstNamed(n: TrieNode): OpeningEntry | undefined {
+  if (n.entry) return n.entry;
+  for (const c of n.children.values()) {
+    const e = firstNamed(c);
+    if (e) return e;
+  }
+  return undefined;
+}
+
+function WdlBar({ white, draws, black }: { white: number; draws: number; black: number }) {
+  const sum = Math.max(1, white + draws + black);
+  const pct = [white, draws, black].map((v) => Math.round((v * 100) / sum));
+  const label = `Weiß ${pct[0]} % · Remis ${pct[1]} % · Schwarz ${pct[2]} %`;
+  const seg = (value: number, p: number, cls: string) =>
+    value > 0 ? (
+      <span className={cls} style={{ flex: value, whiteSpace: 'nowrap' }}>
+        {p >= 14 ? `${p}%` : ''}
+      </span>
+    ) : null;
+  return (
+    <span role="img" aria-label={label} title={label} className="sa-wdl-bar sa-tnum sa-shrink-0" style={{ width: 118 }}>
+      {seg(white, pct[0], 'sa-wdl-w')}
+      {seg(draws, pct[1], 'sa-wdl-d')}
+      {seg(black, pct[2], 'sa-wdl-b')}
+    </span>
+  );
+}
+
+function BookPanel({
+  fen,
+  sansFromStart,
+  notation,
+  onPlay,
+  onHover,
+}: {
+  fen: string;
+  /** Züge ab der Grundstellung (für den ECO-Baum); null bei FEN-Ausgangsstellungen */
+  sansFromStart: string[] | null;
+  notation: Notation;
+  onPlay: (san: string) => void;
+  onHover: (san: string | null) => void;
+}) {
+  const { data, failed } = useOpeningData();
+  const [db, setDb] = useState<'lichess' | 'masters'>('lichess');
+  const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+  const url = online ? `/api/lichess/explore?fen=${encodeURIComponent(fen)}&db=${db}` : '';
+  const [resp, setResp] = useState<{ url: string; stats: ExplorerStats | null } | null>(null);
+
+  useEffect(() => {
+    if (!url) return;
+    if (explorerCache.has(url)) return;
+    const ctrl = new AbortController();
+    fetch(url, { signal: ctrl.signal, headers: { Accept: 'application/json' } })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        if (!(r.headers.get('content-type') ?? '').includes('application/json')) throw new Error('Kein JSON');
+        const json = (await r.json()) as { data?: Partial<ExplorerStats>; notice?: string | null };
+        if (!json.data || !Array.isArray(json.data.moves)) throw new Error('Ungültige Explorer-Daten');
+        return { ...json.data, moves: json.data.moves, notice: json.notice ?? null } as ExplorerStats;
+      })
+      .then((stats) => {
+        explorerCache.set(url, stats);
+        if (!ctrl.signal.aborted) setResp({ url, stats });
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setResp({ url, stats: null });
+      });
+    return () => ctrl.abort();
+  }, [url]);
+
+  // undefined = lädt, null = nicht verfügbar
+  const stats = !url ? null : (explorerCache.get(url) ?? (resp?.url === url ? resp.stats : undefined));
+
+  const trieNode = useMemo(() => {
+    if (!data || !sansFromStart) return null;
+    let n: TrieNode | undefined = data.root;
+    for (const s of sansFromStart) {
+      n = n?.children.get(s);
+      if (!n) return null;
+    }
+    return n;
+  }, [data, sansFromStart]);
+
+  const named = data?.byEpd.get(epd(fen));
+
+  interface BookRow {
+    san: string;
+    name?: string;
+    ecoCount?: number;
+    games?: number;
+    white?: number;
+    draws?: number;
+    black?: number;
+    rating?: number;
+  }
+  const rows: BookRow[] = [];
+  const bySan = new Map<string, BookRow>();
+  for (const m of stats?.moves ?? []) {
+    const row: BookRow = { san: m.san, games: m.white + m.draws + m.black, white: m.white, draws: m.draws, black: m.black, rating: m.averageRating };
+    bySan.set(m.san, row);
+    rows.push(row);
+  }
+  const trieChildren = trieNode ? [...trieNode.children.values()].sort((a, b) => b.count - a.count) : [];
+  for (const c of trieChildren) {
+    const name = firstNamed(c)?.name;
+    const existing = bySan.get(c.san);
+    if (existing) {
+      existing.name = name;
+      existing.ecoCount = c.count;
+    } else {
+      const row: BookRow = { san: c.san, name, ecoCount: c.count };
+      bySan.set(c.san, row);
+      rows.push(row);
+    }
+  }
+  const visible = rows.slice(0, 16);
+  const totalGames = stats ? (stats.white ?? 0) + (stats.draws ?? 0) + (stats.black ?? 0) : 0;
+  const games = db === 'masters' ? 'Meisterpartien' : 'Lichess-Partien';
+
+  return (
+    <div className="col gap-8 sa-min-0">
+      <div className="spread" style={{ alignItems: 'flex-start' }}>
+        <div className="col sa-min-0" style={{ gap: 1 }}>
+          <span className="small sa-semibold sa-ellipsis">
+            {named ? named.name : sansFromStart && !sansFromStart.length ? 'Grundstellung' : 'Unbenannte Stellung'}
+          </span>
+          <span className="tiny muted sa-tnum">
+            {named ? `${named.eco} · ` : ''}
+            {totalGames > 0 ? `${totalGames.toLocaleString('de-DE')} ${games}` : failed ? 'ECO-Buch nicht verfügbar' : 'ECO-Buch offline'}
+          </span>
+        </div>
+        <div className="sa-shrink-0">
+          <Seg
+            label="Partiedatenbank"
+            value={db}
+            onChange={setDb}
+            options={[
+              { value: 'lichess', label: 'Lichess' },
+              { value: 'masters', label: 'Masters' },
+            ]}
+          />
+        </div>
+      </div>
+
+      {stats?.notice && (
+        <p className="tiny muted" role="status" style={{ margin: 0 }}>
+          {stats.notice}
+        </p>
+      )}
+
+      <div className="engine-lines">
+        {visible.map((r) => (
+          <div
+            key={r.san}
+            role="button"
+            tabIndex={0}
+            className="engine-line"
+            style={{ alignItems: 'center' }}
+            onClick={() => onPlay(r.san)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onPlay(r.san);
+              }
+            }}
+            onMouseEnter={() => onHover(r.san)}
+            onMouseLeave={() => onHover(null)}
+            onFocus={() => onHover(r.san)}
+            onBlur={() => onHover(null)}
+            title={`${formatSan(r.san, notation)} aufs Brett spielen`}
+          >
+            <b className="sa-tnum" style={{ minWidth: 44 }}>{formatSan(r.san, notation)}</b>
+            <span className="tiny muted sa-ellipsis grow">{r.name ?? (r.rating ? `Ø ${r.rating}` : '')}</span>
+            {r.games !== undefined ? (
+              <>
+                <span className="tiny dim sa-tnum sa-shrink-0">
+                  {r.games >= 10000 ? `${Math.round(r.games / 1000).toLocaleString('de-DE')}k` : r.games.toLocaleString('de-DE')}
+                </span>
+                <WdlBar white={r.white ?? 0} draws={r.draws ?? 0} black={r.black ?? 0} />
+              </>
+            ) : (
+              <span className="tiny dim sa-shrink-0" title={`${r.ecoCount} benannte Varianten`}>
+                ECO · {r.ecoCount}
+              </span>
+            )}
+          </div>
+        ))}
+        {!visible.length && (
+          <p className="small muted" role="status" style={{ margin: '6px 2px' }}>
+            {stats === undefined || (!data && !failed)
+              ? 'Lade Eröffnungsbuch …'
+              : sansFromStart === null && !stats
+                ? 'Für FEN-Ausgangsstellungen gibt es kein ECO-Buch; die Lichess-Statistik ist offline nicht verfügbar.'
+                : 'Keine Buchzüge mehr – ab hier beginnt eigenes Terrain.'}
+          </p>
+        )}
+      </div>
+
+      {stats === null && (
+        <p className="tiny dim" style={{ margin: 0 }}>
+          {online ? 'Lichess-Statistik nicht erreichbar – zeige nur das ECO-Buch.' : 'Offline – zeige nur das ECO-Buch.'}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ---------- Partie-Import (Link / PGN / FEN) ----------
+
+const GAME_URL_RE = /^https?:\/\/(?:www\.)?(?:lichess\.org|chess\.com)\/\S+$/i;
+const FEN_PREFIX_RE = /^([rnbqkpRNBQKP1-8]+\/){7}/;
+
+/** Holt das PGN einer Lichess-/Chess.com-Partie über den eigenen Server-Endpunkt. */
+async function fetchPgnFromUrl(url: string): Promise<string> {
+  const res = await fetch(`/api/import-url?url=${encodeURIComponent(url)}`);
+  const ct = res.headers.get('content-type') ?? '';
+  let pgn = '';
+  let error = '';
+  if (ct.includes('application/json')) {
+    const data = (await res.json().catch(() => null)) as { pgn?: unknown; error?: unknown } | null;
+    if (typeof data?.pgn === 'string') pgn = data.pgn;
+    if (typeof data?.error === 'string') error = data.error;
+  } else if (!ct.includes('text/html')) {
+    pgn = await res.text();
+  } else {
+    error = 'Import-Server nicht erreichbar.';
+  }
+  if (!res.ok || !pgn.trim()) throw new Error(error || `Import fehlgeschlagen (${res.status}).`);
+  return pgn;
+}
+
+/** Ziel-Halbzug aus dem Link (Lichess: …#23, Chess.com: …?move=23), sonst null = Partieende. */
+function plyFromUrl(url: string): number | null {
+  const m = url.match(/#(\d+)\s*$/) ?? url.match(/[?&]move=(\d+)/);
+  return m ? Number(m[1]) : null;
+}
+
+/** Extrahiert eine FEN direkt aus Lichess-/analysis/- oder /editor/-Links. */
+function extractLichessFenUrl(raw: string): { fen: string; orientation?: Color } | null {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (!/^(?:www\.)?lichess\.org$/i.test(u.hostname)) return null;
+  const m = u.pathname.match(/^\/(?:analysis|editor)(?:\/(?:standard|fromPosition))?\/(.+)$/i);
+  if (!m) return null;
+  let candidate = decodeURIComponent(m[1]).replace(/_/g, ' ').trim();
+  // Optionales /black oder /white am Ende abtrennen
+  let orientation: Color | undefined;
+  const colorParam = u.searchParams.get('color');
+  if (colorParam === 'black' || colorParam === 'white') orientation = colorParam;
+  if (/\/black$/i.test(candidate)) {
+    orientation = 'black';
+    candidate = candidate.replace(/\/black$/i, '').trim();
+  } else if (/\/white$/i.test(candidate)) {
+    orientation = 'white';
+    candidate = candidate.replace(/\/white$/i, '').trim();
+  }
+  if (!FEN_PREFIX_RE.test(candidate)) return null;
+  const parts = candidate.split(/\s+/);
+  const fullFen = parts.length === 4 ? `${candidate} 0 1` : candidate;
+  try {
+    new Chess(fullFen);
+    return { fen: fullFen, orientation };
+  } catch {
+    return null;
+  }
 }
 
 export default function Analysis() {
@@ -103,17 +471,24 @@ export default function Analysis() {
   const [cur, setCur] = useState<Node>(() => {
     const ply = +(query.get('ply') ?? -1);
     let n = root;
+    // ?ply= zählt ab der Ausgangsstellung (auch bei FEN-Starts mit eigener Zugnummer)
     const target = ply < 0 ? (query.get('moves') ? 1 : 0) : ply;
-    while (n.children.length && n.ply < target) n = n.children[0];
+    while (n.children.length && n.ply - root.ply < target) n = n.children[0];
     return n;
   });
-  const [, setVersion] = useState(0);
+  const [version, setVersion] = useState(0);
+  const [evals, setEvals] = useState<Map<number, NodeEval>>(() => new Map());
+  const [chartProgress, setChartProgress] = useState<EvalChartProgress | null>(null);
+  const computeTokenRef = useRef(0);
+  const [tutorArrows, setTutorArrows] = useState<{ nodeId: number; shapes: DrawShape[] } | null>(null);
+  const [railTab, setRailTab] = useState<'moves' | 'book'>('moves');
   const [orientation, setOrientation] = useState<Color>(() => (query.get('moves') ? (turnColor(root.fen) === 'white' ? 'black' : 'white') : 'white'));
   const [engineOn, setEngineOn] = useState(true);
   const [lines, setLines] = useState<EngineLine[]>([]);
   const [opening, setOpening] = useState('');
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
+  const [importing, setImporting] = useState(false);
   const [tutorOpen, setTutorOpen] = useState(false);
   const [movesSheetOpen, setMovesSheetOpen] = useState(false);
   const [toolsSheetOpen, setToolsSheetOpen] = useState(false);
@@ -125,8 +500,23 @@ export default function Analysis() {
   const fen = cur.fen;
   const chess = useMemo(() => new Chess(fen), [fen]);
 
+  /** Merkt sich die beste bekannte Bewertung je Knoten (tiefere Suche gewinnt). */
+  const recordEval = useCallback((nodeId: number, e: NodeEval) => {
+    setEvals((prev) => {
+      const old = prev.get(nodeId);
+      if (old && (old.depth > e.depth || (old.depth === e.depth && old.cp === e.cp && old.mate === e.mate))) return prev;
+      const next = new Map(prev);
+      next.set(nodeId, e);
+      return next;
+    });
+  }, [setEvals]);
+
+  // Live-Analyse: 45 ms Entprellung beim schnellen Durchklicken, onInfo höchstens alle 140 ms ins UI
   useEffect(() => {
     setHoverUci(null);
+    const nodeId = curRef.current.id;
+    const term = terminalEval(fen);
+    if (term) recordEval(nodeId, term);
     if (!engineOn) {
       setLines([]);
       return;
@@ -136,12 +526,69 @@ export default function Analysis() {
     setLines([]);
     if (chess.isGameOver()) return;
     let alive = true;
-    void eng.search(fen, { depth: 24, multipv: 3, onInfo: (ls) => alive && setLines(ls) }).then((r) => alive && r.lines.length && setLines(r.lines));
+    let lastEmit = 0;
+    let pending: EngineLine[] | null = null;
+    let flushTimer: number | null = null;
+    const keep = (ls: EngineLine[]) => {
+      const top = ls[0];
+      if (top && top.depth >= 8 && (top.cp !== undefined || top.mate !== undefined)) recordEval(nodeId, { cp: top.cp, mate: top.mate, depth: top.depth });
+    };
+    const emit = (ls: EngineLine[]) => {
+      lastEmit = performance.now();
+      pending = null;
+      setLines(ls);
+      keep(ls);
+    };
+    const startTimer = window.setTimeout(() => {
+      if (!alive) return;
+      void eng
+        .search(fen, {
+          depth: 24,
+          multipv: 3,
+          onInfo: (ls) => {
+            if (!alive) return;
+            const now = performance.now();
+            if (now - lastEmit >= 140) {
+              if (flushTimer !== null) {
+                window.clearTimeout(flushTimer);
+                flushTimer = null;
+              }
+              emit(ls);
+            } else {
+              pending = ls;
+              if (flushTimer === null) {
+                flushTimer = window.setTimeout(() => {
+                  flushTimer = null;
+                  if (alive && pending) emit(pending);
+                }, 140 - (now - lastEmit));
+              }
+            }
+          },
+        })
+        .then((r) => {
+          if (!alive || !r.lines.length) return;
+          if (flushTimer !== null) {
+            window.clearTimeout(flushTimer);
+            flushTimer = null;
+          }
+          emit(r.lines);
+        });
+    }, 45);
     return () => {
       alive = false;
+      window.clearTimeout(startTimer);
+      if (flushTimer !== null) window.clearTimeout(flushTimer);
       eng.stop();
     };
-  }, [fen, engineOn, chess]);
+  }, [fen, engineOn, chess, recordEval]);
+
+  // Hintergrund-Berechnung des Verlaufs beim Verlassen der Seite verwerfen
+  useEffect(
+    () => () => {
+      computeTokenRef.current += 1;
+    },
+    [],
+  );
 
   useEffect(() => {
     void identifyOpening(pathTo(cur).map((n) => n.fen)).then((o) => setOpening(o ? `${o.eco} · ${o.name}` : ''));
@@ -152,9 +599,10 @@ export default function Analysis() {
     if (!n) return;
     moveSound(n.san);
     setPreview(null);
+    setTutorArrows(null);
     setCur(n);
     setVersion((v) => v + 1);
-  }, []);
+  }, [setCur, setTutorArrows, setVersion]);
 
   const onMove = (from: string, to: string, promotion?: string) => play(from + to + (promotion ?? ''));
 
@@ -174,7 +622,7 @@ export default function Analysis() {
       while (n.children[0]) n = n.children[0];
       setCur(n);
     }
-  }, []);
+  }, [setCur]);
 
   const startPreview = useCallback(
     (uciMoves: string[], label: string) => {
@@ -263,32 +711,243 @@ export default function Analysis() {
     setVersion((v) => v + 1);
   };
 
-  const doImport = () => {
-    const t = importText.trim();
-    if (!t) return;
+  /** Lädt PGN in einen neuen Zugbaum; targetPly = null springt ans Partieende. */
+  const loadPgnIntoBoard = (pgnText: string, targetPly: number | null): number => {
+    const c = new Chess();
+    c.loadPgn(pgnText);
+    const hist = c.history({ verbose: true });
+    const startFen = hist.length ? hist[0].before : c.fen();
+    const r = makeRoot(startFen);
+    let n = r;
+    for (const m of hist) n = addMove(n, moveToUci(m)) ?? n;
+    let target = n;
+    if (targetPly !== null) {
+      target = r;
+      while (target.children[0] && target.ply < targetPly) target = target.children[0];
+    }
+    setRoot(r);
+    setCur(target);
+    setTutorArrows(null);
+    setVersion((v) => v + 1);
+    return hist.length;
+  };
+
+  /** Akzeptiert Lichess-/Chess.com-Link, PGN oder FEN. */
+  const importGame = async (raw: string, opts: { quietOnParseError?: boolean } = {}): Promise<boolean> => {
+    const t = raw.trim();
+    if (!t) return false;
+
+    if (GAME_URL_RE.test(t)) {
+      const fenFromLink = extractLichessFenUrl(t);
+      if (fenFromLink) {
+        const r = makeRoot(fenFromLink.fen);
+        setRoot(r);
+        setCur(r);
+        if (fenFromLink.orientation) setOrientation(fenFromLink.orientation);
+        setPreview(null);
+        setTutorArrows(null);
+        setVersion((v) => v + 1);
+        toast({ icon: 'check', title: 'Stellung von Lichess geladen' });
+        return true;
+      }
+      try {
+        const pgnText = await fetchPgnFromUrl(t);
+        const count = loadPgnIntoBoard(pgnText, plyFromUrl(t));
+        if (/lichess\.org\/[^/?#\s]+\/black\b/i.test(t)) setOrientation('black');
+        else if (/lichess\.org\/[^/?#\s]+\/white\b/i.test(t)) setOrientation('white');
+        setPreview(null);
+        const site = /lichess/i.test(t) ? 'Lichess' : 'Chess.com';
+        toast({ icon: 'check', title: `Partie von ${site} geladen`, text: `${Math.ceil(count / 2)} Züge auf dem Analysebrett.` });
+        return true;
+      } catch (err) {
+        toast({
+          icon: 'alert',
+          tone: 'danger',
+          title: 'Link konnte nicht geladen werden',
+          text: err instanceof Error && err.message ? err.message : 'Bitte prüfe den Link oder füge das PGN direkt ein.',
+        });
+        return false;
+      }
+    }
+
     try {
-      if (/^([rnbqkpRNBQKP1-8]+\/){7}/.test(t)) {
+      if (FEN_PREFIX_RE.test(t)) {
         new Chess(t);
         const r = makeRoot(t);
         setRoot(r);
         setCur(r);
+        setTutorArrows(null);
+        setVersion((v) => v + 1);
+        toast({ icon: 'check', title: 'Stellung geladen' });
       } else {
-        const c = new Chess();
-        c.loadPgn(t);
-        const hist = c.history({ verbose: true });
-        const startFen = hist.length ? hist[0].before : c.fen();
-        const r = makeRoot(startFen);
-        let n = r;
-        for (const m of hist) n = addMove(n, moveToUci(m)) ?? n;
-        setRoot(r);
-        setCur(r);
+        const count = loadPgnIntoBoard(t, null);
+        toast({ icon: 'check', title: 'Partie geladen', text: `${Math.ceil(count / 2)} Züge auf dem Analysebrett.` });
       }
       setPreview(null);
-      setImportOpen(false);
-      setImportText('');
+      return true;
     } catch {
-      toast({ icon: 'alert', tone: 'danger', title: 'Konnte nicht gelesen werden', text: 'Bitte gültiges PGN oder FEN einfügen.' });
+      if (!opts.quietOnParseError) {
+        toast({ icon: 'alert', tone: 'danger', title: 'Konnte nicht gelesen werden', text: 'Bitte Lichess-/Chess.com-Link, PGN oder FEN einfügen.' });
+      }
+      return false;
     }
+  };
+
+  const doImport = async () => {
+    if (importing) return;
+    setImporting(true);
+    try {
+      if (await importGame(importText)) {
+        setImportOpen(false);
+        setImportText('');
+      }
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  // Aus dem KI-Tutor: PGN/FEN, die sich nicht lesen lassen, behandelt der Tutor als normale Frage
+  const handleTutorImport = (textOrUrl: string) => importGame(textOrUrl, { quietOnParseError: !GAME_URL_RE.test(textOrUrl.trim()) });
+  // Der Zugbaum wird in place verändert; `version` markiert jede Änderung
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const currentPgn = useMemo(() => (root.children.length ? buildPgn(mainlineSans(root), {}, root.fen) : ''), [root, version]);
+
+  /** Führt KI-Tutor-Aktionen am Brett aus und liefert deutsche Bestätigungen für die Badges. */
+  const handleTutorActions = useCallback(
+    (actions: TutorAction[]): string[] => {
+      const chips: string[] = [];
+      const startNode = curRef.current;
+      let node = startNode;
+      let treeChanged = false;
+      let arrows: DrawShape[] | null = null;
+
+      for (const a of actions) {
+        switch (a.type) {
+          case 'toggle_engine':
+            setEngineOn(a.on);
+            chips.push(a.on ? 'Stockfish eingeschaltet' : 'Stockfish ausgeschaltet');
+            break;
+          case 'play_moves': {
+            const branchHadOthers = node.children.length > 0;
+            let played = 0;
+            let created = false;
+            let failedSan: string | null = null;
+            for (const raw of a.sans) {
+              const uci = sanToUci(node.fen, raw);
+              const before = node.children.length;
+              const next = uci ? addMove(node, uci) : null;
+              if (!next) {
+                failedSan = raw;
+                break;
+              }
+              if (node.children.length > before) created = true;
+              node = next;
+              played++;
+            }
+            if (created) treeChanged = true;
+            if (!played) chips.push(`Zug ${failedSan ?? ''} nicht spielbar`.replace(/\s+/g, ' ').trim());
+            else {
+              const base = created && branchHadOthers ? 'Variante am Brett angelegt' : `${played} ${played === 1 ? 'Zug' : 'Züge'} am Brett gespielt`;
+              chips.push(failedSan ? `${base} (${failedSan} ungültig)` : base);
+            }
+            break;
+          }
+          case 'draw_arrows':
+            arrows = a.arrows.map((x) => ({ orig: x.from as Key, dest: x.to as Key, brush: x.color ?? 'green' }));
+            chips.push(`${arrows.length} ${arrows.length === 1 ? 'Pfeil' : 'Pfeile'} gezeichnet`);
+            break;
+          case 'navigate': {
+            const next = stepNode(node, a.direction);
+            chips.push(next === node ? 'Navigation: bereits am Ziel' : NAV_LABEL[a.direction]);
+            node = next;
+            break;
+          }
+          case 'flip_board':
+            if (a.orientation) {
+              setOrientation(a.orientation);
+              chips.push(`Brett aus Sicht von ${a.orientation === 'white' ? 'Weiß' : 'Schwarz'}`);
+            } else {
+              setOrientation((o) => (o === 'white' ? 'black' : 'white'));
+              chips.push('Brett gedreht');
+            }
+            break;
+          case 'start_bot_game': {
+            const botFen = node.fen;
+            if (new Chess(botFen).isGameOver()) {
+              chips.push('Stellung ist beendet – keine Partie möglich');
+              break;
+            }
+            computeTokenRef.current += 1;
+            navigate(`/play/coach?fen=${encodeURIComponent(botFen)}&color=${a.color ?? orientation}&assist=1&tc=none`);
+            chips.push('Partie gegen Stockfish gestartet');
+            break;
+          }
+          default:
+            break;
+        }
+      }
+
+      if (node !== startNode || treeChanged) {
+        if (node !== startNode && node.san) moveSound(node.san);
+        setPreview(null);
+        setCur(node);
+        setVersion((v) => v + 1);
+      }
+      if (arrows) setTutorArrows({ nodeId: node.id, shapes: arrows });
+      return chips;
+    },
+    [orientation, setCur, setEngineOn, setOrientation, setTutorArrows, setVersion],
+  );
+
+  // Linie für den Bewertungsverlauf: Weg bis zum aktuellen Zug + Hauptfortsetzung danach
+  const chartNodes: Node[] = [root, ...pathTo(cur)];
+  const chartIndex = chartNodes.length - 1;
+  for (let n = cur; n.children[0]; ) {
+    n = n.children[0];
+    chartNodes.push(n);
+  }
+  const chartPoints: EvalChartPoint[] = chartNodes.map((n) => {
+    const e = evals.get(n.id);
+    return { ply: n.ply, san: n.san ? formatSan(n.san, notation) : '', cp: e?.cp, mate: e?.mate };
+  });
+
+  const computeChart = async () => {
+    if (isEngineLocked()) {
+      toast({ icon: 'alert', tone: 'danger', title: 'Engine gesperrt', text: 'Während einer laufenden Lichess-Partie rechnet Stockfish nicht.' });
+      return;
+    }
+    const todo = chartNodes.filter((n) => (evals.get(n.id)?.depth ?? 0) < CHART_DEPTH);
+    if (!todo.length) return;
+    const token = ++computeTokenRef.current;
+    setChartProgress({ done: 0, total: todo.length });
+    // Eigene Engine-Instanz, damit die Live-Analyse am Brett weiterläuft
+    const eng = getEngine('review');
+    for (let i = 0; i < todo.length; i++) {
+      if (computeTokenRef.current !== token) return;
+      const n = todo[i];
+      const term = terminalEval(n.fen);
+      if (term) recordEval(n.id, term);
+      else {
+        const r = await eng.search(n.fen, { depth: CHART_DEPTH, multipv: 1 });
+        if (computeTokenRef.current !== token) return;
+        const top = r.lines[0];
+        if (top && (top.cp !== undefined || top.mate !== undefined)) recordEval(n.id, { cp: top.cp, mate: top.mate, depth: top.depth });
+      }
+      setChartProgress({ done: i + 1, total: todo.length });
+    }
+    if (computeTokenRef.current === token) setChartProgress(null);
+  };
+
+  const cancelChart = () => {
+    computeTokenRef.current += 1;
+    setChartProgress(null);
+  };
+
+  const playBookSan = (san: string, closeSheet = false) => {
+    const uci = sanToUci(curRef.current.fen, san);
+    if (uci) play(uci);
+    setHoverUci(null);
+    if (closeSheet) setMovesSheetOpen(false);
   };
 
   const copy = (text: string, what: string) => {
@@ -306,7 +965,8 @@ export default function Analysis() {
     hoverUci && hoverUci.length >= 4
       ? [{ orig: hoverUci.slice(0, 2) as Key, dest: hoverUci.slice(2, 4) as Key, brush: 'paleGreen' }]
       : [];
-  const shapes: DrawShape[] = preview ? [] : [...baseShapes, ...hoverShape];
+  const tutorShapes: DrawShape[] = tutorArrows && tutorArrows.nodeId === cur.id ? tutorArrows.shapes : [];
+  const shapes: DrawShape[] = preview ? [] : [...baseShapes, ...tutorShapes, ...hoverShape];
 
   const boardFen = preview ? preview.fens[preview.idx] : fen;
   const boardChess = useMemo(() => (preview ? new Chess(boardFen) : chess), [preview, boardFen, chess]);
@@ -318,17 +978,23 @@ export default function Analysis() {
 
   const fmt = (s: string) => formatSan(s, notation);
   const endText = chess.isCheckmate() ? 'Schachmatt' : chess.isStalemate() ? 'Patt' : chess.isDraw() ? 'Remis' : '';
-  const positionLabel = cur.san ? `Nach ${fmt(cur.san)}` : 'Startstellung';
+  const isFenStart = root.fen !== START_FEN;
+  const positionLabel = cur.san ? `Nach ${fmt(cur.san)}` : isFenStart ? 'Ausgangsstellung' : 'Startstellung';
+  const canBack = cur.parent !== null;
+  const canForward = cur.children.length > 0;
+  const backTitle = (label: string) => (!canBack && isFenStart ? 'FEN-Ausgangsstellung (keine vorherigen Züge gespeichert)' : label);
+
+  const selectNode = (n: Node, closeSheet = false) => {
+    setPreview(null);
+    setCur(n);
+    if (closeSheet) setMovesSheetOpen(false);
+  };
 
   const moveSpan = (n: Node, showNum: boolean, closeSheet = false): ReactNode => (
     <span
       key={n.id}
       className={`mv-inline ${!preview && n === cur ? 'active' : ''}`}
-      onClick={() => {
-        setPreview(null);
-        setCur(n);
-        if (closeSheet) setMovesSheetOpen(false);
-      }}
+      onClick={() => selectNode(n, closeSheet)}
       onContextMenu={(e) => {
         e.preventDefault();
         deleteFrom(n);
@@ -367,17 +1033,26 @@ export default function Analysis() {
     return out;
   };
 
+  // SAN-Umrechnung nur einmal je Engine-Update: Tutor, Engine-Zeilen und Mobil-Vorschau teilen sie
   const tutorLines = useMemo(
     () =>
       lines.map((l) => ({
-        uci: l.pv.slice(0, 8),
-        san: uciLineToSan(fen, l.pv, 8),
+        uci: l.pv.slice(0, 10),
+        san: uciLineToSan(fen, l.pv, 10),
         scoreText: formatEval(l),
         cp: l.cp,
         mate: l.mate,
       })),
     [lines, fen],
   );
+
+  const numberedLine = (sans: string[]) =>
+    sans
+      .map((s, i) => {
+        const ply = cur.ply + i + 1;
+        return (ply % 2 === 1 || i === 0 ? `${Math.ceil(ply / 2)}${ply % 2 === 1 ? '.' : '…'}` : '') + fmt(s);
+      })
+      .join(' ');
 
   const renderEngineLines = (closeSheet = false) =>
     engineOn ? (
@@ -390,7 +1065,7 @@ export default function Analysis() {
             {!lines.length && <Spinner size="sm" />}
           </div>
           <div className="engine-lines">
-            {lines.map((l) => (
+            {lines.map((l, idx) => (
               <div
                 key={l.multipv}
                 className="engine-line"
@@ -414,14 +1089,7 @@ export default function Analysis() {
                 <span className={`score sa-tnum ${(l.mate ?? l.cp ?? 0) >= 0 ? 'sa-text-main' : 'muted'}`}>
                   {formatEval(l)}
                 </span>
-                <span className="pv">
-                  {uciLineToSan(fen, l.pv, 10)
-                    .map((s, i) => {
-                      const ply = cur.ply + i + 1;
-                      return (ply % 2 === 1 || i === 0 ? `${Math.ceil(ply / 2)}${ply % 2 === 1 ? '.' : '…'}` : '') + fmt(s);
-                    })
-                    .join(' ')}
-                </span>
+                <span className="pv">{numberedLine(tutorLines[idx]?.san ?? [])}</span>
               </div>
             ))}
           </div>
@@ -429,13 +1097,77 @@ export default function Analysis() {
       )
     ) : null;
 
+  /** Ausgangsstellungs-Pill + Variantenwahl am aktuellen Zug (Forken) */
+  const renderForkBar = (closeSheet = false) => (
+    <>
+      <div className="row wrap gap-6">
+        <Button size="sm" variant={!preview && cur === root ? 'primary' : 'ghost'} onClick={() => selectNode(root, closeSheet)}>
+          {isFenStart ? `Ausgangsstellung (Zug ${Math.floor(root.ply / 2) + 1})` : 'Startstellung'}
+        </Button>
+        {isFenStart && !root.children.length && <span className="tiny muted">FEN ohne vorherige Züge – ziehe zum Forken</span>}
+      </div>
+      {cur.children.length > 1 && (
+        <div
+          className="row wrap gap-4"
+          style={{ padding: '4px 6px', borderRadius: 'var(--radius-sm)', background: 'var(--surface-2)', border: '1px solid var(--border)' }}
+        >
+          <span className="tiny muted" style={{ marginRight: 2 }}>
+            Varianten ab hier:
+          </span>
+          {cur.children.map((ch, idx) => (
+            <Button
+              key={ch.id}
+              size="sm"
+              variant={idx === 0 ? 'secondary' : 'ghost'}
+              onClick={() => {
+                moveSound(ch.san);
+                selectNode(ch, closeSheet);
+              }}
+            >
+              {`${Math.ceil(ch.ply / 2)}${ch.ply % 2 === 1 ? '.' : '…'}${fmt(ch.san)}`}
+            </Button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+
+  const renderBook = (closeSheet = false) => (
+    <BookPanel
+      fen={fen}
+      sansFromStart={isFenStart ? null : pathTo(cur).map((n) => n.san)}
+      notation={notation}
+      onPlay={(san) => playBookSan(san, closeSheet)}
+      onHover={(san) => setHoverUci(san ? sanToUci(fen, san) : null)}
+    />
+  );
+
+  const railTabs = (
+    <Seg
+      label="Ansicht der Analyseleiste"
+      value={railTab}
+      onChange={setRailTab}
+      options={[
+        { value: 'moves', label: 'Züge & Engine' },
+        { value: 'book', label: 'Buch' },
+      ]}
+    />
+  );
+
+  const clearArrowsButton =
+    tutorShapes.length > 0 && !preview ? (
+      <Button size="sm" variant="ghost" icon="x" onClick={() => setTutorArrows(null)} title="Vom KI-Tutor gezeichnete Pfeile entfernen">
+        Pfeile löschen
+      </Button>
+    ) : null;
+
   const toolsButtons = (closeAfter = false) => (
     <div className="grid grid-2 gap-8" onClick={closeAfter ? () => setToolsSheetOpen(false) : undefined}>
+      <Button variant="primary" onClick={() => setImportOpen(true)}>
+        <Icon name="link" /> Link / PGN laden
+      </Button>
       <Button onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}>
         <Icon name="flip" /> Drehen
-      </Button>
-      <Button onClick={() => setImportOpen(true)}>
-        <Icon name="upload" /> PGN / FEN
       </Button>
       <Button onClick={() => copy(buildPgn(mainlineSans(root), {}, root.fen), 'PGN')}>
         <Icon name="copy" /> PGN kopieren
@@ -450,6 +1182,7 @@ export default function Analysis() {
         onClick={() => {
           const r = makeRoot(START_FEN);
           setPreview(null);
+          setTutorArrows(null);
           setRoot(r);
           setCur(r);
         }}
@@ -459,15 +1192,9 @@ export default function Analysis() {
     </div>
   );
 
-  const bestPreviewSan = useMemo(() => {
-    if (!best?.pv.length) return '';
-    return uciLineToSan(fen, best.pv, 5)
-      .map((s, i) => {
-        const ply = cur.ply + i + 1;
-        return (ply % 2 === 1 || i === 0 ? `${Math.ceil(ply / 2)}${ply % 2 === 1 ? '.' : '…'}` : '') + formatSan(s, notation);
-      })
-      .join(' ');
-  }, [best, fen, cur.ply, notation]);
+  const bestPreviewSan = best?.pv.length ? numberedLine((tutorLines[0]?.san ?? []).slice(0, 5)) : '';
+
+  const tutorPgn = root.children.length ? currentPgn : undefined;
 
   return (
     <div className="page-studio">
@@ -480,7 +1207,8 @@ export default function Analysis() {
           {opening && <span className="tiny muted sa-ellipsis">· {opening}</span>}
         </div>
         <div className="sa-mobile-top-actions">
-          <IconButton icon="list" size="sm" label="Züge und Varianten" onClick={() => setMovesSheetOpen(true)} />
+          <IconButton icon="link" size="sm" label="Link / PGN laden" onClick={() => setImportOpen(true)} />
+          <IconButton icon="list" size="sm" label="Züge, Engine und Buch" onClick={() => setMovesSheetOpen(true)} />
           <IconButton icon="settings" size="sm" label="Werkzeuge" onClick={() => setToolsSheetOpen(true)} />
         </div>
       </header>
@@ -504,9 +1232,12 @@ export default function Analysis() {
             focused={deskFocus === 'chat'}
             onToggleFocus={() => setDeskFocus(deskFocus === 'chat' ? 'balanced' : 'chat')}
             onCollapse={toggleTutor}
-            hasMove={cur.ply > 0}
+            hasMove={canBack}
             positionLabel={positionLabel}
+            pgn={tutorPgn}
+            onImportGame={handleTutorImport}
             onPreviewLine={(uci, label) => startPreview(uci, label || 'Tutor-Variante')}
+            onExecuteActions={handleTutorActions}
           />
         </div>
 
@@ -619,12 +1350,28 @@ export default function Analysis() {
               </div>
             </div>
 
+            {/* Bewertungsverlauf: Klick springt zum Zug, „Verlauf berechnen“ rechnet auf eigener Engine-Instanz */}
+            <div className="eval-chart-slot" style={{ width: '100%', maxWidth: 920, flex: '0 0 auto' }}>
+              <EvalChart
+                points={chartPoints}
+                currentIndex={chartIndex}
+                height={CHART_H}
+                onSelect={(i) => {
+                  const target = chartNodes[i];
+                  if (target) selectNode(target);
+                }}
+                onComputeAll={() => void computeChart()}
+                onCancelCompute={cancelChart}
+                progress={chartProgress}
+              />
+            </div>
+
             {panelCollapsed && (
               <div className="sa-stage-quickbar">
-                <IconButton icon="first" size="sm" label="Zum Anfang" onClick={() => go('first')} />
-                <IconButton icon="left" size="sm" label="Zug zurück" onClick={() => go('prev')} />
-                <IconButton icon="right" size="sm" label="Zug vor" onClick={() => go('next')} />
-                <IconButton icon="last" size="sm" label="Zum Ende" onClick={() => go('last')} />
+                <IconButton icon="first" size="sm" label={backTitle('Zum Anfang')} disabled={!canBack} onClick={() => go('first')} />
+                <IconButton icon="left" size="sm" label={backTitle('Zug zurück')} disabled={!canBack} onClick={() => go('prev')} />
+                <IconButton icon="right" size="sm" label="Zug vor" disabled={!canForward} onClick={() => go('next')} />
+                <IconButton icon="last" size="sm" label="Zum Ende" disabled={!canForward} onClick={() => go('last')} />
                 <IconButton icon="flip" size="sm" label="Brett drehen" onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))} />
                 <Button size="sm" variant={engineOn ? 'primary' : 'secondary'} onClick={() => setEngineOn((v) => !v)}>
                   Stockfish
@@ -655,13 +1402,27 @@ export default function Analysis() {
             </div>
           </div>
 
-          {engineOn && <div className="sa-desk-section">{renderEngineLines(false)}</div>}
-
-          <div className="fill sa-moves-wrap">
-            <div className="moves tall sa-moves-inline">
-              {root.children.length ? renderLine(root, true) : <span className="small dim">Ziehe auf dem Brett, um eine Analyse zu beginnen. Varianten werden automatisch angelegt.</span>}
-            </div>
+          <div className="sa-desk-section spread" style={{ flexWrap: 'wrap', gap: 8 }}>
+            {railTabs}
+            {clearArrowsButton}
           </div>
+
+          {railTab === 'book' && <div className="fill sa-moves-wrap">{renderBook(false)}</div>}
+
+          {railTab === 'moves' && engineOn && <div className="sa-desk-section">{renderEngineLines(false)}</div>}
+
+          {railTab === 'moves' && (
+            <div className="fill sa-moves-wrap gap-6">
+              {renderForkBar(false)}
+              <div className="moves tall sa-moves-inline">
+                {root.children.length ? (
+                  renderLine(root, true)
+                ) : (
+                  <span className="small dim">Ziehe auf dem Brett, um eine Analyse zu beginnen. Zurückgehen + anderer Zug legt automatisch eine neue Variante an.</span>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="sa-desk-strip">
             {toolsButtons(false)}
@@ -674,10 +1435,10 @@ export default function Analysis() {
             <Button className="only-narrow" onClick={() => setTutorOpen(true)}>
               <Icon name="sparkle" /> KI-Tutor
             </Button>
-            <Button onClick={() => go('first')} aria-label="Zum Anfang"><Icon name="first" /></Button>
-            <Button onClick={() => go('prev')} aria-label="Zug zurück"><Icon name="left" /></Button>
-            <Button onClick={() => go('next')} aria-label="Zug vor"><Icon name="right" /></Button>
-            <Button onClick={() => go('last')} aria-label="Zum Ende"><Icon name="last" /></Button>
+            <Button onClick={() => go('first')} disabled={!canBack} title={backTitle('Zum Anfang')} aria-label="Zum Anfang"><Icon name="first" /></Button>
+            <Button onClick={() => go('prev')} disabled={!canBack} title={backTitle('Zug zurück')} aria-label="Zug zurück"><Icon name="left" /></Button>
+            <Button onClick={() => go('next')} disabled={!canForward} aria-label="Zug vor"><Icon name="right" /></Button>
+            <Button onClick={() => go('last')} disabled={!canForward} aria-label="Zum Ende"><Icon name="last" /></Button>
           </div>
         </div>
       </div>
@@ -717,32 +1478,40 @@ export default function Analysis() {
           </button>
         </div>
         <div className="sa-dock-group">
-          <button type="button" className="sa-dock-btn is-ghost" onClick={() => go('first')} aria-label="Zum Anfang">
+          <button type="button" className="sa-dock-btn is-ghost" disabled={!canBack} onClick={() => go('first')} aria-label="Zum Anfang" title={backTitle('Zum Anfang')}>
             <Icon name="first" size={20} />
           </button>
-          <button type="button" className="sa-dock-btn is-ghost" onClick={() => go('prev')} aria-label="Zug zurück">
+          <button type="button" className="sa-dock-btn is-ghost" disabled={!canBack} onClick={() => go('prev')} aria-label="Zug zurück" title={backTitle('Zug zurück')}>
             <Icon name="left" size={20} />
           </button>
-          <button type="button" className="sa-dock-btn is-ghost" onClick={() => go('next')} aria-label="Zug vor">
+          <button type="button" className="sa-dock-btn is-ghost" disabled={!canForward} onClick={() => go('next')} aria-label="Zug vor">
             <Icon name="right" size={20} />
           </button>
-          <button type="button" className="sa-dock-btn is-ghost" onClick={() => go('last')} aria-label="Zum Ende">
+          <button type="button" className="sa-dock-btn is-ghost" disabled={!canForward} onClick={() => go('last')} aria-label="Zum Ende">
             <Icon name="last" size={20} />
           </button>
         </div>
       </div>
 
-      {/* Zusatzfenster für Züge & Engine-Varianten (Handy/Tablet) */}
+      {/* Zusatzfenster für Züge, Engine-Varianten & Eröffnungsbuch (Handy/Tablet) */}
       <Dialog open={movesSheetOpen} onClose={() => setMovesSheetOpen(false)} title="Züge & Stockfish">
         <div className="col gap-12">
-          <div className="spread">
-            <span className="small muted">Stockfish 19</span>
+          <div className="spread" style={{ flexWrap: 'wrap', gap: 8 }}>
+            {railTabs}
             <Switch checked={engineOn} onChange={setEngineOn} label="Stockfish 19" />
           </div>
-          {engineOn && <div>{renderEngineLines(true)}</div>}
-          <div className="moves sa-moves-inline">
-            {root.children.length ? renderLine(root, true, true) : <span className="small dim">Noch keine Züge.</span>}
-          </div>
+          {clearArrowsButton}
+          {railTab === 'book' ? (
+            renderBook(true)
+          ) : (
+            <>
+              {engineOn && <div>{renderEngineLines(true)}</div>}
+              {renderForkBar(true)}
+              <div className="moves sa-moves-inline">
+                {root.children.length ? renderLine(root, true, true) : <span className="small dim">Noch keine Züge.</span>}
+              </div>
+            </>
+          )}
         </div>
       </Dialog>
 
@@ -754,26 +1523,33 @@ export default function Analysis() {
       <Dialog
         open={importOpen}
         onClose={() => setImportOpen(false)}
-        title="PGN oder FEN laden"
+        title="Partie laden"
         width={560}
         actions={
           <>
             <Button onClick={() => setImportOpen(false)}>Abbrechen</Button>
-            <Button variant="primary" onClick={doImport}>
-              Laden
+            <Button variant="primary" disabled={importing || !importText.trim()} onClick={() => void doImport()}>
+              {importing ? 'Lädt …' : 'Laden'}
             </Button>
           </>
         }
       >
         <p className="small muted sa-mb-12">
-          Füge eine Partie (PGN) oder eine Stellung (FEN) ein – zum Beispiel aus Lichess oder chess.com.
+          Füge einen Lichess- oder Chess.com-Link (Partie, Studie, Analyse- oder Editor-Link), eine Partie (PGN) oder eine Stellung (FEN) ein.
+          Partie-Links laden die ganze Partie und springen ans Ende (oder zum Zug aus dem Link).
         </p>
         <textarea
           className="input"
           rows={8}
           value={importText}
           onChange={(e) => setImportText(e.target.value)}
-          placeholder="1. e4 e5 2. Nf3 Nc6 …  oder  rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              void doImport();
+            }
+          }}
+          placeholder={'https://lichess.org/abcd1234  ·  1. e4 e5 2. Nf3 Nc6 …  ·  rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'}
           autoFocus
         />
       </Dialog>
@@ -785,12 +1561,15 @@ export default function Analysis() {
         lines={tutorLines}
         opening={opening || undefined}
         sessionKey="analysis"
-        hasMove={cur.ply > 0}
+        hasMove={canBack}
         positionLabel={positionLabel}
+        pgn={tutorPgn}
+        onImportGame={handleTutorImport}
         onPreviewLine={(uci, label) => {
           setTutorOpen(false);
           startPreview(uci, label || 'Tutor-Variante');
         }}
+        onExecuteActions={handleTutorActions}
       />
     </div>
   );

@@ -126,7 +126,7 @@ export default function Board(props: BoardProps) {
           },
         },
       },
-      draggable: { enabled: !props.viewOnly, distance: 3, autoDistance: true },
+      draggable: { enabled: !props.viewOnly, distance: 2, autoDistance: false },
       selectable: { enabled: !props.viewOnly },
       premovable: { enabled: false },
     });
@@ -227,7 +227,7 @@ export default function Board(props: BoardProps) {
     if (!prev || prev.premovable !== premovable) cfg.premovable = { enabled: premovable, events: {} };
     if (!prev || prev.viewOnly !== viewOnly) {
       cfg.viewOnly = false;
-      cfg.draggable = { enabled: !viewOnly, distance: 3, autoDistance: true };
+      cfg.draggable = { enabled: !viewOnly, distance: 2, autoDistance: false };
       cfg.selectable = { enabled: !viewOnly };
     }
     prevCfg.current = { coords, animation, premovable, viewOnly };
