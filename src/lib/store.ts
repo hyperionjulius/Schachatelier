@@ -4,7 +4,9 @@ import { glicko2, expected, type Rating } from './glicko';
 import { newCard, review, type Card } from './srs';
 import {
   ACCENT_IDS,
+  COLOR_SCHEMES,
   DENSITIES,
+  LEGACY_UI_THEMES,
   RADIUS_IDS,
   UI_APPEARANCE_DEFAULTS,
   UI_FONT_IDS,
@@ -166,10 +168,15 @@ const oneOf = <T extends string | number>(allowed: readonly T[], v: unknown, fal
 /** Darstellungswerte aus fremden/älteren Ständen prüfen: Unbekanntes fällt auf den Standard zurück */
 function normalizeAppearance(s: Settings): Settings {
   const d = UI_APPEARANCE_DEFAULTS;
+  // Alte Ein-Achsen-Themes (z. B. „system“, „paper“, „slate“) auf Erscheinungsbild + Preset abbilden
+  const legacy = typeof s.uiTheme === 'string' && Object.hasOwn(LEGACY_UI_THEMES, s.uiTheme) ? LEGACY_UI_THEMES[s.uiTheme] : null;
+  const custom = typeof s.customAccent === 'string' && /^#[\da-f]{6}$/i.test(s.customAccent) ? s.customAccent.toLowerCase() : null;
   return {
     ...s,
-    uiTheme: oneOf(UI_THEME_IDS, s.uiTheme, d.uiTheme),
+    colorScheme: legacy ? legacy.colorScheme : oneOf(COLOR_SCHEMES, s.colorScheme, d.colorScheme),
+    uiTheme: legacy ? legacy.uiTheme : oneOf(UI_THEME_IDS, s.uiTheme, d.uiTheme),
     accent: oneOf(ACCENT_IDS, s.accent, d.accent),
+    customAccent: custom,
     uiFont: oneOf(UI_FONT_IDS, s.uiFont, d.uiFont),
     uiScale: oneOf(UI_SCALES, s.uiScale, d.uiScale),
     density: oneOf(DENSITIES, s.density, d.density),

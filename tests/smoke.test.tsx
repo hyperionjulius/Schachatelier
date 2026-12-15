@@ -94,7 +94,7 @@ const ROUTES = [
   '/openings-train?course=caro-kann&mode=review', '/explorer', '/repertoire/new', '/play',
   '/play/coach?color=white&tc=5+3&assist=1', '/play/lina?color=black&tc=none&assist=0', '/play/coach?course=london',
   '/games', '/analysis', '/analysis?fen=r1bqkbnr%2Fpppp1ppp%2F2n5%2F4p3%2F4P3%2F5N2%2FPPPP1PPP%2FRNBQKB1R%20w%20KQkq%20-%202%203',
-  '/endgames', '/endgames/kq-k', '/endgames/square', '/profile', '/path', '/settings',
+  '/endgames', '/endgames/kq-k', '/endgames/square', '/profile', '/path', '/settings', '/einstellungen', '/einstellungen/darstellung', '/einstellungen/daten',
   '/local', '/clock', '/import', '/blindfold', '/play/lina?color=white&tc=5%2B3&assist=1',
   '/lichess', '/lichess/puzzles', '/lichess/tv', '/lichess/game/abcdefgh',
 ];

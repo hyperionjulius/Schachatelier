@@ -173,3 +173,50 @@ describe('Geräte-Sync', () => {
     expect(d.sync.useSync.getState().available).toBe(false);
   });
 });
+
+describe('Darstellung: Zwei-Achsen-Palette und Migration', () => {
+  it('ältere Ein-Achsen-Themes werden auf Erscheinungsbild + Preset abgebildet', async () => {
+    const { normalizeState } = await import('../src/lib/store');
+    const pick = (uiTheme: string, extra: Record<string, unknown> = {}) => {
+      const s = normalizeState({ settings: { uiTheme, ...extra } } as never).settings;
+      return [s.colorScheme, s.uiTheme];
+    };
+    expect(pick('system')).toEqual(['system', 'atelier']);
+    expect(pick('paper')).toEqual(['light', 'papier']);
+    expect(pick('sand')).toEqual(['light', 'papier']);
+    expect(pick('slate')).toEqual(['dark', 'nacht']);
+    expect(pick('midnight')).toEqual(['dark', 'nacht']);
+    expect(pick('forest')).toEqual(['dark', 'atelier']);
+    expect(pick('ozean', { colorScheme: 'light' })).toEqual(['light', 'ozean']);
+    expect(pick('unbekannt')).toEqual(['dark', 'atelier']);
+    const s = normalizeState({ settings: { customAccent: '#ABCDEF', accent: 'nope' } } as never).settings;
+    expect(s.customAccent).toBe('#abcdef');
+    expect(s.accent).toBe('preset');
+    expect(normalizeState({ settings: { customAccent: 'red' } } as never).settings.customAccent).toBeNull();
+  });
+
+  it('jede Kombination hält ≥ 4,5:1 für Text/Akzent und ≥ 3:1 für Bediengrenzen', async () => {
+    const { ACCENT_SWATCHES, UI_PRESETS, accentSeed, contrastRatio, derivePalette } = await import('../src/lib/appearance');
+    const surfaces = ['--bg', '--bg-2', '--panel', '--panel-2', '--panel-3', '--surface-composer'];
+    const accents = ['preset', ...ACCENT_SWATCHES.map((a) => a.id)] as const;
+    const customs = [null, '#ffff00', '#000080', '#808080'];
+    for (const preset of UI_PRESETS) {
+      for (const scheme of ['light', 'dark'] as const) {
+        for (const accent of accents) {
+          for (const custom of customs) {
+            const p = derivePalette(preset.id, scheme, accentSeed(preset.id, scheme, accent, custom)) as Record<string, `#${string}`>;
+            for (const bg of surfaces) {
+              for (const fg of ['--text', '--text-2', '--text-3', '--accent', '--gold', '--red', '--blue', '--blunder']) {
+                expect(contrastRatio(p[fg], p[bg]), `${preset.id}/${scheme}/${accent}/${custom}: ${fg} auf ${bg}`).toBeGreaterThanOrEqual(4.5);
+              }
+              expect(contrastRatio(p['--control-border'], p[bg])).toBeGreaterThanOrEqual(3);
+            }
+            expect(contrastRatio(p['--accent'], p['--accent-soft'])).toBeGreaterThanOrEqual(4.5);
+            expect(contrastRatio(p['--accent-ink'], p['--accent'])).toBeGreaterThanOrEqual(4.5);
+            expect(contrastRatio(p['--accent-ink'], p['--accent-2'])).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      }
+    }
+  });
+});

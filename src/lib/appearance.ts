@@ -1,5 +1,5 @@
 import { preloadPieces } from './boardCanvas';
-import type { AccentId, Density, RadiusId, UiAppearance, UiFontId, UiScale, UiThemeId } from './types';
+import type { AccentId, ColorSchemePref, Density, RadiusId, UiAppearance, UiFontId, UiScale, UiThemeId } from './types';
 
 export interface BoardTheme {
   id: string;
@@ -82,213 +82,242 @@ export function boardPreviewBg(themeId: string): string {
   return boardSvg(t.light, t.dark);
 }
 
-// ---------- Oberflächen-Themes, Akzente und Typografie ----------
+// ---------- Oberfläche: Erscheinungsbild × Design-Preset (Palette wie in Klangraum) ----------
 
 export type UiMode = 'dark' | 'light';
+export type Hex = `#${string}`;
 
-/** Vollständige Flächen-/Textpalette eines Themes */
-export interface UiPalette {
-  bg: string;
-  bg2: string;
-  panel: string;
-  panel2: string;
-  panel3: string;
-  line: string;
-  line2: string;
-  text: string;
-  text2: string;
-  text3: string;
-  /** Eingabefeld des Tutor-Chats */
-  composer: string;
-  gold: string;
-  goldSoft: string;
-  blue: string;
-  red: string;
-  orange: string;
-  purple: string;
-  teal: string;
-  signal: string;
-  shadow: string;
-  scrim: string;
+interface ThemeSeed {
+  canvas: Hex;
+  accent: Hex;
 }
 
-export interface UiTheme {
+export interface UiPreset {
   id: UiThemeId;
   name: string;
   description: string;
-  mode: UiMode | 'system';
-  /** Farben für die Mini-Vorschau in den Einstellungen */
-  swatch: { bg: string; panel: string; text: string; line: string };
-  palette: UiPalette;
+  light: ThemeSeed;
+  dark: ThemeSeed;
 }
 
-const DARK_SEMANTIC = {
-  gold: '#efb981',
-  goldSoft: 'rgba(239, 185, 129, 0.13)',
-  blue: '#7ab8e8',
-  red: '#e57373',
-  orange: '#e89e68',
-  purple: '#b79ced',
-  teal: '#5fd1b8',
-  signal: '#74d9b7',
-  shadow: '0 10px 30px rgba(0, 0, 0, 0.35)',
-  scrim: 'rgba(5, 6, 9, 0.6)',
-};
-
-const LIGHT_SEMANTIC = {
-  gold: '#8f5410',
-  goldSoft: 'rgba(143, 84, 16, 0.11)',
-  blue: '#1c5f9e',
-  red: '#b3261e',
-  orange: '#a84f17',
-  purple: '#6a46b5',
-  teal: '#0c6f5d',
-  signal: '#1c8a62',
-  shadow: '0 10px 30px rgba(33, 38, 36, 0.12)',
-  scrim: 'rgba(30, 34, 32, 0.38)',
-};
-
-const ATELIER: UiPalette = {
-  bg: '#101416',
-  bg2: '#13181a',
-  panel: '#161b1d',
-  panel2: '#1d2427',
-  panel3: '#252e32',
-  line: '#232c30',
-  line2: '#313d42',
-  text: '#f1f2ef',
-  text2: '#a6b0b2',
-  text3: '#848f92',
-  composer: '#101618',
-  ...DARK_SEMANTIC,
-};
-
-const PAPER: UiPalette = {
-  bg: '#f4f5f2',
-  bg2: '#ebede9',
-  panel: '#ffffff',
-  panel2: '#f3f4f1',
-  panel3: '#e6e9e4',
-  line: '#e0e3de',
-  line2: '#cdd3cc',
-  text: '#161b1d',
-  text2: '#4a5457',
-  text3: '#636d70',
-  composer: '#fbfbfa',
-  ...LIGHT_SEMANTIC,
-};
-
-const sw = (p: UiPalette) => ({ bg: p.bg, panel: p.panel, text: p.text, line: p.line2 });
-
-const SLATE: UiPalette = {
-  bg: '#0f1217',
-  bg2: '#13171d',
-  panel: '#181d24',
-  panel2: '#1f252e',
-  panel3: '#28303a',
-  line: '#262d37',
-  line2: '#343d49',
-  text: '#eef1f5',
-  text2: '#a8b1bd',
-  text3: '#858f9c',
-  composer: '#12161c',
-  ...DARK_SEMANTIC,
-};
-
-const MIDNIGHT: UiPalette = {
-  bg: '#0a0c12',
-  bg2: '#0d1018',
-  panel: '#11151f',
-  panel2: '#171c29',
-  panel3: '#1f2535',
-  line: '#1c2231',
-  line2: '#2a3246',
-  text: '#eceef6',
-  text2: '#a3aac0',
-  text3: '#7c849c',
-  composer: '#0c0f17',
-  ...DARK_SEMANTIC,
-};
-
-const FOREST: UiPalette = {
-  bg: '#0d1310',
-  bg2: '#101813',
-  panel: '#141d18',
-  panel2: '#1a261f',
-  panel3: '#223128',
-  line: '#1f2b24',
-  line2: '#2d3d33',
-  text: '#eef2ec',
-  text2: '#a6b3a8',
-  text3: '#829186',
-  composer: '#0f1612',
-  ...DARK_SEMANTIC,
-};
-
-const SAND: UiPalette = {
-  bg: '#f5efe3',
-  bg2: '#ede5d6',
-  panel: '#fffcf5',
-  panel2: '#f6efe2',
-  panel3: '#ebe1cf',
-  line: '#e5dbc9',
-  line2: '#d3c6ae',
-  text: '#231d14',
-  text2: '#584d3d',
-  text3: '#6c604d',
-  composer: '#fffdf8',
-  ...LIGHT_SEMANTIC,
-};
-
-export const UI_THEMES: UiTheme[] = [
-  { id: 'atelier', name: 'Schachatelier', description: 'Ruhiges Salbei-Schiefer', mode: 'dark', swatch: sw(ATELIER), palette: ATELIER },
-  { id: 'system', name: 'System', description: 'Folgt Hell/Dunkel des Geräts', mode: 'system', swatch: sw(ATELIER), palette: ATELIER },
-  { id: 'slate', name: 'Schiefer', description: 'Kühles Blaugrau', mode: 'dark', swatch: sw(SLATE), palette: SLATE },
-  { id: 'midnight', name: 'Mitternacht', description: 'Tiefes Nachtblau', mode: 'dark', swatch: sw(MIDNIGHT), palette: MIDNIGHT },
-  { id: 'forest', name: 'Tiefwald', description: 'Dunkles Moosgrün', mode: 'dark', swatch: sw(FOREST), palette: FOREST },
-  { id: 'paper', name: 'Papier Hell', description: 'Klares, kühles Weiß', mode: 'light', swatch: sw(PAPER), palette: PAPER },
-  { id: 'sand', name: 'Sand Hell', description: 'Warmes Pergament', mode: 'light', swatch: sw(SAND), palette: SAND },
+/** Jedes Preset definiert Leinwand und Akzent je für Hell und Dunkel; alle übrigen Farben werden abgeleitet. */
+export const UI_PRESETS: UiPreset[] = [
+  { id: 'atelier', name: 'Schachatelier', description: 'Salbei auf Schiefer', light: { canvas: '#f4f5f2', accent: '#2c6b4f' }, dark: { canvas: '#101416', accent: '#a3e6c1' } },
+  { id: 'klangraum', name: 'Klangraum', description: 'Koralle auf Graphit', light: { canvas: '#fbf3ef', accent: '#b44129' }, dark: { canvas: '#0f0f13', accent: '#ff7a59' } },
+  { id: 'nacht', name: 'Nacht', description: 'Kühles Blau, OLED-Schwarz', light: { canvas: '#edf0f7', accent: '#4256a6' }, dark: { canvas: '#000000', accent: '#aebcff' } },
+  { id: 'papier', name: 'Papier', description: 'Creme und Ocker', light: { canvas: '#f8f2de', accent: '#835715' }, dark: { canvas: '#1e1910', accent: '#e8b65b' } },
+  { id: 'ozean', name: 'Ozean', description: 'Eisblau und Petrol', light: { canvas: '#e8f4f7', accent: '#166780' }, dark: { canvas: '#081a25', accent: '#75d1e5' } },
+  { id: 'glut', name: 'Glut', description: 'Rosé und Pflaumenrot', light: { canvas: '#fff0ed', accent: '#9e3854' }, dark: { canvas: '#241019', accent: '#f48caa' } },
 ];
 
-/** Akzentwerte für eine Helligkeit – Kontrast von Akzent auf Flächen und Ink auf Akzent jeweils ≥ 4,5:1 */
-export interface AccentTone {
-  accent: string;
-  accent2: string;
-  ink: string;
-  soft: string;
-  border: string;
-}
-
-export interface AccentTheme extends AccentTone {
-  id: AccentId;
+export interface AccentSwatch {
+  id: Exclude<AccentId, 'preset'>;
   name: string;
-  /** Variante für helle Themes (die Grundwerte gelten für dunkle Themes) */
-  light: AccentTone;
+  light: Hex;
+  dark: Hex;
 }
 
-function rgba(hex: string, a: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
-}
-
-function tone(accent: string, accent2: string, ink: string, mode: UiMode): AccentTone {
-  return mode === 'dark'
-    ? { accent, accent2, ink, soft: rgba(accent, 0.12), border: rgba(accent, 0.34) }
-    : { accent, accent2, ink, soft: rgba(accent, 0.1), border: rgba(accent, 0.3) };
-}
-
-function accentTheme(id: AccentId, name: string, dark: [string, string, string], light: [string, string, string]): AccentTheme {
-  return { id, name, ...tone(...dark, 'dark'), light: tone(...light, 'light') };
-}
-
-export const ACCENT_THEMES: AccentTheme[] = [
-  accentTheme('sage', 'Salbei', ['#a3e6c1', '#82d4a8', '#0d2017'], ['#2c6b4f', '#235a41', '#ffffff']),
-  accentTheme('emerald', 'Smaragd', ['#5ee0a0', '#3fcb88', '#042414'], ['#0a7148', '#085e3b', '#ffffff']),
-  accentTheme('ocean', 'Ozean', ['#7cc4f2', '#5aaee6', '#06223a'], ['#1d62a3', '#17538b', '#ffffff']),
-  accentTheme('amber', 'Bernstein', ['#f2c46d', '#e6ad45', '#2b1c02'], ['#835500', '#6e4700', '#ffffff']),
-  accentTheme('violet', 'Violett', ['#c3a8f5', '#a98ae8', '#1d0f3a'], ['#6842c0', '#5934a8', '#ffffff']),
-  accentTheme('coral', 'Koralle', ['#f5a08a', '#ec8268', '#3a1006'], ['#ad4028', '#933521', '#ffffff']),
+/** Kuratierte Akzentfarben; „preset“ (Standard) nutzt die Signaturfarbe des Presets */
+export const ACCENT_SWATCHES: AccentSwatch[] = [
+  { id: 'sage', name: 'Salbei', light: '#2c6b4f', dark: '#a3e6c1' },
+  { id: 'emerald', name: 'Smaragd', light: '#0a7148', dark: '#5ee0a0' },
+  { id: 'ocean', name: 'Ozean', light: '#1d62a3', dark: '#7cc4f2' },
+  { id: 'amber', name: 'Bernstein', light: '#835500', dark: '#f2c46d' },
+  { id: 'violet', name: 'Violett', light: '#6842c0', dark: '#c3a8f5' },
+  { id: 'coral', name: 'Koralle', light: '#ad4028', dark: '#f5a08a' },
 ];
+
+export function uiPreset(id: UiThemeId): UiPreset {
+  return UI_PRESETS.find((p) => p.id === id) ?? UI_PRESETS[0];
+}
+
+export function isHexColor(value: unknown): value is Hex {
+  return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
+}
+
+function channels(color: Hex): number[] {
+  return [1, 3, 5].map((start) => Number.parseInt(color.slice(start, start + 2), 16));
+}
+
+export function mix(from: Hex, to: Hex, amount: number): Hex {
+  const end = channels(to);
+  const blended = channels(from).map((part, i) => Math.round(part + (end[i] - part) * amount));
+  return `#${blended.map((part) => part.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function luminance(color: Hex): number {
+  const [r, g, b] = channels(color).map((value) => {
+    const channel = value / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+export function contrastRatio(a: Hex, b: Hex): number {
+  const first = luminance(a);
+  const second = luminance(b);
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
+
+/** Verschiebt eine Farbe so wenig wie nötig in Richtung `toward`, bis sie auf allen Hintergründen den Mindestkontrast erreicht. */
+export function fitContrast(color: Hex, toward: Hex, backgrounds: readonly Hex[], minimum: number): Hex {
+  const passes = (sample: Hex) => backgrounds.every((background) => contrastRatio(sample, background) >= minimum);
+  if (passes(color)) return color;
+  let low = 0;
+  let high = 1;
+  for (let step = 0; step < 12; step++) {
+    const mid = (low + high) / 2;
+    if (passes(mix(color, toward, mid))) high = mid;
+    else low = mid;
+  }
+  return mix(color, toward, high);
+}
+
+const DARK_QUERY = '(prefers-color-scheme: dark)';
+
+/** Dunkelmodus des Geräts; ohne matchMedia gilt Dunkel wie der App-Standard */
+export function systemPrefersDark(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return true;
+  return window.matchMedia(DARK_QUERY).matches;
+}
+
+export function subscribeSystemScheme(listener: () => void): () => void {
+  const mq = typeof window !== 'undefined' ? window.matchMedia?.(DARK_QUERY) : undefined;
+  mq?.addEventListener?.('change', listener);
+  return () => mq?.removeEventListener?.('change', listener);
+}
+
+export function resolveScheme(pref: ColorSchemePref, prefersDark = systemPrefersDark()): UiMode {
+  return pref === 'system' ? (prefersDark ? 'dark' : 'light') : pref;
+}
+
+/** Akzent-Saat: eigene Farbe > kuratierte Farbe > Signaturfarbe des Presets */
+export function accentSeed(preset: UiThemeId, scheme: UiMode, accent: AccentId, customAccent: string | null): Hex {
+  if (isHexColor(customAccent)) return customAccent.toLowerCase() as Hex;
+  const swatch = accent === 'preset' ? null : ACCENT_SWATCHES.find((a) => a.id === accent);
+  return swatch ? swatch[scheme] : uiPreset(preset)[scheme].accent;
+}
+
+const SEMANTIC: Record<UiMode, Record<'gold' | 'blue' | 'red' | 'orange' | 'purple' | 'teal' | 'signal', Hex>> = {
+  dark: { gold: '#efb981', blue: '#7ab8e8', red: '#e57373', orange: '#e89e68', purple: '#b79ced', teal: '#5fd1b8', signal: '#74d9b7' },
+  light: { gold: '#8f5410', blue: '#1c5f9e', red: '#b3261e', orange: '#a84f17', purple: '#6a46b5', teal: '#0c6f5d', signal: '#1c8a62' },
+};
+
+/** Zugbewertungen: Grundfarben aus dem Dunkelmodus, im Hellmodus automatisch auf Kontrast nachgedunkelt */
+const MOVE_CLASSES: Record<string, Hex> = {
+  brilliant: '#4fd1c5',
+  great: '#7ab8e8',
+  best: '#a3e6c1',
+  excellent: '#8fd6a8',
+  good: '#93afa0',
+  book: '#c5a880',
+  inaccuracy: '#efb981',
+  mistake: '#e89b63',
+  blunder: '#e56b63',
+  miss: '#e88479',
+};
+
+/**
+ * Vollständige Palette aus Preset, Modus und Akzent-Saat.
+ * Flächen werden aus Leinwand, Textpol und Akzent gemischt; jede Text- und Akzentrolle wird gegen alle Flächen,
+ * auf denen sie erscheinen kann, auf ≥ 4,5:1 gebracht, Bediengrenzen auf ≥ 3:1.
+ */
+export function derivePalette(preset: UiThemeId, scheme: UiMode, seed: Hex | null = null): Record<string, string> {
+  const { canvas, accent: presetAccent } = uiPreset(preset)[scheme];
+  const accentSeedHex = seed ?? presetAccent;
+  const dark = scheme === 'dark';
+  const ink: Hex = dark ? '#ffffff' : '#000000';
+  const tint = mix(ink, accentSeedHex, 0.24);
+  // Dunkel: Flächen heben sich zur Tönung an. Hell: Karten werden papierhell, Unterlagen leicht getönt.
+  const bg2 = mix(canvas, tint, dark ? 0.035 : 0.04);
+  const panel = dark ? mix(canvas, tint, 0.055) : mix(canvas, '#ffffff', 0.72);
+  const panel2 = mix(canvas, tint, dark ? 0.095 : 0.03);
+  const panel3 = mix(canvas, tint, dark ? 0.135 : 0.075);
+  const composer = dark ? mix(canvas, tint, 0.03) : mix(panel, '#ffffff', 0.5);
+  const backgrounds = [canvas, bg2, panel, panel2, panel3, composer];
+  const readable = (color: Hex, extra: readonly Hex[] = []) => fitContrast(color, ink, [...backgrounds, ...extra], 4.5);
+
+  const text = readable(mix(ink, canvas, dark ? 0.055 : 0.1));
+  const text2 = readable(mix(text, canvas, dark ? 0.35 : 0.36));
+  const text3 = readable(mix(text, canvas, dark ? 0.47 : 0.5));
+  const firstAccent = readable(accentSeedHex);
+  const accentSoft = mix(panel, firstAccent, dark ? 0.13 : 0.1);
+  const accent = readable(firstAccent, [accentSoft]);
+  const accentInk: Hex = contrastRatio(accent, '#ffffff') >= contrastRatio(accent, '#000000') ? '#ffffff' : '#000000';
+  const awayFromInk: Hex = accentInk === '#ffffff' ? '#000000' : '#ffffff';
+  // Hover-Ton des Hauptknopfs: leicht zur Leinwand verschoben, Text darauf bleibt ≥ 4,5:1
+  const accent2 = fitContrast(mix(accent, canvas, 0.14), awayFromInk, [accentInk], 4.5);
+  const line = mix(panel, text, dark ? 0.09 : 0.1);
+  const line2 = mix(panel, text, dark ? 0.16 : 0.18);
+  const controlBorder = fitContrast(mix(panel3, text, 0.3), ink, backgrounds, 3);
+
+  // Statusfarben stehen auch auf ihrer eigenen getönten Fläche (Badges, Hinweise) – beides wird mitgeprüft
+  const semantic = Object.fromEntries(
+    Object.entries(SEMANTIC[scheme]).map(([k, v]) => {
+      const first = readable(v);
+      return [k, readable(first, [mix(panel, first, 0.15)])];
+    }),
+  ) as Record<keyof (typeof SEMANTIC)['dark'], Hex>;
+  const moveClasses = Object.fromEntries(Object.entries(MOVE_CLASSES).map(([k, v]) => [`--${k}`, readable(v)]));
+  const danger = semantic.red;
+  const dangerSurface = mix(panel, danger, 0.12);
+  const warning = semantic.gold;
+  const warningSurface = mix(panel, warning, 0.12);
+
+  return {
+    // Ebenen
+    '--bg': canvas,
+    '--bg-2': bg2,
+    '--panel': panel,
+    '--panel-2': panel2,
+    '--panel-3': panel3,
+    '--surface': panel,
+    '--surface-2': panel2,
+    '--surface-3': panel3,
+    '--surface-composer': composer,
+    '--surface-user-bubble': mix(panel, accent, dark ? 0.16 : 0.11),
+    '--surface-voice': mix(panel, accent, dark ? 0.1 : 0.07),
+    // Text
+    '--text': text,
+    '--text-2': text2,
+    '--text-3': text3,
+    '--muted': text2,
+    // Form und Trennung
+    '--line': line,
+    '--line-2': line2,
+    '--border': line,
+    '--control-border': controlBorder,
+    '--focus': accent,
+    // Akzent
+    '--accent': accent,
+    '--accent-2': accent2,
+    '--accent-ink': accentInk,
+    '--accent-soft': accentSoft,
+    '--accent-wash': accentSoft,
+    '--accent-border': mix(panel, accent, 0.42),
+    // Status und Schachfarben
+    '--gold': semantic.gold,
+    '--gold-soft': mix(panel, semantic.gold, 0.13),
+    '--blue': semantic.blue,
+    '--red': semantic.red,
+    '--orange': semantic.orange,
+    '--purple': semantic.purple,
+    '--teal': semantic.teal,
+    '--signal': semantic.signal,
+    '--danger': danger,
+    '--danger-surface': dangerSurface,
+    '--danger-ink': fitContrast(danger, ink, [dangerSurface], 4.5),
+    '--warning': warning,
+    '--warning-surface': warningSurface,
+    '--warning-ink': fitContrast(warning, ink, [warningSurface], 4.5),
+    '--success': semantic.signal,
+    ...moveClasses,
+    // Tiefe und Overlay
+    '--shadow': dark ? '0 10px 30px rgb(0 0 0 / 0.4)' : '0 10px 30px rgb(0 0 0 / 0.12)',
+    '--shadow-color': dark ? 'rgb(0 0 0 / 0.48)' : 'rgb(0 0 0 / 0.16)',
+    '--scrim': dark ? 'rgb(0 0 0 / 0.6)' : 'rgb(0 0 0 / 0.38)',
+  };
+}
 
 export interface UiFont {
   id: UiFontId;
@@ -317,82 +346,35 @@ export const UI_FONTS: UiFont[] = [
     display: "'Manrope Variable', 'Manrope', system-ui, sans-serif",
   },
   { id: 'system', name: 'System', sample: 'Schrift des Geräts', font: SYSTEM_STACK, display: SYSTEM_STACK },
-  { id: 'serif', name: 'Editorial Serif', sample: 'Wie ein Schachbuch', font: SERIF_STACK, display: SERIF_STACK },
+  { id: 'serif', name: 'Serif', sample: 'Wie ein Schachbuch', font: SERIF_STACK, display: SERIF_STACK },
 ];
 
 const RADII: Record<RadiusId, [string, string]> = {
-  sharp: ['4px', '6px'],
+  sharp: ['4px', '4px'],
   atelier: ['10px', '8px'],
   soft: ['16px', '12px'],
 };
 
 export const DENSITY_LABELS: Record<Density, string> = { compact: 'Kompakt', comfortable: 'Standard', spacious: 'Luftig' };
-export const SCALE_LABELS: Record<UiScale, string> = { 92: 'Kompakt', 100: 'Standard', 108: 'Groß', 115: 'Extra' };
-
-const LIGHT_QUERY = '(prefers-color-scheme: light)';
-
-export function prefersLight(): boolean {
-  return typeof window !== 'undefined' && !!window.matchMedia?.(LIGHT_QUERY).matches;
-}
-
-/** Konkretes Theme (System wird zu Schachatelier oder Papier Hell aufgelöst) */
-export function resolveUiTheme(id: UiThemeId, light = prefersLight()): UiTheme {
-  const want = id === 'system' ? (light ? 'paper' : 'atelier') : id;
-  return UI_THEMES.find((t) => t.id === want) ?? UI_THEMES[0];
-}
-
-/** Akzentwerte passend zur Helligkeit des Themes */
-export function accentTone(id: AccentId, mode: UiMode): AccentTone {
-  const a = ACCENT_THEMES.find((x) => x.id === id) ?? ACCENT_THEMES[0];
-  return mode === 'light' ? a.light : a;
-}
+export const SCALE_LABELS: Record<UiScale, string> = { 92: 'Klein', 100: 'Standard', 108: 'Groß', 115: 'Extra' };
 
 export function uiFont(id: UiFontId): UiFont {
   return UI_FONTS.find((f) => f.id === id) ?? UI_FONTS[0];
 }
 
 /** Überträgt die Oberflächen-Einstellungen auf CSS-Variablen und Attribute am <html>-Element */
-export function applyUiAppearance(settings: UiAppearance) {
+export function applyUiAppearance(settings: UiAppearance, prefersDark = systemPrefersDark()) {
   if (typeof document === 'undefined') return;
   const html = document.documentElement;
   const root = html.style;
-  const theme = resolveUiTheme(settings.uiTheme);
-  const mode: UiMode = theme.mode === 'light' ? 'light' : 'dark';
-  const p = theme.palette;
-  const a = accentTone(settings.accent, mode);
+  const mode = resolveScheme(settings.colorScheme, prefersDark);
+  const palette = derivePalette(settings.uiTheme, mode, accentSeed(settings.uiTheme, mode, settings.accent, settings.customAccent));
   const f = uiFont(settings.uiFont);
   const [radius, radiusSm] = RADII[settings.radius] ?? RADII.atelier;
   const scale = settings.uiScale || 100;
 
   const vars: Record<string, string> = {
-    '--bg': p.bg,
-    '--bg-2': p.bg2,
-    '--panel': p.panel,
-    '--panel-2': p.panel2,
-    '--panel-3': p.panel3,
-    '--line': p.line,
-    '--line-2': p.line2,
-    '--text': p.text,
-    '--text-2': p.text2,
-    '--text-3': p.text3,
-    '--surface-composer': p.composer,
-    '--surface-user-bubble': `color-mix(in srgb, var(--accent) ${mode === 'dark' ? 16 : 11}%, var(--panel))`,
-    '--surface-voice': `color-mix(in srgb, var(--accent) ${mode === 'dark' ? 10 : 7}%, var(--panel))`,
-    '--gold': p.gold,
-    '--gold-soft': p.goldSoft,
-    '--blue': p.blue,
-    '--red': p.red,
-    '--orange': p.orange,
-    '--purple': p.purple,
-    '--teal': p.teal,
-    '--signal': p.signal,
-    '--shadow': p.shadow,
-    '--scrim': p.scrim,
-    '--accent': a.accent,
-    '--accent-2': a.accent2,
-    '--accent-ink': a.ink,
-    '--accent-soft': a.soft,
-    '--accent-border': a.border,
+    ...palette,
     '--font': f.font,
     '--font-display': f.display,
     '--radius': radius,
@@ -403,12 +385,20 @@ export function applyUiAppearance(settings: UiAppearance) {
   for (const [k, v] of Object.entries(vars)) root.setProperty(k, v);
   root.fontSize = `${scale}%`;
 
-  html.dataset.theme = theme.id;
+  html.dataset.theme = settings.uiTheme;
   html.dataset.mode = mode;
   html.dataset.scale = String(scale);
   html.dataset.density = settings.density;
   if (settings.reducedMotion) html.dataset.reducedMotion = 'true';
   else delete html.dataset.reducedMotion;
 
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', p.panel);
+  // Browser- und Statusleiste folgen der AppBar-Fläche
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', palette['--panel']);
 }
+
+/** Kurzform für Vorschaukarten in den Einstellungen */
+export function previewPalette(preset: UiThemeId, scheme: UiMode, seed: Hex | null) {
+  const p = derivePalette(preset, scheme, seed);
+  return { bg: p['--bg'], panel: p['--panel'], line: p['--line-2'], text: p['--text'], muted: p['--text-2'], accent: p['--accent'] };
+}
+

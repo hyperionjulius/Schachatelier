@@ -5,7 +5,7 @@ import { drawer, useDrawerState } from './lib/drawer';
 import { Modal, Toasts } from './components/ui';
 import { goBack, match, navigate, useRoute } from './lib/router';
 import { useStore } from './lib/store';
-import { applyAppearance, applyUiAppearance } from './lib/appearance';
+import { applyAppearance, applyUiAppearance, subscribeSystemScheme } from './lib/appearance';
 import Home from './pages/Home';
 import Puzzles from './pages/Puzzles';
 import PuzzleTrainer from './pages/PuzzleTrainer';
@@ -102,7 +102,7 @@ const MORE = [
   { to: '/coordinates', icon: 'target', label: 'Koordinaten' },
   { to: '/path', icon: 'cap', label: 'Lernpfad' },
   { to: '/profile', icon: 'user', label: 'Profil' },
-  { to: '/settings', icon: 'settings', label: 'Einstellungen' },
+  { to: '/einstellungen', icon: 'settings', label: 'Einstellungen' },
 ];
 
 /**
@@ -159,7 +159,7 @@ function pageMeta(path: string): { title: string; parent: string } {
     [/^\/endgames$/, 'Endspiele', '/'],
     [/^\/endgames\//, 'Endspiel', '/endgames'],
     [/^\/path$/, 'Lernpfad', '/'],
-    [/^\/settings$/, 'Einstellungen', '/'],
+    [/^\/(settings|einstellungen)(\/[a-z-]+)?$/, 'Einstellungen', '/'],
     [/^\/lichess$/, 'Lichess', '/play'],
     [/^\/lichess\/game\//, 'Lichess-Partie', '/lichess'],
     [/^\/lichess\/puzzles$/, 'Lichess-Aufgaben', '/lichess'],
@@ -169,8 +169,14 @@ function pageMeta(path: string): { title: string; parent: string } {
   return { title: 'Schachatelier', parent: '/' };
 }
 
+/** Einstellungen: /einstellungen, /einstellungen/<bereich> und der ältere Pfad /settings */
+const isSettingsPath = (p: string) => p === '/settings' || p === '/einstellungen' || /^\/einstellungen\/[a-z-]+$/.test(p);
+
+/** Bereich aus /einstellungen/<bereich>; leer für Übersicht bzw. /settings */
+const settingsSection = (p: string) => (p.startsWith('/einstellungen/') ? p.slice('/einstellungen/'.length) : null);
+
 /** Während einer laufenden Lichess-Partie erreichbar (alles ohne Engine, Tutor oder Eröffnungswissen) */
-const LOCK_ALLOWED = (p: string) => p === '/' || p === '/settings' || p === '/profile' || p === '/path' || p === '/clock' || p.startsWith('/lichess');
+const LOCK_ALLOWED = (p: string) => p === '/' || isSettingsPath(p) || p === '/profile' || p === '/path' || p === '/clock' || p.startsWith('/lichess');
 
 function FairPlayLock() {
   const games = useLichess((s) => s.live.games);
@@ -217,7 +223,6 @@ function route(path: string): ReactNode {
   if (path === '/endgames') return <Endgames />;
   if ((p = match('/endgames/:id', path))) return <EndgamePlay id={p.id} />;
   if (path === '/path') return <PathPage />;
-  if (path === '/settings') return <Settings />;
   if (path === '/onboarding') return <Onboarding />;
   if (path === '/lichess') return <LichessHub />;
   if (path === '/lichess/puzzles') return <LichessPuzzles />;
@@ -237,8 +242,10 @@ export default function App() {
   const { path, url } = useRoute();
   const boardTheme = useStore((s) => s.settings.boardTheme);
   const pieceSet = useStore((s) => s.settings.pieceSet);
+  const colorScheme = useStore((s) => s.settings.colorScheme);
   const uiTheme = useStore((s) => s.settings.uiTheme);
   const accent = useStore((s) => s.settings.accent);
+  const customAccent = useStore((s) => s.settings.customAccent);
   const uiFont = useStore((s) => s.settings.uiFont);
   const uiScale = useStore((s) => s.settings.uiScale);
   const density = useStore((s) => s.settings.density);
@@ -253,11 +260,11 @@ export default function App() {
   const locked = fairPlayLock && !LOCK_ALLOWED(path);
   const [incoming, setIncoming] = useState<ChallengeInfo | null>(null);
   const isTab = !!TABS[path];
-  const isSettings = path === '/settings';
+  const isSettings = isSettingsPath(path);
   const isSessionRoute = !isTab && !isSettings;
   // Besuchte Hauptseiten bleiben erhalten; nach dem Start werden alle im Leerlauf vorbereitet
   const [mounted, setMounted] = useState<Set<string>>(() => new Set(isTab ? [path] : []));
-  // Aktive Nicht-Tab-Sitzung (z. B. Eröffnungstraining, Partie, Analyse) beim Besuch von /settings erhalten
+  // Aktive Nicht-Tab-Sitzung (z. B. Eröffnungstraining, Partie, Analyse) beim Besuch der Einstellungen erhalten
   const [preserved, setPreserved] = useState<{ url: string; node: ReactNode } | null>(() =>
     isSessionRoute ? { url, node: route(path) } : null,
   );
@@ -294,14 +301,11 @@ export default function App() {
   // Oberfläche live anwenden (vor dem Zeichnen, damit helle Themes nicht dunkel aufblitzen);
   // „System“ folgt zusätzlich dem Hell/Dunkel-Wechsel des Geräts
   useLayoutEffect(() => {
-    const apply = () => applyUiAppearance({ uiTheme, accent, uiFont, uiScale, density, radius, reducedMotion });
+    const apply = () => applyUiAppearance({ colorScheme, uiTheme, accent, customAccent, uiFont, uiScale, density, radius, reducedMotion });
     apply();
-    if (uiTheme !== 'system') return;
-    const mq = window.matchMedia?.('(prefers-color-scheme: light)');
-    if (!mq) return;
-    mq.addEventListener('change', apply);
-    return () => mq.removeEventListener('change', apply);
-  }, [uiTheme, accent, uiFont, uiScale, density, radius, reducedMotion]);
+    if (colorScheme !== 'system') return;
+    return subscribeSystemScheme(apply);
+  }, [colorScheme, uiTheme, accent, customAccent, uiFont, uiScale, density, radius, reducedMotion]);
 
   // Menüs schließen, sobald sich die Seite ändert
   useEffect(() => {
@@ -440,20 +444,20 @@ export default function App() {
             <Icon name="user" />
           </a>
           <a
-            {...link('/settings')}
+            {...link('/einstellungen')}
             onClick={(e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
               e.preventDefault();
-              if (path === '/settings') {
+              if (isSettings) {
                 if (preserved) navigate(preserved.url);
                 else goBack('/');
               } else {
-                go('/settings');
+                go('/einstellungen');
               }
             }}
-            className={`appbar-icon-btn ${path === '/settings' ? 'active' : ''}`}
-            aria-label={path === '/settings' && preserved ? 'Zurück zur Sitzung' : 'Einstellungen'}
-            title={path === '/settings' && preserved ? 'Zurück zur Sitzung' : 'Einstellungen'}
+            className={`appbar-icon-btn ${isSettings ? 'active' : ''}`}
+            aria-label={isSettings && preserved ? 'Zurück zur Sitzung' : 'Einstellungen'}
+            title={isSettings && preserved ? 'Zurück zur Sitzung' : 'Einstellungen'}
           >
             <Icon name="settings" />
           </a>
@@ -495,8 +499,9 @@ export default function App() {
           </div>
         )}
         {isSettings && (
-          <div key={url}>
+          <div key="settings">
             <Settings
+              section={settingsSection(path)}
               returnUrl={preserved?.url ?? null}
               returnLabel={preserved ? pageMeta(preserved.url.split('?')[0]).title : undefined}
             />
@@ -511,7 +516,7 @@ export default function App() {
             <div className="grabber" />
             <div className="sheet-grid">
               {MORE.map((m) => (
-                <button key={m.to} className={path === m.to ? 'active' : ''} onClick={() => go(m.to)}>
+                <button key={m.to} className={path === m.to || (m.to === '/einstellungen' && isSettings) ? 'active' : ''} onClick={() => go(m.to)}>
                   <Icon name={m.icon} />
                   {m.label}
                 </button>
@@ -528,7 +533,7 @@ export default function App() {
               {n.label}
             </button>
           ))}
-          <button className={`nav-item ${sheet || (MORE.some((m) => m.to === path) && !BOTTOM.some((n) => n.match(path))) ? 'active' : ''}`} onClick={() => setSheet((v) => !v)}>
+          <button className={`nav-item ${sheet || isSettings || (MORE.some((m) => m.to === path) && !BOTTOM.some((n) => n.match(path))) ? 'active' : ''}`} onClick={() => setSheet((v) => !v)}>
             <Icon name="menu" />
             Mehr
           </button>

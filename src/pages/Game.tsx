@@ -296,7 +296,7 @@ export default function Game({ botId }: { botId: string }) {
     const started = Date.now();
     const hist = game.current.history();
     void chooseBotMove(fen, hist, bot, courseLines ?? undefined, startFen !== START_FEN).then((uci) => {
-      const minDelay = bot.elo >= 3000 ? 200 : 350 + Math.random() * 650;
+      const minDelay = bot.elo >= 3000 ? 120 : 140 + Math.random() * 160;
       const wait = Math.max(0, minDelay - (Date.now() - started));
       setTimeout(() => {
         if (seq.current !== mySeq || saved.current || !uci) {
@@ -318,15 +318,15 @@ export default function Game({ botId }: { botId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, over, coach?.blocking]);
 
-  // Hintergrundanalyse für Tipps, Warnungen und Remisangebote
+  // Hintergrundanalyse für Tipps, Warnungen und Remisangebote (pausiert, solange der Bot zieht, damit WASM nicht konkurriert)
   useEffect(() => {
-    if (over) return;
+    if (over || turn === botColor) return;
     let alive = true;
-    void evalFen(fen, 12).then((e) => alive && setCurrentEval(e));
+    void evalFen(fen, 10).then((e) => alive && setCurrentEval(e));
     return () => {
       alive = false;
     };
-  }, [fen, over, evalFen]);
+  }, [fen, over, turn, botColor, evalFen]);
 
   useEffect(() => {
     void identifyOpening(fens).then((o) => o && setOpening(o.name));
@@ -900,8 +900,8 @@ export default function Game({ botId }: { botId: string }) {
             </div>
           )}
 
-          <div className="only-desktop fill" style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-            <div className="moves" style={{ flex: 1, minHeight: 0 }}>
+          <div className="only-desktop desk-scroll" style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 0' }}>
+            <div className="moves" style={{ flex: 1, minHeight: 0, border: 0, borderRadius: 0, background: 'transparent' }}>
               <div className="moves-grid">
                 <div className="num tiny dim" style={{ fontWeight: 600 }}>Nr.</div>
                 <div className="tiny dim" style={{ fontWeight: 600, padding: '2px 6px' }}>Weiß</div>
@@ -929,106 +929,117 @@ export default function Game({ botId }: { botId: string }) {
                   </div>
                 ))}
               </div>
-              {!sans.length && <div className="small dim" style={{ padding: 10 }}>{myColor === 'white' ? 'Du beginnst – viel Erfolg!' : `${bot.name} beginnt …`}</div>}
+              {!sans.length && (
+                <div className="small muted" style={{ padding: '12px 10px' }}>
+                  {myColor === 'white' ? 'Du bist am Zug.' : `${bot.name} zieht …`}
+                </div>
+              )}
             </div>
-            <div className="nav-buttons" style={{ marginTop: 8 }}>
+          </div>
+
+          {course && (
+            <div className="tiny muted row" style={{ gap: 6, padding: '8px 14px', borderTop: '1px solid var(--line)', flex: 'none' }}>
+              <Icon name="book" size={13} />
+              <span>
+                Repertoire: <b style={{ color: 'var(--text)' }}>{course.name}</b>
+              </span>
+            </div>
+          )}
+          {chat && (
+            <div className="tiny muted" style={{ padding: '6px 14px', borderTop: '1px solid var(--line)', flex: 'none', lineHeight: 1.4 }}>
+              <span style={{ color: 'var(--text-2)', fontWeight: 600 }}>{bot.name}:</span> {chat}
+            </div>
+          )}
+          {opening && <div className="tiny dim only-mobile" style={{ padding: '4px 12px' }}>{opening}</div>}
+
+          <div className="desk-footer">
+            <div className="nav-buttons only-desktop" style={{ marginBottom: 8 }}>
               <button
-                className="btn btn-sm"
+                className="btn btn-sm btn-ghost"
                 onClick={() => {
                   setPreview(null);
                   setDrill(null);
                   setViewPly(0);
                 }}
+                aria-label="Anfang"
               >
-                <Icon name="first" />
+                <Icon name="first" size={14} />
               </button>
               <button
-                className="btn btn-sm"
+                className="btn btn-sm btn-ghost"
                 onClick={() => {
                   setPreview(null);
                   setDrill(null);
                   setViewPly(Math.max(0, shownPly - 1));
                 }}
+                aria-label="Zurück"
               >
-                <Icon name="left" />
+                <Icon name="left" size={14} />
               </button>
               <button
-                className="btn btn-sm"
+                className="btn btn-sm btn-ghost"
                 onClick={() => {
                   setPreview(null);
                   setDrill(null);
                   setViewPly(shownPly + 1 >= fens.length - 1 ? null : shownPly + 1);
                 }}
+                aria-label="Vor"
               >
-                <Icon name="right" />
+                <Icon name="right" size={14} />
               </button>
               <button
-                className="btn btn-sm"
+                className="btn btn-sm btn-ghost"
                 onClick={() => {
                   setPreview(null);
                   setDrill(null);
                   setViewPly(null);
                 }}
+                aria-label="Ende"
               >
-                <Icon name="last" />
+                <Icon name="last" size={14} />
               </button>
             </div>
+            {!over ? (
+              <div className="row wrap" style={{ gap: 6 }}>
+                {assist && (
+                  <>
+                    <button className="btn btn-sm" onClick={() => void showHint()} disabled={turn !== myColor}>
+                      <Icon name="bulb" size={14} /> Tipp
+                    </button>
+                    <button className="btn btn-sm" onClick={takeback} disabled={!history.length}>
+                      <Icon name="undo" size={14} /> Zurück
+                    </button>
+                    <button className={`btn btn-sm ${showEval ? 'btn-primary' : ''}`} onClick={() => setShowEval((v) => !v)}>
+                      <Icon name="chart" size={14} /> Eval
+                    </button>
+                  </>
+                )}
+                <button className="btn btn-sm only-narrow" onClick={() => setTutorOpen(true)}>
+                  <Icon name="bulb" size={14} /> Tutor
+                </button>
+                <button className="btn btn-sm btn-ghost" onClick={() => void offerDraw()}>
+                  Remis
+                </button>
+                <button className="btn btn-sm btn-ghost" style={{ color: 'var(--red)' }} onClick={() => setConfirmResign(true)}>
+                  Aufgeben
+                </button>
+              </div>
+            ) : (
+              <div className="col" style={{ gap: 6 }}>
+                <button className="btn btn-primary btn-sm" style={{ width: '100%' }} onClick={() => navigate(`/review/${gameId}`)}>
+                  <Icon name="search" size={14} /> Partie analysieren
+                </button>
+                <div className="row" style={{ gap: 6 }}>
+                  <button className="btn btn-sm grow" onClick={() => navigate(gameLink(bot.id, { color: myColor === 'white' ? 'black' : 'white', tc, assist, course: courseId }))}>
+                    <Icon name="refresh" size={14} /> Revanche
+                  </button>
+                  <button className="btn btn-sm grow" onClick={() => navigate('/play')}>
+                    Gegner
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
-
-          <div className="chat">
-            <Avatar bot={bot} />
-            <div className="bubble" key={chat}>
-              {chat}
-            </div>
-          </div>
-
-          {course && (
-            <div className="card-flat small row" style={{ gap: 6 }}>
-              <Icon name="book" size={14} />
-              <span>
-                Repertoire-Test: <b>{course.name}</b>
-              </span>
-            </div>
-          )}
-          {opening && <div className="tiny dim only-mobile">{opening}</div>}
-          {!over ? (
-            <div className="board-controls">
-              {assist && (
-                <>
-                  <button className="btn" onClick={() => void showHint()} disabled={turn !== myColor}>
-                    <Icon name="bulb" /> Tipp
-                  </button>
-                  <button className="btn" onClick={takeback} disabled={!history.length}>
-                    <Icon name="undo" /> Zurück
-                  </button>
-                  <button className={`btn ${showEval ? 'btn-blue' : ''}`} onClick={() => setShowEval((v) => !v)}>
-                    <Icon name="chart" /> Bewertung
-                  </button>
-                </>
-              )}
-              <button className="btn only-narrow" onClick={() => setTutorOpen(true)}>
-                <Icon name="bulb" /> KI-Tutor
-              </button>
-              <button className="btn" onClick={() => void offerDraw()}>
-                <Icon name="handshake" /> Remis
-              </button>
-              <button className="btn btn-danger" onClick={() => setConfirmResign(true)}>
-                <Icon name="flag" /> Aufgeben
-              </button>
-            </div>
-          ) : (
-            <div className="board-controls">
-              <button className="btn btn-primary wide" onClick={() => navigate(`/review/${gameId}`)}>
-                <Icon name="search" /> Analysieren
-              </button>
-              <button className="btn" onClick={() => navigate(gameLink(bot.id, { color: myColor === 'white' ? 'black' : 'white', tc, assist, course: courseId }))}>
-                <Icon name="refresh" /> Revanche
-              </button>
-              <button className="btn" onClick={() => navigate('/play')}>
-                <Icon name="bot" /> Gegner
-              </button>
-            </div>
-          )}
         </div>
       </div>
 

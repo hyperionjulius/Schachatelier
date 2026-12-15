@@ -203,7 +203,8 @@ export default function Board(props: BoardProps) {
     }
     const movableColor = props.viewOnly || promo ? undefined : (props.movable ?? undefined);
     const coords = props.coords ?? settings.coords;
-    const animation = settings.animation;
+    // Reduzierte Bewegung schaltet auch die Figurenbewegung ab
+    const animation = settings.reducedMotion ? 0 : settings.animation;
     const premovable = !!props.premovable;
     const viewOnly = !!props.viewOnly;
     const prev = prevCfg.current;
@@ -220,7 +221,7 @@ export default function Board(props: BoardProps) {
     };
 
     if (!prev || prev.coords !== coords) cfg.coordinates = coords;
-    if (!prev || prev.animation !== animation) cfg.animation = { enabled: animation > 0, duration: animation };
+    if (!prev || prev.animation !== animation) cfg.animation = animation > 0 ? { enabled: true, duration: animation } : { enabled: false, duration: 0 };
     if (!prev || prev.premovable !== premovable) cfg.premovable = { enabled: premovable, events: {} };
     if (!prev || prev.viewOnly !== viewOnly) {
       cfg.viewOnly = false;
@@ -235,7 +236,7 @@ export default function Board(props: BoardProps) {
       return () => window.clearTimeout(id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.fen, props.orientation, turn, props.check, props.lastMove?.join(), props.movable, dests, props.viewOnly, props.highlight, props.coords, props.premovable, settings.coords, settings.animation, settings.showDests, token, promo]);
+  }, [props.fen, props.orientation, turn, props.check, props.lastMove?.join(), props.movable, dests, props.viewOnly, props.highlight, props.coords, props.premovable, settings.coords, settings.animation, settings.reducedMotion, settings.showDests, token, promo]);
 
   useEffect(() => {
     const shapes = props.shapes ?? [];

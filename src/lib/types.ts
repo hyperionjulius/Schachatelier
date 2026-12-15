@@ -137,10 +137,26 @@ export interface DayStats {
 }
 
 // ---------- Darstellung der App-Oberfläche ----------
-export const UI_THEME_IDS = ['atelier', 'system', 'slate', 'midnight', 'forest', 'paper', 'sand'] as const;
+/** Erscheinungsbild (Achse 1): System folgt dem Gerät, Hell und Dunkel sind fest */
+export const COLOR_SCHEMES = ['system', 'light', 'dark'] as const;
+export type ColorSchemePref = (typeof COLOR_SCHEMES)[number];
+
+/** Design-Preset (Achse 2): jedes Preset hat eine helle und eine dunkle Saat */
+export const UI_THEME_IDS = ['atelier', 'klangraum', 'nacht', 'papier', 'ozean', 'glut'] as const;
 export type UiThemeId = (typeof UI_THEME_IDS)[number];
 
-export const ACCENT_IDS = ['sage', 'emerald', 'ocean', 'amber', 'violet', 'coral'] as const;
+/** Ältere Theme-IDs aus gespeicherten Ständen vor der Zwei-Achsen-Darstellung */
+export const LEGACY_UI_THEMES: Record<string, { uiTheme: UiThemeId; colorScheme: ColorSchemePref }> = {
+  system: { uiTheme: 'atelier', colorScheme: 'system' },
+  paper: { uiTheme: 'papier', colorScheme: 'light' },
+  sand: { uiTheme: 'papier', colorScheme: 'light' },
+  slate: { uiTheme: 'nacht', colorScheme: 'dark' },
+  midnight: { uiTheme: 'nacht', colorScheme: 'dark' },
+  forest: { uiTheme: 'atelier', colorScheme: 'dark' },
+};
+
+/** „preset“ nutzt die Signaturfarbe des gewählten Presets */
+export const ACCENT_IDS = ['preset', 'sage', 'emerald', 'ocean', 'amber', 'violet', 'coral'] as const;
 export type AccentId = (typeof ACCENT_IDS)[number];
 
 export const UI_FONT_IDS = ['dm-sans', 'manrope', 'system', 'serif'] as const;
@@ -157,8 +173,11 @@ export type RadiusId = (typeof RADIUS_IDS)[number];
 
 /** Alle Einstellungen, die das Erscheinungsbild der App-Oberfläche (nicht des Bretts) bestimmen */
 export interface UiAppearance {
+  colorScheme: ColorSchemePref;
   uiTheme: UiThemeId;
   accent: AccentId;
+  /** Eigene Akzentfarbe als #rrggbb; ersetzt Preset- und Kuratierfarbe */
+  customAccent: string | null;
   uiFont: UiFontId;
   uiScale: UiScale;
   density: Density;
@@ -167,8 +186,10 @@ export interface UiAppearance {
 }
 
 export const UI_APPEARANCE_DEFAULTS: UiAppearance = {
+  colorScheme: 'dark',
   uiTheme: 'atelier',
-  accent: 'sage',
+  accent: 'preset',
+  customAccent: null,
   uiFont: 'dm-sans',
   uiScale: 100,
   density: 'comfortable',
