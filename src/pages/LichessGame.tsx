@@ -2,6 +2,7 @@
 // und keinen Eröffnungsbaum – erst nach der Partie wird ausgewertet.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, type Square } from 'chess.js';
+import { openSettings } from '../app/settingsNavigation';
 import Board from '../components/Board';
 import MoveStrip from '../components/MoveStrip';
 import { Captured } from '../components/ui';
@@ -9,8 +10,8 @@ import { Button, Dialog, EmptyState, Icon, IconButton, Page, PageHeader, Spinner
 import { START_FEN, opposite, type Color } from '../lib/chess';
 import { moveSound, playSound } from '../lib/sound';
 import { useStore } from '../lib/store';
-import { useBoardLayout } from '../lib/useBoardLayout';
-import { FINISHED_STATUS, STATUS_LABEL, lichessApi, normalizeCastling, useLichess } from '../lib/lichess';
+import { isEditableTarget, useBoardLayout } from '../lib/useBoardLayout';
+import { FINISHED_STATUS, STATUS_LABEL, finishGame, lichessApi, normalizeCastling, rememberGame, useLichess, type Speed } from '../lib/lichess';
 import { lichessGameToCandidate } from '../lib/importGames';
 import { reviewAndStore } from '../lib/autoReview';
 import { checkRepertoire } from '../lib/repertoireCheck';
@@ -44,7 +45,7 @@ interface GameState {
 interface GameFull {
   id: string;
   clock?: { initial: number; increment: number } | null;
-  speed: string;
+  speed: Speed;
   perf?: { name?: string };
   rated: boolean;
   createdAt: number;
@@ -239,12 +240,51 @@ export default function LichessGame({ id }: { id: string }) {
   const over = FINISHED_STATUS.has(status);
   const turn: Color = liveFen.split(' ')[1] === 'b' ? 'black' : 'white';
   const myTurn = !!myColor && turn === myColor && !over;
-  const shownPly = viewPly ?? fens.length - 1;
-  const shownFen = viewPly === null ? liveFen : fens[viewPly];
-  const shownLast = viewPly === null ? liveLast : lasts[viewPly];
+  // null folgt der Live-Stellung. Nach einer Rücknahme kann die besuchte
+  // Stellung entfallen, auch während der eigene Zug noch bestätigt wird.
+  const lastPly = liveSans.length;
+  const shownPly = Math.min(viewPly ?? lastPly, lastPly);
+  const isLive = shownPly === lastPly;
+  if (isLive && viewPly !== null) setViewPly(null);
+  const shownFen = isLive ? liveFen : fens[shownPly];
+  const shownLast = isLive ? liveLast : lasts[shownPly];
+
+  const selectPly = useCallback((ply: number) => {
+    setViewPly(ply >= lastPly ? null : Math.max(0, ply));
+  }, [lastPly]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (!lastPly || isEditableTarget(event.target) || document.querySelector('[role="dialog"], [role="menu"]')) return;
+      switch (event.key) {
+        case 'ArrowLeft': selectPly(shownPly - 1); break;
+        case 'ArrowRight': selectPly(shownPly + 1); break;
+        case 'ArrowUp': selectPly(0); break;
+        case 'ArrowDown': selectPly(lastPly); break;
+        default: return;
+      }
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lastPly, selectPly, shownPly]);
   const correspondence = full?.speed === 'correspondence';
   const opp = myColor ? full?.[opposite(myColor)] : undefined;
   const oppColor: Color | null = myColor ? opposite(myColor) : null;
+
+  useEffect(() => {
+    if (!full || !myColor) return;
+    if (over) finishGame(id);
+    else rememberGame({
+      gameId: id,
+      color: myColor,
+      speed: full.speed,
+      rated: full.rated,
+      opponent: { username: opp?.name, rating: opp?.rating, ai: opp?.aiLevel },
+      isMyTurn: myTurn,
+    });
+  }, [full, id, myColor, myTurn, opp, over]);
 
   // Uhr lokal weiterlaufen lassen
   const clockRunning = !!full?.clock && !over && moves.length >= 2;
@@ -274,7 +314,6 @@ export default function LichessGame({ id }: { id: string }) {
         moveSound(san);
         if (announce) speak(spokenChess(san));
       }
-      setViewPly(null);
     }
     prevPlies.current = n;
   }, [sans, myColor, announce, startFen]);
@@ -290,7 +329,7 @@ export default function LichessGame({ id }: { id: string }) {
   // ---------- Züge ----------
   const sendMove = useCallback(
     (from: string, to: string, promotion?: string) => {
-      if (!myTurn || pending || viewPly !== null) return false;
+      if (!myTurn || pending || !isLive) return false;
       const c = new Chess(liveFen);
       let m;
       try {
@@ -308,11 +347,15 @@ export default function LichessGame({ id }: { id: string }) {
       });
       return true;
     },
-    [myTurn, pending, viewPly, liveFen, id],
+    [myTurn, pending, isLive, liveFen, id],
   );
 
   const tryTextMove = useCallback(
     (inputs: string[]) => {
+      if (!isLive) {
+        toast({ icon: 'clock', title: 'Zum Ziehen zuerst zur Live-Stellung zurückkehren' });
+        return false;
+      }
       if (!myTurn) {
         if (announce) speak('Du bist nicht am Zug.');
         toast({ icon: 'clock', title: 'Du bist nicht am Zug' });
@@ -333,7 +376,7 @@ export default function LichessGame({ id }: { id: string }) {
       toast({ icon: 'info', title: 'Zug nicht erkannt', text: inputs[0] });
       return false;
     },
-    [myTurn, liveFen, sendMove, announce],
+    [isLive, myTurn, liveFen, sendMove, announce],
   );
 
   const dictation = useMoveDictation((alts) => void tryTextMove(alts));
@@ -538,7 +581,7 @@ export default function LichessGame({ id }: { id: string }) {
               }}
             >
               <input className="input grow" placeholder="Zug, z. B. Sf3 oder e4" value={moveText} onChange={(e) => setMoveText(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-              <Button size="sm" type="submit" disabled={!moveText.trim() || !myTurn}>
+              <Button size="sm" type="submit" disabled={!moveText.trim() || !myTurn || !isLive}>
                 Ziehen
               </Button>
               {speechInputSupported() && (
@@ -594,7 +637,7 @@ export default function LichessGame({ id }: { id: string }) {
   );
 
   return (
-    <Page width="wide" className="sa-board-page">
+    <Page width="wide" className="sa-board-page sa-lichess-board">
       {/* Kompakte mobile Kopfzeile (< 1024 px) */}
       <header className="sa-mobile-topbar">
         <IconButton icon="left" size="sm" label="Zurück" onClick={() => back('/lichess')} />
@@ -608,6 +651,7 @@ export default function LichessGame({ id }: { id: string }) {
           {over && <span className="badge is-accent">{resultTitle}</span>}
         </div>
         <div className="sa-mobile-top-actions">
+          <IconButton icon="settings" size="sm" label="Einstellungen" aria-haspopup="dialog" onClick={openSettings} />
           <IconButton icon="more" size="sm" label="Chat und Optionen" onClick={() => setToolsOpen(true)} />
         </div>
       </header>
@@ -687,13 +731,14 @@ export default function LichessGame({ id }: { id: string }) {
                 <Board
                   fen={shownFen}
                   orientation={orientation}
-                  movable={!over && myColor && viewPly === null && !pending ? myColor : null}
-                  premovable={!over && !!myColor && viewPly === null}
+                  movable={!over && myColor && isLive && !pending ? myColor : null}
+                  premovable={!over && !!myColor && isLive}
+                  viewOnly={!isLive}
                   lastMove={shownLast}
                   check={new Chess(shownFen).inCheck()}
                   onMove={(f, t, p) => void sendMove(f, t, p)}
                   className={blind && !peek && !over ? 'board-blind' : ''}
-                  onNavigate={(d) => setViewPly(d === 'prev' ? Math.max(0, shownPly - 1) : shownPly + 1 >= fens.length - 1 ? null : shownPly + 1)}
+                  onNavigate={(d) => selectPly(shownPly + (d === 'prev' ? -1 : 1))}
                 />
               </div>
             </div>
@@ -715,9 +760,8 @@ export default function LichessGame({ id }: { id: string }) {
             <MoveStrip
               startFen={startFen}
               sans={liveSans}
-              shown={viewPly ?? liveSans.length}
-              onSelect={(i) => setViewPly(i >= fens.length - 1 ? null : Math.max(0, i))}
-              arrows={false}
+              shown={shownPly}
+              onSelect={selectPly}
             />
           )}
 
@@ -928,7 +972,7 @@ export default function LichessGame({ id }: { id: string }) {
                   }}
                 >
                   <input className="input grow" placeholder="Zug, z. B. Sf3 oder e4" value={moveText} onChange={(e) => setMoveText(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-                  <Button size="sm" type="submit" disabled={!moveText.trim() || !myTurn}>
+                  <Button size="sm" type="submit" disabled={!moveText.trim() || !myTurn || !isLive}>
                     Ziehen
                   </Button>
                   {speechInputSupported() && (

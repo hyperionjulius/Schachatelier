@@ -16,14 +16,17 @@ import {
   type MenuEntry,
 } from './design/react/index.ts';
 import { appearanceStore } from './app/appearance.ts';
+import { openSettings, useSettingsOverlay } from './app/settingsNavigation';
 import { MOBILE_TABS, SIDEBAR_GROUPS } from './app/navigation.ts';
 import { KEEP_ALIVE_ROUTES, resolveRoute, routeTitle } from './app/routes.tsx';
 import GameSetupModal from './components/GameSetupModal';
+import RunningGames from './components/RunningGames';
 import { applyBoardAppearance } from './lib/appearance';
 import { playSound } from './lib/sound';
 import { useEngineStatus } from './lib/engine';
 import { toggleZenLayout } from './lib/useBoardLayout';
 import {
+  acceptChallenge,
   onLichessEvent,
   startLichess,
   syncLichess,
@@ -71,8 +74,6 @@ function BrandLogo() {
 }
 
 function FairPlayLock() {
-  const games = useLichess((s) => s.live.games);
-  const g = games.find((x) => x.speed !== 'correspondence') ?? games[0];
   return (
     <Page width="narrow">
       <div className="card">
@@ -80,13 +81,6 @@ function FairPlayLock() {
           icon="lock"
           title="Fair-Play-Sperre"
           text="Du spielst gerade eine Partie auf Lichess. Bis sie vorbei ist, sind Engine, Tutor, Eröffnungsbaum und Training gesperrt – Lichess verbietet jede Hilfe von außen."
-          action={
-            g ? (
-              <Button variant="primary" size="lg" icon="play" onClick={() => navigate(`/lichess/game/${g.gameId}`)}>
-                Zurück zur Partie
-              </Button>
-            ) : undefined
-          }
         />
       </div>
     </Page>
@@ -105,7 +99,8 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 export default function App() {
   appearanceStore.useApplyAppearance();
-  const { path, url } = useRoute();
+  const route = useRoute();
+  const overlay = useSettingsOverlay();
   const boardTheme = useStore((s) => s.settings.boardTheme);
   const pieceSet = useStore((s) => s.settings.pieceSet);
   const engineStatus = useEngineStatus();
@@ -113,12 +108,14 @@ export default function App() {
   const [setupOpen, setSetupOpen] = useState(false);
   const [incoming, setIncoming] = useState<ChallengeInfo | null>(null);
 
-  const resolved = useMemo(() => resolveRoute(path), [path]);
-  const redirectTarget = resolved?.route.redirect;
+  const target = useMemo(() => resolveRoute(route.path), [route.path]);
+  const redirectTarget = target?.route.redirect;
+  const directSettings = target?.route.isSettings;
+  const isSettings = directSettings || overlay !== null;
+  const path = directSettings ? '/' : route.path;
+  const resolved = directSettings ? resolveRoute('/') : target;
   const isKeepAlive = Boolean(resolved?.route.keepAlive && KEEP_ALIVE_NODES[path]);
-  const isSettings = Boolean(resolved?.route.isSettings);
   const locked = fairPlayLock && !resolved?.route.allowDuringLock;
-  const isSessionRoute = Boolean(resolved && !redirectTarget && !isKeepAlive && !isSettings);
 
   // Weiterleitungen (z. B. /settings → /einstellungen)
   useEffect(() => {
@@ -143,16 +140,6 @@ export default function App() {
     return () => (idle ? window.cancelIdleCallback(id) : clearTimeout(id));
   }, [mounted]);
 
-  // Laufende Sitzung (z. B. Partie, Eröffnungstraining, Analyse) NUR beim Besuch der Einstellungen erhalten;
-  // beim Wechsel auf andere Seiten sauber entladen, damit Timer, Listener und Fokus-Styles enden.
-  const [preserved, setPreserved] = useState<{ url: string; node: ReactNode } | null>(() =>
-    isSessionRoute && resolved ? { url, node: resolved.route.render(resolved.params) } : null,
-  );
-  if (isSessionRoute && !locked && resolved && preserved?.url !== url) {
-    setPreserved({ url, node: resolved.route.render(resolved.params) });
-  } else if (!isSessionRoute && !isSettings && preserved !== null) {
-    setPreserved(null);
-  }
 
   // Dokumenttitel aktuell halten
   useEffect(() => {
@@ -209,9 +196,9 @@ export default function App() {
       const myId = useLichess.getState().account?.id?.toLowerCase();
       const isIn = c?.direction === 'in' || (!c?.direction && Boolean(myId && c?.challenger?.id?.toLowerCase() !== myId));
       if (!c || !isIn || c.status !== 'created') return;
-      setIncoming(c);
       if (seenChallenges.has(c.id)) return;
       seenChallenges.add(c.id);
+      setIncoming(c);
       playSound('notify');
       const who = c.challenger?.name ?? 'Ein Spieler';
       const detail = `${tcLabel(c.timeControl)}${c.rated ? ' · gewertet' : ''}`;
@@ -328,18 +315,9 @@ export default function App() {
     return out;
   }, []);
 
-  const toggleSettings = () => {
-    if (isSettings) {
-      if (preserved?.url) navigate(preserved.url);
-      else back('/');
-    } else {
-      navigate('/einstellungen');
-    }
-  };
-
   return (
     <>
-      <div className="app-shell sa-top-shell" data-focus={isFocus ? '' : undefined}>
+      <div className="app-shell sa-top-shell" data-focus={isFocus ? '' : undefined} inert={isSettings}>
         <header className="sa-topbar">
           <a className="sa-topbar-brand" {...linkProps('/')}>
             <span className="app-brand-logo" aria-hidden="true">
@@ -375,6 +353,7 @@ export default function App() {
           </nav>
 
           <div className="sa-topbar-actions">
+            <RunningGames path={path} />
             <span className="sa-topbar-status" title={statusText} aria-label={statusText}>
               <span className={statusDotClass} aria-hidden="true" />
             </span>
@@ -391,9 +370,9 @@ export default function App() {
             <IconButton
               icon="settings"
               size="sm"
-              label={isSettings ? 'Einstellungen schließen' : 'Einstellungen'}
-              aria-pressed={isSettings}
-              onClick={toggleSettings}
+              label="Einstellungen"
+              aria-haspopup="dialog"
+              onClick={openSettings}
             />
           </div>
         </header>
@@ -411,23 +390,8 @@ export default function App() {
           ) : null,
         )}
 
-        {preserved ? (
-          <div
-            key={preserved.url}
-            className={isSessionRoute && !locked && preserved.url === url ? undefined : 'tab-hidden'}
-            aria-hidden={isSessionRoute && !locked && preserved.url === url ? undefined : true}
-            inert={!(isSessionRoute && !locked && preserved.url === url)}
-          >
-            {preserved.node}
-          </div>
-        ) : null}
-
-        {isSettings && !locked ? (
-          <Settings
-            sectionId={resolved?.params.bereich}
-            returnUrl={preserved?.url ?? null}
-            returnLabel={preserved ? routeTitle(preserved.url.split('?')[0]) : undefined}
-          />
+        {resolved && !isKeepAlive && !redirectTarget && !locked ? (
+          <div key={route.url}>{resolved.route.render(resolved.params)}</div>
         ) : null}
 
         {locked ? <FairPlayLock /> : null}
@@ -466,10 +430,11 @@ export default function App() {
         </nav>
       </div>
 
+      {isSettings ? <Settings sectionId={directSettings ? target.params.bereich : overlay || undefined} /> : null}
       {setupOpen ? <GameSetupModal open={setupOpen} onClose={() => setSetupOpen(false)} /> : null}
 
       <Dialog
-        open={Boolean(incoming)}
+        open={Boolean(incoming) && !isSettings}
         onClose={() => setIncoming(null)}
         title="Herausforderung auf Lichess"
         actions={
@@ -494,17 +459,12 @@ export default function App() {
                 onClick={() => {
                   const c = incoming;
                   setIncoming(null);
-                  void fetch(`/api/lichess/challenge/${c.id}/accept`, { method: 'POST' })
-                    .then(async (r) => {
-                      if (!r.ok) {
-                        const d = (await r.json().catch(() => null)) as { error?: string } | null;
-                        toast({ icon: 'alert', tone: 'danger', title: 'Annehmen fehlgeschlagen', text: d?.error });
-                        return;
-                      }
+                  void acceptChallenge(c)
+                    .then((gameId) => {
                       toast({ icon: 'play', title: 'Herausforderung angenommen', text: `Partie gegen ${c.challenger.name} startet …` });
-                      navigate(`/lichess/game/${c.id}`);
+                      navigate(`/lichess/game/${gameId}`);
                     })
-                    .catch(() => toast({ icon: 'alert', tone: 'danger', title: 'Annehmen fehlgeschlagen' }));
+                    .catch((e: Error) => toast({ icon: 'alert', tone: 'danger', title: 'Annehmen fehlgeschlagen', text: e.message }));
                 }}
               >
                 Annehmen

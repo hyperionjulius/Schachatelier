@@ -2,6 +2,7 @@
 // Der Lichess-Token bleibt auf dem Homeserver – der Browser spricht nur mit /api/lichess/…
 import { create } from 'zustand';
 import { setEngineLock } from './engine';
+import { PlayingGames } from './playingGames';
 
 export type Speed = 'ultraBullet' | 'bullet' | 'blitz' | 'rapid' | 'classical' | 'correspondence';
 
@@ -27,7 +28,7 @@ export interface LichessAccount {
 export interface LiveGameInfo {
   gameId: string;
   fullId?: string;
-  color: 'white' | 'black';
+  color?: 'white' | 'black';
   fen?: string;
   lastMove?: string;
   isMyTurn?: boolean;
@@ -139,9 +140,19 @@ async function api<T = Record<string, unknown>>(path: string, init: { method?: s
   return data as T;
 }
 
+let playing = new PlayingGames(EMPTY_LIVE);
+
 export async function refreshLichessStatus(fresh = false): Promise<void> {
+  const prior = useLichess.getState();
   try {
     const d = await api<StatusResponse>(`/api/lichess/status${fresh ? '?fresh=1' : ''}`);
+    const current = useLichess.getState();
+    if (prior.account?.id !== current.account?.id) return;
+    if (!d.configured || d.valid === false || d.account?.id !== current.account?.id) {
+      closeEvents();
+    }
+    // Ein während des Abrufs eingetroffenes Live-Ereignis hat Vorrang.
+    const live = prior.live !== current.live ? current.live : playing.update(d.live ?? EMPTY_LIVE);
     useLichess.setState({
       phase: d.configured ? 'on' : 'off',
       account: d.account ?? null,
@@ -149,7 +160,7 @@ export async function refreshLichessStatus(fresh = false): Promise<void> {
       error: d.error ?? null,
       missingScopes: d.missingScopes ?? [],
       meta: d.meta ?? null,
-      live: d.live ?? EMPTY_LIVE,
+      live,
     });
   } catch {
     useLichess.setState({ phase: 'offline' });
@@ -182,7 +193,7 @@ export const lichessApi = {
   seek: (o: { time?: number; increment?: number; days?: number; rated: boolean; color?: string; ratingRange?: string }) => api<{ ok: boolean; correspondence?: boolean }>('/api/lichess/seek', { body: o }),
   cancelSeek: () => api('/api/lichess/seek', { method: 'DELETE' }),
   challenge: (o: { username: string; time?: number; increment?: number; days?: number; rated: boolean; color: string }) => api<{ ok: boolean; challenge?: ChallengeInfo }>('/api/lichess/challenge', { body: o }),
-  challengeAction: (id: string, action: 'accept' | 'decline' | 'cancel') => api(`/api/lichess/challenge/${id}/${action}`, { body: {} }),
+  challengeAction: (id: string, action: 'accept' | 'decline' | 'cancel') => api<{ ok: boolean; gameId?: string }>(`/api/lichess/challenge/${id}/${action}`, { body: {} }),
   move: (gameId: string, uci: string) => api(`/api/lichess/game/${gameId}/move`, { body: { uci } }),
   action: (gameId: string, action: 'resign' | 'abort' | 'claim-victory' | 'claim-draw') => api(`/api/lichess/game/${gameId}/${action}`, { body: {} }),
   draw: (gameId: string, accept: boolean) => api(`/api/lichess/game/${gameId}/draw`, { body: { accept } }),
@@ -219,6 +230,47 @@ export interface LichessExportGame {
 }
 
 // ---------- Live-Ereignisse ----------
+export async function acceptChallenge(challenge: ChallengeInfo) {
+  const session = playing;
+  session.accepting.add(challenge.id);
+  try {
+    const result = await lichessApi.challengeAction(challenge.id, 'accept');
+    if (session !== playing) throw new Error('Das Lichess-Konto hat sich geändert.');
+    const gameId = result.gameId || challenge.id;
+    if (!useLichess.getState().live.games.some((game) => game.gameId === gameId)) {
+      rememberGame({
+        gameId,
+        speed: challenge.speed,
+        rated: challenge.rated,
+        opponent: { ...challenge.challenger, username: challenge.challenger.name },
+      });
+    }
+    return gameId;
+  } finally {
+    session.accepting.delete(challenge.id);
+  }
+}
+
+export function rememberGame(game: LiveGameInfo) {
+  playing.remember(game);
+  useLichess.setState({ live: playing.snapshot() });
+}
+
+export function finishGame(id: string) {
+  playing.finish(id);
+  useLichess.setState({ live: playing.snapshot() });
+}
+
+async function recoverGames() {
+  const session = playing;
+  try {
+    await session.recover(async () => (await lichessApi.playing()).nowPlaying);
+    if (session === playing) useLichess.setState({ live: session.snapshot() });
+  } catch {
+    // Der Kontostream und bereits geöffnete Partien bleiben nutzbar.
+  }
+}
+
 type Listener = (event: string, data: unknown) => void;
 const listeners = new Set<Listener>();
 let source: EventSource | null = null;
@@ -240,16 +292,34 @@ function openEvents() {
   const es = new EventSource('/api/lichess/events');
   source = es;
   const handle = (name: string) => (e: MessageEvent) => {
+    if (source !== es) return;
     let data: unknown = null;
     try {
       data = JSON.parse(e.data);
     } catch {
       return;
     }
-    if (name === 'status') useLichess.setState({ live: data as LiveSnapshot });
+    if (name === 'status') {
+      const status = data as LiveSnapshot;
+      const connected = useLichess.getState().live.connected;
+      useLichess.setState({ live: playing.update(status) });
+      if (!connected && status.connected) void recoverGames();
+    } else if (name === 'gameStart' || name === 'gameFinish') {
+      const { game } = data as { game: LiveGameInfo };
+      if (!game?.gameId) return;
+      if (name === 'gameFinish') finishGame(game.gameId);
+      else {
+        const known = playing.accepting.has(game.gameId) || useLichess.getState().live.games.some((g) => g.gameId === game.gameId);
+        rememberGame(game);
+        if (known) return; // Das Brett wurde bereits geöffnet, keinen Tabwechsel erzwingen.
+      }
+    }
     emit(name, data);
   };
   for (const n of ['status', 'gameStart', 'gameFinish', 'challenge', 'challengeCanceled', 'challengeDeclined']) es.addEventListener(n, handle(n) as EventListener);
+  es.onopen = () => {
+    if (source === es && useLichess.getState().live.connected) void recoverGames();
+  };
   es.onerror = () => {
     // Der Browser verbindet selbst neu; ist der Server ganz weg, Status neu prüfen
     if (es.readyState === EventSource.CLOSED) {
@@ -263,6 +333,7 @@ function openEvents() {
 function closeEvents() {
   source?.close();
   source = null;
+  playing = new PlayingGames(EMPTY_LIVE);
   useLichess.setState({ live: EMPTY_LIVE });
 }
 
@@ -271,7 +342,7 @@ export async function syncLichess(fresh = false) {
   await refreshLichessStatus(fresh);
   const s = useLichess.getState();
   if (s.phase === 'on' && s.valid !== false) openEvents();
-  else closeEvents();
+  else if (s.phase !== 'offline') closeEvents();
 }
 
 /** Einmalig beim App-Start */

@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Button, Dialog, Icon, IconButton, Page, PageHeader, Seg, Spinner, Switch, navigate, toast, useRoute } from '../design/react/index.ts';
 import { LichessConnectCard, LichessRatingChart, LichessRatings } from '../components/LichessConnect';
 import { LICHESS_USERNAME, useStore } from '../lib/store';
-import { PERF_LABEL, lichessApi, speedOf, syncLichess, tcLabel, useLichess, type ChallengeInfo, type LiveGameInfo } from '../lib/lichess';
+import { PERF_LABEL, acceptChallenge, lichessApi, speedOf, syncLichess, tcLabel, useLichess, type ChallengeInfo, type LiveGameInfo } from '../lib/lichess';
 import { fetchLichess } from '../lib/importGames';
 
 let autoImported = false;
@@ -314,12 +314,12 @@ function ChallengeRow({ c }: { c: ChallengeInfo }) {
   const [busy, setBusy] = useState(false);
   const act = (a: 'accept' | 'decline' | 'cancel') => {
     setBusy(true);
-    return lichessApi
-      .challengeAction(c.id, a)
-      .then(() => {
-        if (a === 'accept') {
+    const action = a === 'accept' ? acceptChallenge(c) : lichessApi.challengeAction(c.id, a).then(() => null);
+    return action
+      .then((gameId) => {
+        if (gameId) {
           toast({ icon: 'play', title: 'Herausforderung angenommen', text: other?.name ? `Partie gegen ${other.name} startet …` : 'Partie startet …' });
-          navigate(`/lichess/game/${c.id}`);
+          navigate(`/lichess/game/${gameId}`);
         } else if (a === 'decline') {
           toast({ icon: 'checkCircle', title: 'Abgelehnt' });
         }
@@ -476,7 +476,7 @@ export default function LichessHub() {
           )}
 
           <div className="split split-aside">
-            <div className="col" style={{ gap: 16 }}>
+            <div className="col sa-min-0" style={{ gap: 16 }}>
               {live.games.length > 0 && (
                 <div>
                   <div className="section-title">
@@ -485,16 +485,18 @@ export default function LichessHub() {
                   <div className="col" style={{ gap: 8 }}>
                     {live.games.map((g) => (
                       <div key={g.gameId} className="line-item" onClick={() => navigate(`/lichess/game/${g.gameId}`)}>
-                        <div className={`status ${g.color === 'white' ? 'sa-side-w' : 'sa-side-b'}`}>
-                          {g.color === 'white' ? '♔' : '♚'}
-                        </div>
+                        {g.color ? (
+                          <div className={`status ${g.color === 'white' ? 'sa-side-w' : 'sa-side-b'}`}>
+                            {g.color === 'white' ? '♔' : '♚'}
+                          </div>
+                        ) : <Icon name="clock" size={16} />}
                         <div className="grow sa-min-0">
                           <div className="sa-semibold">gegen {opponentLabel(g)}</div>
                           <div className="tiny dim">
                             {PERF_LABEL[g.speed ?? ''] ?? g.speed} · {g.rated ? 'gewertet' : 'ungewertet'}
                           </div>
                         </div>
-                        {g.isMyTurn ? <span className="badge is-success">Du bist am Zug</span> : <span className="badge">Gegner am Zug</span>}
+                        {g.isMyTurn != null && (g.isMyTurn ? <span className="badge is-success">Du bist am Zug</span> : <span className="badge">Gegner am Zug</span>)}
                         <Icon name="play" size={16} style={{ color: 'var(--accent)' }} />
                       </div>
                     ))}
@@ -518,13 +520,13 @@ export default function LichessHub() {
               <FriendsPanel onChallenge={live.seek ? undefined : prepareChallenge} />
 
               <div className="card">
-                <div className="spread wrap" style={{ gap: 10, marginBottom: 12 }}>
-                  <div className="row" style={{ gap: 10 }}>
+                <div className="spread cluster" style={{ gap: 10, marginBottom: 12 }}>
+                  <div className="row sa-min-0" style={{ gap: 10 }}>
                     <div className="avatar lg sa-avatar-neutral">
                       <Icon name="user" size={20} />
                     </div>
-                    <div>
-                      <h2 className="sa-lichess-user">
+                    <div className="sa-min-0">
+                      <h2 className="sa-lichess-user sa-ellipsis">
                         {account.title ? <span className="sa-text-warn">{account.title} </span> : null}
                         {account.username}
                       </h2>
@@ -576,7 +578,7 @@ export default function LichessHub() {
                 </div>
               </div>
             </div>
-            <div className="sticky-card" tabIndex={-1} ref={playPanel}>
+            <div className="sticky-card sa-min-0" tabIndex={-1} ref={playPanel}>
               <PlayPanel opponent={opponent} setOpponent={setOpponent} />
             </div>
           </div>

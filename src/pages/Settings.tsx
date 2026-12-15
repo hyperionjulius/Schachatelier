@@ -7,16 +7,17 @@ import {
   Seg,
   SettingRow,
   SettingsGroup,
-  SettingsPage,
+  SettingsLayout,
+  IconButton,
   Switch,
-  navigate,
   toast,
   type SettingsSection,
 } from '../design/react/index.ts';
 import { appearanceStore } from '../app/appearance.ts';
+import { closeSettings, leaveSettings, selectSettingsSection } from '../app/settingsNavigation';
 import { BOARD_THEMES, PIECE_SETS, boardPreviewBg, pieceUrl } from '../lib/appearance';
 import { formatSan, type Notation } from '../lib/chess';
-import { syncLichess, useLichess } from '../lib/lichess';
+import { useLichess } from '../lib/lichess';
 import { snapshot, useStore } from '../lib/store';
 import { deviceName, listBackups, restoreBackup, setSyncEnabled, syncNow, useSync, type BackupInfo } from '../lib/sync';
 
@@ -95,13 +96,11 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   },
 ];
 
-export interface SettingsProps {
-  sectionId?: string;
-  returnUrl?: string | null;
-  returnLabel?: string;
-}
-
-export default function Settings({ sectionId, returnUrl, returnLabel }: SettingsProps) {
+export default function Settings({ sectionId }: { sectionId?: string }) {
+  const section = SETTINGS_SECTIONS.find((entry) => entry.id === sectionId);
+  const id = section?.id ?? SETTINGS_SECTIONS[0].id;
+  const content = useRef<HTMLDivElement>(null);
+  const timedGame = useLichess((s) => s.live.lock);
   const settings = useStore((s) => s.settings);
   const profile = useStore((s) => s.profile);
   const set = useStore((s) => s.setSettings);
@@ -133,8 +132,22 @@ export default function Settings({ sectionId, returnUrl, returnLabel }: Settings
         }
       })
       .catch(() => {});
-    void syncLichess(true);
   }, []);
+
+  useEffect(() => {
+    // Tastenkürzel des sichtbaren, aber inaktiven Bretts nicht auslösen.
+    const isolate = (event: KeyboardEvent) => event.stopPropagation();
+    document.addEventListener('keydown', isolate);
+    return () => document.removeEventListener('keydown', isolate);
+  }, []);
+
+  useEffect(() => {
+    const body = content.current?.parentElement;
+    if (body) body.scrollTop = 0;
+    if (window.matchMedia?.('(max-width: 1023.98px)').matches) {
+      content.current?.closest<HTMLElement>('.dialog')?.focus({ preventScroll: true });
+    }
+  }, [sectionId]);
 
   const loadBackups = async () => {
     setBackups([]);
@@ -169,25 +182,37 @@ export default function Settings({ sectionId, returnUrl, returnLabel }: Settings
 
   return (
     <>
-      <SettingsPage
-        sections={SETTINGS_SECTIONS}
-        active={sectionId}
-        subtitle="Deine Daten bleiben in deinem Browser und auf deinem eigenen Server."
-        renderSection={(id) => (
+      <Dialog
+        open
+        className="sa-settings-dialog"
+        width={980}
+        onClose={() => {
+          if (!restore && !confirmReset) closeSettings();
+        }}
+        title={
           <>
-            {returnUrl ? (
-              <div className="notice sa-settings-return">
-                <Icon name="info" size={20} />
-                <div className="notice-body">
-                  <div className="notice-title">Laufende Sitzung pausiert</div>
-                  <div>Du kannst jederzeit nahtlos zurückkehren.</div>
-                </div>
-                <Button size="sm" variant="secondary" icon="left" onClick={() => navigate(returnUrl)}>
-                  {returnLabel ? `Zurück zu ${returnLabel}` : 'Zurück'}
-                </Button>
-              </div>
-            ) : null}
-
+            {section && (
+              <span className="only-mobile">
+                <IconButton icon="left" label="Alle Einstellungen" size="sm" onClick={() => selectSettingsSection('')} />
+                {section.label}
+              </span>
+            )}
+            <span className={section ? 'only-desktop' : undefined}>Einstellungen</span>
+            {timedGame && <span className="sa-settings-clock"><Icon name="clock" size={16} /> Uhr läuft</span>}
+          </>
+        }
+      >
+        <div
+          ref={content}
+          onClickCapture={(event) => {
+            if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            const link = (event.target as Element).closest<HTMLAnchorElement>('.settings-nav a');
+            if (!link) return;
+            event.preventDefault();
+            selectSettingsSection(link.pathname.split('/').pop() ?? '');
+          }}
+        >
+          <SettingsLayout sections={SETTINGS_SECTIONS} active={section?.id} fallback={id}>
             {id === 'darstellung' ? <AppearanceSettings store={appearanceStore} /> : null}
 
             {id === 'schachbrett' ? (
@@ -353,7 +378,7 @@ export default function Settings({ sectionId, returnUrl, returnLabel }: Settings
                     label="Einstufung wiederholen"
                     description="Bestimmt deine Taktikwertung in 10 Aufgaben neu."
                     control={
-                      <Button size="sm" icon="target" onClick={() => navigate('/onboarding')}>
+                      <Button size="sm" icon="target" onClick={() => leaveSettings('/onboarding')}>
                         Einstufungstest
                       </Button>
                     }
@@ -436,7 +461,7 @@ export default function Settings({ sectionId, returnUrl, returnLabel }: Settings
                         size="sm"
                         icon="globe"
                         disabled={lichessPhase === 'offline'}
-                        onClick={() => navigate('/lichess')}
+                        onClick={() => leaveSettings('/lichess')}
                       >
                         {lichessPhase === 'on' && lichessValid !== false ? 'Lichess öffnen' : 'Verbinden'}
                       </Button>
@@ -641,7 +666,8 @@ export default function Settings({ sectionId, returnUrl, returnLabel }: Settings
                   <SettingRow label="Lösung zeigen" description="Deckt die Lösung in Taktikaufgaben auf." control={<kbd className="badge">S</kbd>} />
                   <SettingRow label="Linie neu starten" description="Startet die aktuelle Variante im Eröffnungstrainer neu." control={<kbd className="badge">R</kbd>} />
                   <SettingRow label="Brett drehen" description="Kehrt die Brettansicht in der Analyse um." control={<kbd className="badge">F</kbd>} />
-                  <SettingRow label="Züge blättern" description="Vorheriger oder nächster Zug in Analyse, Review und Aufgaben." control={<kbd className="badge">← / →</kbd>} />
+                  <SettingRow label="Züge blättern" description="Einen Halbzug zurück oder vor in Lichess-Partie, Analyse, Review und Aufgaben." control={<kbd className="badge">← / →</kbd>} />
+                  <SettingRow label="Lichess-Partie" description="Zur Ausgangsstellung oder zurück zur Live-Stellung." control={<kbd className="badge">↑ / ↓</kbd>} />
                 </SettingsGroup>
 
                 <SettingsGroup title="Lizenzen und Quellen">
@@ -655,9 +681,9 @@ export default function Settings({ sectionId, returnUrl, returnLabel }: Settings
                 </SettingsGroup>
               </>
             ) : null}
-          </>
-        )}
-      />
+          </SettingsLayout>
+        </div>
+      </Dialog>
 
       <Dialog
         open={Boolean(restore)}
@@ -708,7 +734,7 @@ export default function Settings({ sectionId, returnUrl, returnLabel }: Settings
               onClick={() => {
                 useStore.getState().reset();
                 setConfirmReset(false);
-                navigate('/', { replace: true });
+                leaveSettings('/');
               }}
             >
               Löschen

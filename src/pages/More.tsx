@@ -1,4 +1,5 @@
-import { Icon, IconButton, Page, PageHeader, linkProps, navigate } from '../design/react/index.ts';
+import { Icon, IconButton, Page, PageHeader, linkProps } from '../design/react/index.ts';
+import { openSettings } from '../app/settingsNavigation';
 import { HUB_GROUPS } from '../app/navigation.ts';
 import { useLichess } from '../lib/lichess';
 import { useStore } from '../lib/store';
@@ -26,7 +27,8 @@ export default function More() {
           <IconButton
             icon="settings"
             label="Einstellungen"
-            onClick={() => navigate('/einstellungen')}
+            aria-haspopup="dialog"
+            onClick={openSettings}
           />
         }
       />
