@@ -1,0 +1,390 @@
+/* Automatisch kopiert aus Designregeln/kit (Version 1.0.0) – nicht hier bearbeiten */
+/*
+ * Museion – App-Hülle (Quelle: Designregeln/kit/css/shell.css)
+ *
+ * Eine Hülle für alle Apps:
+ *   < 1024 px  Untere Tab-Leiste (max. 5 Ziele), Unterseiten mit Zurück-Kopfzeile
+ *   ≥ 1024 px  Seitenleiste links (Marke, Hauptziele, App-Bereich, Fuß mit Einstellungen)
+ * Optional eine „Dock“-Leiste (z. B. Mini-Player), die über der Tab-Leiste bzw. unten im Inhalt sitzt.
+ *
+ * Markup (siehe kit/react/AppShell.tsx):
+ *   <div class="app-shell" data-focus? data-dock?>
+ *     <aside class="app-sidebar">…</aside>
+ *     <main class="app-main"><div class="page">…</div></main>
+ *     <div class="app-dock">…</div>
+ *     <nav class="app-tabbar">…</nav>
+ *   </div>
+ * Nicht in der App bearbeiten.
+ */
+
+.app-shell {
+  min-height: 100dvh;
+}
+
+.app-main {
+  position: relative;
+  min-width: 0;
+  padding-top: var(--safe-t);
+  padding-bottom: calc(var(--tabbar-h) + var(--dock-h) + var(--safe-b) + var(--space-24));
+}
+.app-shell[data-focus] .app-main {
+  padding-bottom: calc(var(--dock-h) + var(--safe-b) + var(--space-16));
+}
+
+/* ---------- Seiten ---------- */
+
+.page {
+  position: relative;
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: var(--space-16) max(var(--page-pad), var(--safe-r)) 0 max(var(--page-pad), var(--safe-l));
+}
+.page-narrow { max-width: var(--page-narrow); }
+.page-wide { max-width: var(--page-wide); }
+.page-full { max-width: none; }
+
+/* Kopfzeile einer Seite: Hauptseiten mit großem Titel, Unterseiten mit Zurück-Knopf */
+.page-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--header-h);
+  margin-bottom: var(--space-16);
+}
+.page-header .page-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-heavy);
+  overflow-wrap: anywhere;
+}
+.page-header .page-subtitle {
+  color: var(--muted);
+  font-size: var(--fs-label);
+  margin-top: var(--space-4);
+}
+.page-header .page-heading {
+  flex: 1;
+  min-width: 0;
+}
+.page-header .page-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex: none;
+}
+.page-back {
+  margin-left: calc(-1 * var(--space-8));
+}
+
+/* Unterseiten auf dem Handy: klebende, kompakte Kopfzeile bis an den oberen Rand (inkl. Notch) */
+@media (max-width: 1023.98px) {
+  .page-header.is-sub {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-sticky);
+    min-height: calc(var(--header-h) + var(--safe-t));
+    margin: calc(-1 * (var(--space-16) + var(--safe-t))) calc(-1 * max(var(--page-pad), var(--safe-r))) var(--space-16)
+      calc(-1 * max(var(--page-pad), var(--safe-l)));
+    padding: var(--safe-t) max(var(--page-pad), var(--safe-r)) 0 max(calc(var(--page-pad) - var(--space-8)), var(--safe-l));
+    background: color-mix(in srgb, var(--bg) 90%, transparent);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  }
+  .page-header.is-sub .page-title {
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-bold);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .page-header.is-sub .page-subtitle {
+    display: none;
+  }
+  .page-back {
+    margin-left: 0;
+  }
+}
+
+/* Abschnitte innerhalb einer Seite */
+.section {
+  margin-top: var(--section-gap);
+}
+.section:first-child {
+  margin-top: 0;
+}
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-12);
+  margin-bottom: var(--space-12);
+}
+.section-head h2 {
+  font-size: var(--fs-section);
+}
+.section-head .section-link {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-semibold);
+}
+@media (hover: hover) {
+  .section-head .section-link:hover { color: var(--text); }
+}
+
+/* ---------- Seitenleiste (Desktop) ---------- */
+
+.app-sidebar {
+  display: none;
+}
+
+.app-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-4) var(--space-12) var(--space-20);
+  font-family: var(--font-display);
+  font-size: 1.3125rem;
+  font-weight: var(--fw-heavy);
+  letter-spacing: var(--tracking-title);
+  color: var(--text);
+}
+.app-brand-logo {
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+
+.app-sidebar-action {
+  padding: 0 var(--space-4) var(--space-16);
+}
+.app-sidebar-action .btn {
+  width: 100%;
+}
+
+.app-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.app-nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-height: var(--touch);
+  padding: 0 var(--space-12);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+  transition: background-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease);
+}
+.app-nav-item > svg {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+}
+.app-nav-item > .app-nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.app-nav-item > .badge {
+  margin-left: auto;
+}
+@media (hover: hover) {
+  .app-nav-item:hover {
+    color: var(--text);
+    background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+  }
+}
+.app-nav-item[aria-current='page'],
+.app-nav-item.is-active {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.app-nav-item[aria-current='page'] > svg,
+.app-nav-item.is-active > svg {
+  color: var(--accent);
+}
+
+.app-nav-group {
+  margin-top: var(--space-16);
+}
+.app-nav-heading {
+  padding: 0 var(--space-12) var(--space-8);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.app-sidebar-divider {
+  height: 1px;
+  margin: var(--space-12) var(--space-8);
+  background: var(--border);
+}
+
+/* Freier App-Bereich (z. B. Bibliothek in Kalliope, Spezialtraining in Schachatelier) */
+.app-sidebar-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 calc(-1 * var(--space-4));
+  padding: 0 var(--space-4);
+}
+
+.app-sidebar-footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-8);
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--border);
+}
+.app-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-12) var(--space-8);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--muted);
+}
+.status-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--muted);
+}
+/* Zustände wie bei .badge/.notice: is-success · is-warning · is-danger · is-info */
+.status-dot.is-success { background: var(--success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 18%, transparent); }
+.status-dot.is-warning { background: var(--warning); }
+.status-dot.is-danger { background: var(--danger); }
+.status-dot.is-info { background: var(--info); }
+
+/* ---------- Untere Tab-Leiste (Handy/Tablet) ---------- */
+
+.app-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--z-nav);
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  height: calc(var(--tabbar-h) + var(--safe-b));
+  padding: 0 max(var(--space-4), var(--safe-r)) var(--safe-b) max(var(--space-4), var(--safe-l));
+  background: color-mix(in srgb, var(--sidebar) 92%, transparent);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  border-top: 1px solid var(--border);
+}
+.app-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--touch);
+  color: var(--muted);
+  font-size: 0.6875rem;
+  font-weight: var(--fw-semibold);
+  line-height: 1.1;
+}
+.app-tab > svg {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+}
+.app-tab > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-tab[aria-current='page'],
+.app-tab.is-active {
+  color: var(--text);
+}
+.app-tab[aria-current='page'] > svg,
+.app-tab.is-active > svg {
+  color: var(--accent);
+}
+.app-tab:active > svg {
+  transform: scale(0.92);
+}
+.app-shell[data-focus] .app-tabbar {
+  display: none;
+}
+
+/* ---------- Dock (dauerhafte Leiste, z. B. Mini-Player) ---------- */
+
+.app-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--tabbar-h) + var(--safe-b));
+  z-index: var(--z-dock);
+  padding: 0 max(var(--space-8), var(--safe-r)) var(--space-8) max(var(--space-8), var(--safe-l));
+  pointer-events: none;
+}
+.app-dock > * {
+  pointer-events: auto;
+}
+.app-shell[data-focus] .app-dock {
+  bottom: var(--safe-b);
+}
+
+/* ---------- Desktop ---------- */
+
+@media (min-width: 1024px) {
+  .app-shell {
+    display: grid;
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  }
+  .app-sidebar {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-nav);
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    padding: var(--space-24) var(--space-12) var(--space-12);
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
+    overflow: hidden;
+  }
+  .app-tabbar {
+    display: none;
+  }
+  .app-main {
+    padding-top: 0;
+    padding-bottom: calc(var(--dock-h) + var(--space-40));
+  }
+  .app-shell[data-focus] .app-main {
+    padding-bottom: calc(var(--dock-h) + var(--space-24));
+  }
+  .page {
+    padding-top: var(--space-24);
+  }
+  .app-dock,
+  .app-shell[data-focus] .app-dock {
+    left: var(--sidebar-w);
+    bottom: 0;
+    padding: 0 var(--space-16) var(--space-12);
+  }
+}
+
+/* Breite Bildschirme: etwas mehr Luft für die Leiste */
+@media (min-width: 1440px) {
+  :root {
+    --sidebar-w: 280px;
+  }
+}

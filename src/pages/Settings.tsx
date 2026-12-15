@@ -1,228 +1,140 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { syncLichess, useLichess } from '../lib/lichess';
-import Icon from '../components/Icon';
-import { Modal, Seg, Toggle, toast } from '../components/ui';
-import { snapshot, useStore, type Settings as AppSettings } from '../lib/store';
-import { goBack, navigate } from '../lib/router';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
-  ACCENT_THEMES,
-  BOARD_THEMES,
-  DENSITY_LABELS,
-  PIECE_SETS,
-  SCALE_LABELS,
-  UI_FONTS,
-  UI_THEMES,
-  accentTone,
-  boardPreviewBg,
-  pieceUrl,
-  prefersLight,
-  resolveUiTheme,
-  type UiTheme,
-} from '../lib/appearance';
-import { DENSITIES, UI_APPEARANCE_DEFAULTS, UI_SCALES, type RadiusId } from '../lib/types';
-import { formatSan } from '../lib/chess';
+  AppearanceSettings,
+  Button,
+  Dialog,
+  Icon,
+  Seg,
+  SettingRow,
+  SettingsGroup,
+  SettingsPage,
+  Switch,
+  navigate,
+  toast,
+  type SettingsSection,
+} from '../design/react/index.ts';
+import { appearanceStore } from '../app/appearance.ts';
+import { BOARD_THEMES, PIECE_SETS, boardPreviewBg, pieceUrl } from '../lib/appearance';
+import { formatSan, type Notation } from '../lib/chess';
+import { syncLichess, useLichess } from '../lib/lichess';
+import { snapshot, useStore } from '../lib/store';
 import { deviceName, listBackups, restoreBackup, setSyncEnabled, syncNow, useSync, type BackupInfo } from '../lib/sync';
 
-type SettingsTab = 'darstellung' | 'training' | 'tutor' | 'sync' | 'daten';
-
-interface TabMeta {
-  id: SettingsTab;
-  label: string;
-  icon: string;
-}
-
-const TABS: TabMeta[] = [
-  { id: 'darstellung', label: 'Darstellung', icon: 'grid' },
-  { id: 'training', label: 'Training', icon: 'target' },
-  { id: 'tutor', label: 'KI-Tutor & Lichess', icon: 'sparkle' },
-  { id: 'sync', label: 'Sync & Backups', icon: 'repeat' },
-  { id: 'daten', label: 'Daten & Info', icon: 'download' },
+const SETTINGS_SECTIONS: readonly SettingsSection[] = [
+  {
+    id: 'darstellung',
+    label: 'Darstellung',
+    description: 'Farbschema, Akzentfarbe, Schrift und Bewegung',
+    icon: 'palette',
+    keywords: [
+      'Farben',
+      'Farbschema',
+      'Theme',
+      'Hell',
+      'Dunkel',
+      'Erscheinungsbild',
+      'Akzentfarbe',
+      'Schrift',
+      'Textgröße',
+      'Dichte',
+      'Ecken',
+      'Bewegung',
+    ],
+  },
+  {
+    id: 'schachbrett',
+    label: 'Schachbrett',
+    description: 'Brettfarben, Figurenset, Koordinaten und Notation',
+    icon: 'grid',
+    keywords: [
+      'Brett',
+      'Brettfarben',
+      'Figuren',
+      'Figurenset',
+      'Koordinaten',
+      'Mögliche Züge',
+      'Animation',
+      'Notation',
+      'SAN',
+    ],
+  },
+  {
+    id: 'training',
+    label: 'Training',
+    description: 'Name, Tagesziel, Töne und Einstufungstest',
+    icon: 'target',
+    keywords: ['Name', 'Profil', 'Tagesziel', 'XP', 'Töne', 'Sound', 'Lautstärke', 'Einstufung', 'Onboarding'],
+  },
+  {
+    id: 'ki-tutor',
+    label: 'KI-Tutor',
+    description: 'Cloud-Tutor und lokaler Stockfish-Tutor',
+    icon: 'sparkle',
+    keywords: ['KI', 'Tutor', 'Stockfish', 'Cloud', 'OpenAI', 'Lokal'],
+  },
+  {
+    id: 'lichess',
+    label: 'Lichess',
+    description: 'Kontoverbindung und Aufgaben-Wertung',
+    icon: 'globe',
+    keywords: ['Lichess', 'Konto', 'OAuth', 'Token', 'Aufgaben', 'Wertung'],
+  },
+  {
+    id: 'sync',
+    label: 'Sync & Daten',
+    description: 'Geräte-Sync, Backups, Import und Zurücksetzen',
+    icon: 'repeat',
+    keywords: ['Sync', 'Synchronisieren', 'Backup', 'Sicherung', 'Export', 'Import', 'JSON', 'SQLite', 'Zurücksetzen', 'Löschen'],
+  },
+  {
+    id: 'hilfe',
+    label: 'Hilfe & Info',
+    description: 'Tastenkürzel, Version und Lizenzen',
+    icon: 'info',
+    keywords: ['Hilfe', 'Info', 'Version', 'Build', 'Tastenkürzel', 'Lizenzen', 'Stockfish', 'Lichess'],
+  },
 ];
 
-interface SearchItem {
-  id: string;
-  tab: SettingsTab;
-  /** Element-ID (ohne „opt-“), zu der nach dem Öffnen gescrollt wird */
-  anchor?: string;
-  title: string;
-  sub: string;
-  keywords: string;
+export interface SettingsProps {
+  sectionId?: string;
+  returnUrl?: string | null;
+  returnLabel?: string;
 }
 
-const SEARCH_ITEMS: SearchItem[] = [
-  { id: 'ui-theme', tab: 'darstellung', title: 'Theme', sub: 'Oberfläche: Schachatelier, Schiefer, Mitternacht, Tiefwald, Papier, Sand', keywords: 'theme design oberfläche farbschema aussehen schachatelier schiefer mitternacht tiefwald papier sand', anchor: 'ui-theme' },
-  { id: 'ui-mode', tab: 'darstellung', title: 'Hell/Dunkel', sub: 'Heller oder dunkler Modus – oder automatisch wie das Gerät', keywords: 'hell dunkel dark mode light mode nachtmodus tagmodus system automatisch helligkeit', anchor: 'ui-theme' },
-  { id: 'accent', tab: 'darstellung', title: 'Akzentfarbe', sub: 'Salbei, Smaragd, Ozean, Bernstein, Violett oder Koralle', keywords: 'akzent akzentfarbe farbe highlight salbei smaragd ozean bernstein violett koralle grün blau gelb lila rot', anchor: 'accent' },
-  { id: 'font', tab: 'darstellung', title: 'Schriftart', sub: 'DM Sans, Manrope, System oder Editorial Serif', keywords: 'schrift schriftart font typografie dm sans manrope serif system', anchor: 'font' },
-  { id: 'scale', tab: 'darstellung', title: 'Textgröße', sub: 'Schriftgröße der Oberfläche von 92 % bis 115 %', keywords: 'textgröße schriftgröße größe skalierung zoom lesbarkeit groß klein prozent', anchor: 'scale' },
-  { id: 'density', tab: 'darstellung', title: 'Dichte', sub: 'Abstände: Kompakt, Standard oder Luftig', keywords: 'dichte abstände kompakt luftig padding platz layout', anchor: 'density' },
-  { id: 'radius', tab: 'darstellung', title: 'Eckenradius', sub: 'Ecken von Karten und Knöpfen: Scharf, Atelier oder Weich', keywords: 'eckenradius ecken rund abgerundet scharf weich radius', anchor: 'radius' },
-  { id: 'motion', tab: 'darstellung', title: 'Reduzierte Bewegung', sub: 'Übergänge und Animationen der Oberfläche abschalten', keywords: 'reduzierte bewegung animation übergänge barrierefreiheit motion ruhig', anchor: 'motion' },
-  { id: 'appearance-reset', tab: 'darstellung', title: 'Darstellung zurücksetzen', sub: 'Theme, Akzent, Schrift und Layout auf Standard', keywords: 'standard wiederherstellen zurücksetzen darstellung default', anchor: 'appearance-reset' },
-  { id: 'board', tab: 'darstellung', title: 'Brett', sub: 'Farbschema und Oberfläche des Schachbretts', keywords: 'brett schachbrett theme farbe holz grün', anchor: 'board' },
-  { id: 'pieces', tab: 'darstellung', title: 'Figuren', sub: 'Figurenset für Brett und Vorschau', keywords: 'figuren steine set staunton cburnett', anchor: 'pieces' },
-  { id: 'coords', tab: 'darstellung', title: 'Koordinaten anzeigen', sub: 'Linien a–h und Reihen 1–8 am Brettrand', keywords: 'koordinaten felder buchstaben zahlen', anchor: 'coords' },
-  { id: 'dests', tab: 'darstellung', title: 'Mögliche Züge anzeigen', sub: 'Punkte auf erlaubten Zielfeldern', keywords: 'mögliche züge punkte hilfe zielfelder', anchor: 'dests' },
-  { id: 'anim', tab: 'darstellung', title: 'Animation', sub: 'Geschwindigkeit der Figurenbewegung', keywords: 'animation geschwindigkeit schnell langsam aus figuren', anchor: 'anim' },
-  { id: 'notation', tab: 'darstellung', title: 'Notation', sub: 'Figurensymbole, Deutsch oder Englisch', keywords: 'notation san deutsch englisch figuren', anchor: 'notation' },
-  { id: 'name', tab: 'training', title: 'Name', sub: 'Anzeigename auf Startseite und am Brett', keywords: 'name profil spieler' },
-  { id: 'goal', tab: 'training', title: 'Tagesziel', sub: 'Erfahrungspunkte pro Tag', keywords: 'tagesziel xp ziel locker normal ehrgeizig intensiv' },
-  { id: 'sound', tab: 'training', title: 'Töne', sub: 'Zug- und Hinweistöne aktivieren', keywords: 'töne sound audio ton' },
-  { id: 'volume', tab: 'training', title: 'Lautstärke', sub: 'Lautstärke der App-Töne', keywords: 'lautstärke volume audio' },
-  { id: 'onboarding', tab: 'training', title: 'Einstufung wiederholen', sub: 'Bestimmt deine Taktikwertung neu', keywords: 'einstufung test onboarding taktikwertung elo' },
-  { id: 'tutor-status', tab: 'tutor', title: 'KI-Tutor', sub: 'Cloud-Tutor oder lokaler Stockfish-Tutor', keywords: 'ki tutor stockfish openai cloud lokal' },
-  { id: 'lichess-token', tab: 'tutor', title: 'Lichess-Konto', sub: 'Lichess verbinden (Anmeldung oder Token, AES-256-GCM)', keywords: 'lichess token api explorer verschlüsselt verbinden konto oauth' },
-  { id: 'sync-toggle', tab: 'sync', title: 'Geräte-Sync', sub: 'Fortschritt zwischen Geräten abgleichen', keywords: 'sync synchronisieren geräte handy pc sqlite' },
-  { id: 'sync-now', tab: 'sync', title: 'Jetzt synchronisieren', sub: 'Sofortigen Abgleich mit dem Server auslösen', keywords: 'jetzt synchronisieren sync abgleich' },
-  { id: 'server-backups', tab: 'sync', title: 'Server-Backups', sub: 'Tägliche Sicherungen der letzten 7 Tage wiederherstellen', keywords: 'server backups sicherung wiederherstellen' },
-  { id: 'json-export', tab: 'daten', title: 'JSON-Backup exportieren', sub: 'Speichert deinen gesamten Fortschritt als JSON-Datei', keywords: 'json backup exportieren export speichern' },
-  { id: 'sqlite-backup', tab: 'daten', title: 'SQLite-Datenbank sichern', sub: 'Konsistentes Online-Backup vom Server herunterladen', keywords: 'sqlite datenbank backup download' },
-  { id: 'json-import', tab: 'daten', title: 'Backup importieren', sub: 'Gespeicherte JSON-Sicherungsdatei laden', keywords: 'backup importieren import laden json' },
-  { id: 'reset', tab: 'daten', title: 'Alles zurücksetzen', sub: 'Löscht Wertungen, Fortschritt und Partien', keywords: 'zurücksetzen löschen reset daten' },
-  { id: 'info', tab: 'daten', title: 'Lizenzen & Build-Stand', sub: 'Lichess, Stockfish 19, Version und Build-Zeitpunkt', keywords: 'lizenzen info version build stockfish lichess' },
-];
-
-const TAB_LABEL: Record<SettingsTab, string> = {
-  darstellung: 'Darstellung',
-  training: 'Training',
-  tutor: 'KI-Tutor & Lichess',
-  sync: 'Sync & Backups',
-  daten: 'Daten & Info',
-};
-
-function Row({ id, title, sub, children }: { id?: string; title: string; sub?: string; children: React.ReactNode }) {
-  return (
-    <div id={id ? `opt-${id}` : undefined} className="spread" style={{ padding: 'var(--row-pad) 0', borderBottom: '1px solid var(--line)', flexWrap: 'wrap', gap: 12 }}>
-      <div style={{ minWidth: 180, flex: 1 }}>
-        <div style={{ fontWeight: 600 }}>{title}</div>
-        {sub && <div className="tiny muted">{sub}</div>}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-const MODE_LABEL = { dark: 'Dunkel', light: 'Hell' } as const;
-
-const RADIUS_OPTIONS: { v: RadiusId; l: string }[] = [
-  { v: 'sharp', l: 'Scharf' },
-  { v: 'atelier', l: 'Atelier' },
-  { v: 'soft', l: 'Weich' },
-];
-
-function SectionHead({ title, sub, children }: { title: string; sub: string; children?: React.ReactNode }) {
-  return (
-    <div className="settings-section-head">
-      <div>
-        <h3>{title}</h3>
-        <p>{sub}</p>
-      </div>
-      {children}
-    </div>
-  );
-}
-
-/** Mini-App-Vorschau eines Themes mit der aktuell gewählten Akzentfarbe */
-function ThemeCard({ theme, active, accent, light, onSelect }: { theme: UiTheme; active: boolean; accent: AppSettings['accent']; light: boolean; onSelect: () => void }) {
-  const isSystem = theme.mode === 'system';
-  const base = isSystem ? resolveUiTheme('atelier') : theme;
-  const lightTheme = resolveUiTheme('paper');
-  const mode = base.mode === 'light' ? 'light' : 'dark';
-  const vars = {
-    '--p-bg': base.swatch.bg,
-    '--p-panel': base.swatch.panel,
-    '--p-text': base.swatch.text,
-    '--p-line': base.swatch.line,
-    '--p-accent': accentTone(accent, mode).accent,
-    '--p2-bg': lightTheme.swatch.bg,
-    '--p2-panel': lightTheme.swatch.panel,
-  } as CSSProperties;
-  const modeLabel = isSystem ? `Auto · ${light ? 'Hell' : 'Dunkel'}` : MODE_LABEL[mode];
-  return (
-    <button type="button" className={`theme-card ${active ? 'on' : ''}`} onClick={onSelect} aria-pressed={active} title={theme.description}>
-      <div className={`theme-preview ${isSystem ? 'split' : ''}`} style={vars} aria-hidden>
-        <div className="tp-bar">
-          <i />
-          <i />
-          <i />
-          <b />
-        </div>
-        <div className="tp-side">
-          <span className="on" />
-          <span />
-          <span />
-          <span />
-        </div>
-        <div className="tp-main">
-          <span />
-          <span />
-          <span />
-          <em />
-        </div>
-      </div>
-      <div className="theme-card-meta">
-        <span className="theme-card-name">{theme.name}</span>
-        <span className="theme-card-mode">{modeLabel}</span>
-      </div>
-    </button>
-  );
-}
-
-export default function Settings({ returnUrl, returnLabel }: { returnUrl?: string | null; returnLabel?: string }) {
+export default function Settings({ sectionId, returnUrl, returnLabel }: SettingsProps) {
   const settings = useStore((s) => s.settings);
   const profile = useStore((s) => s.profile);
   const set = useStore((s) => s.setSettings);
-  const [activeTab, setActiveTab] = useState<SettingsTab>('darstellung');
-  const [search, setSearch] = useState('');
-  const focusRef = useRef<string | null>(null);
-  const [systemLight, setSystemLight] = useState(prefersLight);
-  const [confirmReset, setConfirmReset] = useState(false);
   const sync = useSync();
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [backups, setBackups] = useState<BackupInfo[] | null>(null);
-  const [restore, setRestore] = useState<BackupInfo | null>(null);
-  const [tutorInfo, setTutorInfo] = useState<{ cloudConfigured: boolean; model: string } | null>(null);
   const lichessPhase = useLichess((x) => x.phase);
   const lichessAccount = useLichess((x) => x.account);
   const lichessValid = useLichess((x) => x.valid);
+
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [backups, setBackups] = useState<BackupInfo[] | null>(null);
+  const [restore, setRestore] = useState<BackupInfo | null>(null);
+  const [tutorInfo, setTutorInfo] = useState<{ cloudConfigured: boolean; model: string } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const coordsId = useId();
+  const destsId = useId();
+  const nameId = useId();
+  const soundId = useId();
+  const volumeId = useId();
+  const lichessPuzzlesId = useId();
+  const syncToggleId = useId();
 
   useEffect(() => {
     fetch('/api/tutor/status')
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { cloudConfigured?: boolean; model?: string } | null) => {
-        if (d && typeof d.cloudConfigured === 'boolean') setTutorInfo({ cloudConfigured: d.cloudConfigured, model: d.model ?? 'gpt-4o-mini' });
+        if (d && typeof d.cloudConfigured === 'boolean') {
+          setTutorInfo({ cloudConfigured: d.cloudConfigured, model: d.model ?? 'gpt-4o-mini' });
+        }
       })
       .catch(() => {});
     void syncLichess(true);
   }, []);
-
-  // „System“-Vorschau aktuell halten, wenn das Gerät zwischen Hell und Dunkel wechselt
-  useEffect(() => {
-    const mq = window.matchMedia?.('(prefers-color-scheme: light)');
-    if (!mq) return;
-    const on = () => setSystemLight(mq.matches);
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, []);
-
-  // Nach einem Suchtreffer direkt zur Option springen
-  const query = search.trim().toLowerCase();
-  useEffect(() => {
-    const id = focusRef.current;
-    if (!id || query) return;
-    focusRef.current = null;
-    const reduced = document.documentElement.dataset.reducedMotion === 'true';
-    document.getElementById(`opt-${id}`)?.scrollIntoView?.({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
-  }, [query, activeTab]);
-
-  const openItem = (item: SearchItem) => {
-    focusRef.current = item.anchor ?? null;
-    setActiveTab(item.tab);
-    setSearch('');
-  };
-
-  const isDefaultAppearance = (Object.keys(UI_APPEARANCE_DEFAULTS) as (keyof typeof UI_APPEARANCE_DEFAULTS)[]).every((k) => settings[k] === UI_APPEARANCE_DEFAULTS[k]);
-  const resolvedMode = resolveUiTheme(settings.uiTheme, systemLight).mode === 'light' ? 'light' : 'dark';
 
   const loadBackups = async () => {
     setBackups([]);
@@ -244,480 +156,545 @@ export default function Settings({ returnUrl, returnLabel }: { returnUrl?: strin
       const data = JSON.parse(await file.text());
       if (!data.state) throw new Error();
       useStore.getState().importData(data.state);
-      toast({ icon: '✓', title: 'Daten importiert' });
+      toast({ icon: 'checkCircle', title: 'Daten importiert' });
     } catch {
-      toast({ icon: '!', title: 'Import fehlgeschlagen', text: 'Die Datei ist kein gültiges Schachatelier-Backup.' });
+      toast({
+        icon: 'alert',
+        tone: 'danger',
+        title: 'Import fehlgeschlagen',
+        text: 'Die Datei ist kein gültiges Schachatelier-Backup.',
+      });
     }
   };
 
-  const matches = useMemo(() => {
-    if (!query) return [];
-    return SEARCH_ITEMS.filter((item) => {
-      const hay = `${item.title} ${item.sub} ${item.keywords} ${TAB_LABEL[item.tab]}`.toLowerCase();
-      return hay.includes(query);
-    });
-  }, [query]);
-
   return (
-    <div className="page" style={{ maxWidth: 1060 }}>
-      <div className="page-header">
-        <div>
-          <h1>Einstellungen</h1>
-          <p>Deine Daten bleiben in deinem Browser und auf deinem eigenen Server.</p>
-        </div>
-        <button
-          type="button"
-          className="btn"
-          onClick={() => (returnUrl ? navigate(returnUrl) : goBack('/'))}
-        >
-          <Icon name="left" size={16} />
-          {returnUrl && returnLabel ? `Zurück zu ${returnLabel}` : 'Zurück'}
-        </button>
-      </div>
-
-      <div className="settings-shell">
-        <aside className="settings-rail">
-          <div style={{ position: 'relative', marginBottom: 10 }}>
-            <input
-              type="search"
-              className="input"
-              placeholder="Option suchen…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              aria-label="Option suchen"
-              style={{ width: '100%' }}
-            />
-          </div>
-          <nav className="settings-nav" aria-label="Einstellungskategorien">
-            {TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                className={`settings-tab ${!query && activeTab === tab.id ? 'active' : ''}`}
-                onClick={() => {
-                  setSearch('');
-                  setActiveTab(tab.id);
-                }}
-              >
-                <Icon name={tab.icon} size={16} />
-                <span>{tab.label}</span>
-              </button>
-            ))}
-          </nav>
-        </aside>
-
-        <div className="settings-content">
-          {query ? (
-            <div className="card">
-              <div className="spread" style={{ marginBottom: 12 }}>
-                <h3>Suchergebnisse</h3>
-                <span className="tiny dim">{matches.length} Treffer</span>
+    <>
+      <SettingsPage
+        sections={SETTINGS_SECTIONS}
+        active={sectionId}
+        subtitle="Deine Daten bleiben in deinem Browser und auf deinem eigenen Server."
+        renderSection={(id) => (
+          <>
+            {returnUrl ? (
+              <div className="notice sa-settings-return">
+                <Icon name="info" size={20} />
+                <div className="notice-body">
+                  <div className="notice-title">Laufende Sitzung pausiert</div>
+                  <div>Du kannst jederzeit nahtlos zurückkehren.</div>
+                </div>
+                <Button size="sm" variant="secondary" icon="left" onClick={() => navigate(returnUrl)}>
+                  {returnLabel ? `Zurück zu ${returnLabel}` : 'Zurück'}
+                </Button>
               </div>
-              {matches.length === 0 ? (
-                <p className="small muted">Keine passenden Optionen für „{search.trim()}“ gefunden.</p>
-              ) : (
-                <div className="col" style={{ gap: 8 }}>
-                  {matches.map((item) => (
-                    <div
-                      key={item.id}
-                      className="line-item"
-                      onClick={() => openItem(item)}
-                    >
-                      <div className="grow">
-                        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                          <span style={{ fontWeight: 600 }}>{item.title}</span>
-                          <span className="badge gray">{TAB_LABEL[item.tab]}</span>
-                        </div>
-                        <div className="tiny muted" style={{ marginTop: 2 }}>
-                          {item.sub}
-                        </div>
+            ) : null}
+
+            {id === 'darstellung' ? <AppearanceSettings store={appearanceStore} /> : null}
+
+            {id === 'schachbrett' ? (
+              <>
+                <h2>Schachbrett</h2>
+                <p className="settings-intro">Brettfarben, Figurensets und Hilfen direkt am Brett.</p>
+
+                <SettingsGroup title="Brett und Figuren">
+                  <SettingRow
+                    label="Brettfarben"
+                    description="Unabhängig vom Farbschema der Oberfläche."
+                    stacked
+                    control={
+                      <div className="sa-board-grid">
+                        {BOARD_THEMES.map((t) => {
+                          const active = settings.boardTheme === t.id;
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              className={`sa-board-tile ${active ? 'is-active' : ''}`}
+                              aria-pressed={active}
+                              onClick={() => set({ boardTheme: t.id })}
+                            >
+                              <span
+                                className="sa-board-swatch"
+                                style={{ backgroundImage: boardPreviewBg(t.id) }}
+                                aria-hidden="true"
+                              />
+                              <span className="sa-board-tile-label">{t.name}</span>
+                            </button>
+                          );
+                        })}
                       </div>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openItem(item);
-                        }}
+                    }
+                  />
+
+                  <SettingRow
+                    label="Figurenset"
+                    description="Stil der Figuren auf Brett und Vorschauen."
+                    stacked
+                    control={
+                      <div className="sa-board-grid">
+                        {PIECE_SETS.map((p) => {
+                          const active = settings.pieceSet === p.id;
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              className={`sa-board-tile ${active ? 'is-active' : ''}`}
+                              aria-pressed={active}
+                              onClick={() => set({ pieceSet: p.id })}
+                            >
+                              <span className="sa-piece-preview" aria-hidden="true">
+                                <img src={pieceUrl(p.id, 'w', 'n')} alt="" />
+                                <img src={pieceUrl(p.id, 'b', 'q')} alt="" />
+                              </span>
+                              <span className="sa-board-tile-label">{p.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    }
+                  />
+                </SettingsGroup>
+
+                <SettingsGroup title="Hilfen und Anzeige">
+                  <SettingRow
+                    label="Koordinaten anzeigen"
+                    description="Linien a–h und Reihen 1–8 am Brettrand."
+                    htmlFor={coordsId}
+                    control={
+                      <Switch id={coordsId} checked={settings.coords} onChange={(v) => set({ coords: v })} />
+                    }
+                  />
+                  <SettingRow
+                    label="Mögliche Züge anzeigen"
+                    description="Markiert erlaubte Zielfelder beim Auswählen einer Figur."
+                    htmlFor={destsId}
+                    control={
+                      <Switch id={destsId} checked={settings.showDests} onChange={(v) => set({ showDests: v })} />
+                    }
+                  />
+                  <SettingRow
+                    label="Animation"
+                    description="Geschwindigkeit der Figurenbewegung."
+                    wrap
+                    control={
+                      <Seg
+                        label="Animation"
+                        value={String(settings.animation)}
+                        options={[
+                          { value: '0', label: 'Aus' },
+                          { value: '120', label: 'Schnell' },
+                          { value: '200', label: 'Normal' },
+                          { value: '350', label: 'Langsam' },
+                        ]}
+                        onChange={(v) => set({ animation: Number(v) })}
+                      />
+                    }
+                  />
+                  <SettingRow
+                    label="Notation"
+                    description={`Beispiel: ${formatSan('Nxf7+', settings.notation)}`}
+                    wrap
+                    control={
+                      <Seg<Notation>
+                        label="Notation"
+                        value={settings.notation}
+                        options={[
+                          { value: 'figurine', label: '♘ Figuren' },
+                          { value: 'de', label: 'Deutsch (S, L, T, D)' },
+                          { value: 'san', label: 'Englisch (N, B, R, Q)' },
+                        ]}
+                        onChange={(v) => set({ notation: v })}
+                      />
+                    }
+                  />
+                </SettingsGroup>
+              </>
+            ) : null}
+
+            {id === 'training' ? (
+              <>
+                <h2>Training</h2>
+                <p className="settings-intro">Profil, tägliches Trainingsziel und Töne.</p>
+
+                <SettingsGroup title="Profil und Ziel">
+                  <SettingRow
+                    label="Name"
+                    description="Anzeigename auf der Startseite und am Brett."
+                    htmlFor={nameId}
+                    wrap
+                    control={
+                      <input
+                        id={nameId}
+                        className="input sa-setting-input"
+                        value={profile.name}
+                        placeholder="Dein Name"
+                        onChange={(e) => useStore.getState().setProfile({ name: e.target.value })}
+                      />
+                    }
+                  />
+                  <SettingRow
+                    label="Tagesziel"
+                    description="Erfahrungspunkte pro Tag."
+                    wrap
+                    control={
+                      <Seg
+                        label="Tagesziel"
+                        value={String(settings.dailyGoal)}
+                        options={[
+                          { value: '50', label: '50 XP' },
+                          { value: '100', label: '100 XP' },
+                          { value: '200', label: '200 XP' },
+                          { value: '350', label: '350 XP' },
+                        ]}
+                        onChange={(v) => set({ dailyGoal: Number(v) })}
+                      />
+                    }
+                  />
+                  <SettingRow
+                    label="Einstufung wiederholen"
+                    description="Bestimmt deine Taktikwertung in 10 Aufgaben neu."
+                    control={
+                      <Button size="sm" icon="target" onClick={() => navigate('/onboarding')}>
+                        Einstufungstest
+                      </Button>
+                    }
+                  />
+                </SettingsGroup>
+
+                <SettingsGroup title="Ton">
+                  <SettingRow
+                    label="Töne"
+                    description="Zug-, Schlag- und Hinweistöne aktivieren."
+                    htmlFor={soundId}
+                    control={
+                      <Switch id={soundId} checked={settings.sound} onChange={(v) => set({ sound: v })} />
+                    }
+                  />
+                  <SettingRow
+                    label="Lautstärke"
+                    description={`${Math.round(settings.volume * 100)} %`}
+                    htmlFor={volumeId}
+                    control={
+                      <input
+                        id={volumeId}
+                        type="range"
+                        className="sa-range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={settings.volume}
+                        disabled={!settings.sound}
+                        onChange={(e) => set({ volume: Number(e.target.value) })}
+                      />
+                    }
+                  />
+                </SettingsGroup>
+              </>
+            ) : null}
+
+            {id === 'ki-tutor' ? (
+              <>
+                <h2>KI-Tutor</h2>
+                <p className="settings-intro">Erklärungen zu Zügen, Plänen und Varianten – lokal oder per Cloud-Modell.</p>
+
+                <SettingsGroup title="Status">
+                  <SettingRow
+                    label="Aktiver Tutor"
+                    description={
+                      tutorInfo
+                        ? tutorInfo.cloudConfigured
+                          ? `Cloud-Tutor aktiv (${tutorInfo.model}) mit lokalem Stockfish-Fallback.`
+                          : 'Lokaler Stockfish-Tutor aktiv (offline, kostenlos). Optional OPENAI_API_KEY auf dem Server setzen.'
+                        : 'Lokaler Stockfish-Tutor aktiv (Browser-Modus).'
+                    }
+                    control={
+                      <span className={`badge ${tutorInfo?.cloudConfigured ? 'is-success' : ''}`}>
+                        {tutorInfo?.cloudConfigured ? 'Cloud + Lokal' : 'Lokal'}
+                      </span>
+                    }
+                  />
+                </SettingsGroup>
+              </>
+            ) : null}
+
+            {id === 'lichess' ? (
+              <>
+                <h2>Lichess</h2>
+                <p className="settings-intro">Echte Partien, Wertungen, Studien-Export und gewertete Aufgaben.</p>
+
+                <SettingsGroup title="Verbindung">
+                  <SettingRow
+                    label="Lichess-Konto"
+                    description={
+                      lichessPhase === 'offline'
+                        ? 'Die Lichess-Verbindung läuft über den Schachatelier-Server (Docker) – der ist gerade nicht erreichbar.'
+                        : lichessPhase === 'on' && lichessAccount && lichessValid !== false
+                          ? `Verbunden als ${lichessAccount.username}. Zugang verschlüsselt (AES-256-GCM) auf dem Server gespeichert.`
+                          : 'Nicht verbunden. Verbinde dein Konto, um echte Partien zu spielen und Wertungen zu sehen.'
+                    }
+                    control={
+                      <Button
+                        size="sm"
+                        icon="globe"
+                        disabled={lichessPhase === 'offline'}
+                        onClick={() => navigate('/lichess')}
                       >
-                        Öffnen
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : activeTab === 'darstellung' ? (
-            <div className="settings-stack">
-              <section className="card" id="opt-ui-theme">
-                <SectionHead title="Oberfläche & Theme" sub="Dunkle Ateliers, helle Papiere – oder automatisch wie dein Gerät." />
-                <div className="theme-grid">
-                  {UI_THEMES.map((t) => (
-                    <ThemeCard key={t.id} theme={t} active={settings.uiTheme === t.id} accent={settings.accent} light={systemLight} onSelect={() => set({ uiTheme: t.id })} />
-                  ))}
-                </div>
-              </section>
-
-              <section className="card" id="opt-accent">
-                <SectionHead title="Akzentfarbe" sub="Für Hervorhebungen, aktive Elemente und Hauptknöpfe – in Hell und Dunkel kontraststark abgestimmt." />
-                <div className="accent-row" role="radiogroup" aria-label="Akzentfarbe">
-                  {ACCENT_THEMES.map((a) => {
-                    const on = settings.accent === a.id;
-                    const swatch = (resolvedMode === 'light' ? a.light : a).accent;
-                    return (
-                      <button
-                        key={a.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={on}
-                        className={`accent-pill ${on ? 'on' : ''}`}
-                        style={{ '--swatch': swatch } as CSSProperties}
-                        onClick={() => set({ accent: a.id })}
-                      >
-                        <span className="dot" aria-hidden />
-                        {a.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-
-              <section className="card">
-                <SectionHead title="Typografie & Layout" sub="Schrift, Größe und Luft der Oberfläche.">
-                  <button
-                    id="opt-appearance-reset"
-                    type="button"
-                    className="btn btn-sm"
-                    disabled={isDefaultAppearance}
-                    onClick={() => {
-                      set({ ...UI_APPEARANCE_DEFAULTS });
-                      toast({ icon: '✓', title: 'Darstellung auf Standard zurückgesetzt' });
-                    }}
-                  >
-                    <Icon name="repeat" size={15} /> Standard wiederherstellen
-                  </button>
-                </SectionHead>
-                <Row id="font" title="Schriftart" sub={UI_FONTS.find((f) => f.id === settings.uiFont)?.sample}>
-                  <Seg
-                    value={settings.uiFont}
-                    options={UI_FONTS.map((f) => ({ v: f.id, l: <span style={{ fontFamily: f.font }}>{f.name}</span> }))}
-                    onChange={(v) => set({ uiFont: v })}
+                        {lichessPhase === 'on' && lichessValid !== false ? 'Lichess öffnen' : 'Verbinden'}
+                      </Button>
+                    }
                   />
-                </Row>
-                <Row id="scale" title="Textgröße" sub="Skaliert die Schrift der gesamten Oberfläche">
-                  <Seg value={settings.uiScale} options={UI_SCALES.map((v) => ({ v, l: `${v}% ${SCALE_LABELS[v]}` }))} onChange={(v) => set({ uiScale: v })} />
-                </Row>
-                <Row id="density" title="Dichte" sub="Abstände von Seiten, Karten und Listen">
-                  <Seg value={settings.density} options={DENSITIES.map((v) => ({ v, l: DENSITY_LABELS[v] }))} onChange={(v) => set({ density: v })} />
-                </Row>
-                <Row id="radius" title="Eckenradius" sub="Rundung von Karten, Knöpfen und Feldern">
-                  <Seg value={settings.radius} options={RADIUS_OPTIONS} onChange={(v) => set({ radius: v })} />
-                </Row>
-                <Row id="motion" title="Reduzierte Bewegung" sub="Schaltet Übergänge und Animationen der Oberfläche ab">
-                  <Toggle on={settings.reducedMotion} onChange={(v) => set({ reducedMotion: v })} />
-                </Row>
-              </section>
+                  <SettingRow
+                    label="Aufgaben gewertet an Lichess melden"
+                    description="Wenn verbunden, zählen gelöste Aufgaben für deine Lichess-Aufgabenwertung."
+                    htmlFor={lichessPuzzlesId}
+                    control={
+                      <Switch
+                        id={lichessPuzzlesId}
+                        checked={settings.lichessPuzzles !== false}
+                        onChange={(v) => set({ lichessPuzzles: v })}
+                      />
+                    }
+                  />
+                </SettingsGroup>
+              </>
+            ) : null}
 
-              <section className="card" id="opt-board">
-                <SectionHead title="Schachbrett & Figuren" sub="Brettfarben, Figurensets und Hilfen am Brett." />
-                <h3 className="small muted" style={{ marginBottom: 10 }}>
-                  Brett
-                </h3>
-                <div className="grid grid-auto-sm" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))' }}>
-                  {BOARD_THEMES.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => set({ boardTheme: t.id })}
-                      aria-pressed={settings.boardTheme === t.id}
-                      style={{
-                        border: `2px solid ${settings.boardTheme === t.id ? 'var(--accent)' : 'var(--line)'}`,
-                        borderRadius: 'var(--radius)',
-                        padding: 6,
-                        background: 'var(--panel-2)',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <div style={{ aspectRatio: '1', borderRadius: 'var(--radius-sm)', backgroundImage: boardPreviewBg(t.id), backgroundSize: '200%' }} />
-                      <div className="tiny" style={{ marginTop: 6 }}>
-                        {t.name}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-                <h3 id="opt-pieces" className="small muted" style={{ margin: '20px 0 10px' }}>
-                  Figuren
-                </h3>
-                <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 10 }}>
-                  {PIECE_SETS.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => set({ pieceSet: p.id })}
-                      aria-pressed={settings.pieceSet === p.id}
-                      style={{
-                        border: `2px solid ${settings.pieceSet === p.id ? 'var(--accent)' : 'var(--line)'}`,
-                        borderRadius: 'var(--radius)',
-                        padding: 8,
-                        background: 'var(--panel-2)',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <div className="row" style={{ justifyContent: 'center', gap: 0 }}>
-                        {['n', 'q'].map((r) => (
-                          <img key={r} src={pieceUrl(p.id, r === 'n' ? 'w' : 'b', r)} alt="" style={{ width: 38, height: 38 }} />
-                        ))}
-                      </div>
-                      <div className="tiny" style={{ marginTop: 4 }}>
-                        {p.name}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-                <Row id="coords" title="Koordinaten anzeigen">
-                  <Toggle on={settings.coords} onChange={(v) => set({ coords: v })} />
-                </Row>
-                <Row id="dests" title="Mögliche Züge anzeigen" sub="Punkte auf erlaubten Zielfeldern">
-                  <Toggle on={settings.showDests} onChange={(v) => set({ showDests: v })} />
-                </Row>
-                <Row id="anim" title="Animation" sub="Geschwindigkeit der Figurenbewegung">
-                  <Seg
-                    value={settings.animation}
-                    options={[
-                      { v: 0, l: 'Aus' },
-                      { v: 120, l: 'Schnell' },
-                      { v: 200, l: 'Normal' },
-                      { v: 350, l: 'Langsam' },
-                    ]}
-                    onChange={(v) => set({ animation: v })}
-                  />
-                </Row>
-                <Row id="notation" title="Notation" sub={`Beispiel: ${formatSan('Nxf7+', settings.notation)}`}>
-                  <Seg
-                    value={settings.notation}
-                    options={[
-                      { v: 'figurine', l: '♘ Figuren' },
-                      { v: 'de', l: 'Deutsch (S, L, T, D)' },
-                      { v: 'san', l: 'Englisch (N, B, R, Q)' },
-                    ]}
-                    onChange={(v) => set({ notation: v })}
-                  />
-                </Row>
-              </section>
-            </div>
-          ) : activeTab === 'training' ? (
-            <div className="card">
-              <h3 style={{ marginBottom: 4 }}>Training</h3>
-              <Row title="Name">
-                <input
-                  className="input"
-                  style={{ maxWidth: 220 }}
-                  value={profile.name}
-                  placeholder="Dein Name"
-                  onChange={(e) => useStore.getState().setProfile({ name: e.target.value })}
-                />
-              </Row>
-              <Row title="Tagesziel" sub="Erfahrungspunkte pro Tag">
-                <Seg
-                  value={settings.dailyGoal}
-                  options={[
-                    { v: 50, l: 'Locker · 50' },
-                    { v: 100, l: 'Normal · 100' },
-                    { v: 200, l: 'Ehrgeizig · 200' },
-                    { v: 350, l: 'Intensiv · 350' },
-                  ]}
-                  onChange={(v) => set({ dailyGoal: v })}
-                />
-              </Row>
-              <Row title="Töne">
-                <Toggle on={settings.sound} onChange={(v) => set({ sound: v })} />
-              </Row>
-              <Row title="Lautstärke">
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={settings.volume}
-                  onChange={(e) => set({ volume: +e.target.value })}
-                  style={{ accentColor: 'var(--accent)', width: 200 }}
-                />
-              </Row>
-              <Row title="Einstufung wiederholen" sub="Bestimmt deine Taktikwertung neu">
-                <button className="btn btn-sm" onClick={() => navigate('/onboarding')}>
-                  <Icon name="target" /> Einstufungstest
-                </button>
-              </Row>
-            </div>
-          ) : activeTab === 'tutor' ? (
-            <div className="card">
-              <h3 style={{ marginBottom: 4 }}>KI-Tutor & Lichess-Server</h3>
-              <Row
-                title="KI-Tutor"
-                sub={
-                  tutorInfo
-                    ? tutorInfo.cloudConfigured
-                      ? `Cloud-Tutor aktiv (${tutorInfo.model}) mit lokalem Stockfish-Fallback`
-                      : 'Lokaler Stockfish-Tutor aktiv (offline, 0 €). Optional OPENAI_API_KEY in Docker setzen.'
-                    : 'Lokaler Stockfish-Tutor aktiv (Browser-Modus).'
-                }
-              >
-                <span className={`badge ${tutorInfo?.cloudConfigured ? 'green' : 'gray'}`}>
-                  {tutorInfo?.cloudConfigured ? 'Cloud + Lokal' : 'Lokal'}
-                </span>
-              </Row>
-              <Row
-                title="Lichess"
-                sub={
-                  lichessPhase === 'offline'
-                    ? 'Die Lichess-Verbindung läuft über den Schachatelier-Server (Docker) – der ist gerade nicht erreichbar.'
-                    : lichessPhase === 'on' && lichessAccount && lichessValid !== false
-                      ? `Verbunden als ${lichessAccount.username}. Zugang verschlüsselt (AES-256-GCM) auf dem Server gespeichert.`
-                      : 'Nicht verbunden. Verbinde dein Konto, um echte Partien zu spielen, Wertungen zu sehen und gewertete Aufgaben zu lösen.'
-                }
-              >
-                <button className="btn btn-sm" onClick={() => navigate('/lichess')} disabled={lichessPhase === 'offline'}>
-                  <Icon name="globe" /> {lichessPhase === 'on' && lichessValid !== false ? 'Lichess-Bereich' : 'Verbinden'}
-                </button>
-              </Row>
-            </div>
-          ) : activeTab === 'sync' ? (
-            <div className="card">
-              <h3 style={{ marginBottom: 4 }}>Geräte-Sync & Backups</h3>
-              {sync.available ? (
-                <>
-                  <Row
-                    title="Fortschritt zwischen Geräten abgleichen"
-                    sub={`Dieses Gerät: ${deviceName()} · Status: ${sync.status}${sync.last ? ` · zuletzt ${new Date(sync.last).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : ''}`}
-                  >
-                    <Toggle on={sync.enabled} onChange={setSyncEnabled} />
-                  </Row>
-                  <Row
-                    title="Jetzt synchronisieren"
-                    sub="Passiert sonst automatisch nach jeder Änderung und beim Öffnen der App. Stände verschiedener Geräte werden zusammengeführt, nichts wird überschrieben."
-                  >
-                    <button className="btn btn-sm" onClick={() => void syncNow(true)} disabled={!sync.enabled}>
-                      <Icon name="repeat" /> Sync
-                    </button>
-                  </Row>
-                  <Row title="Server-Backups" sub="Der Server sichert deinen Stand einmal am Tag (die letzten 7 Tage).">
-                    <button className="btn btn-sm" onClick={() => void loadBackups()}>
-                      <Icon name="clock" /> Anzeigen
-                    </button>
-                  </Row>
-                  {backups && (
-                    <div className="col" style={{ gap: 6, marginTop: 10 }}>
-                      {backups.length === 0 && <div className="small muted">Noch keine Backups vorhanden (oder sie werden geladen …).</div>}
-                      {backups.map((b) => (
-                        <div key={b.file} className="line-item" style={{ cursor: 'default' }}>
-                          <div className="grow">
-                            <div className="small" style={{ fontWeight: 650 }}>
-                              {new Date(b.updatedAt).toLocaleString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
-                              {b.file.includes('vor-') && (
-                                <span className="badge gold" style={{ marginLeft: 6 }}>
-                                  vor Wiederherstellung
-                                </span>
-                              )}
+            {id === 'sync' ? (
+              <>
+                <h2>Sync &amp; Daten</h2>
+                <p className="settings-intro">Geräte-Abgleich über deinen Server sowie lokale Sicherungen.</p>
+
+                <SettingsGroup
+                  title="Geräte-Sync"
+                  note={
+                    sync.available
+                      ? `Dieses Gerät: ${deviceName()} · Status: ${sync.status}${sync.last ? ` · zuletzt ${new Date(sync.last).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : ''}`
+                      : undefined
+                  }
+                >
+                  {sync.available ? (
+                    <>
+                      <SettingRow
+                        label="Fortschritt zwischen Geräten abgleichen"
+                        description="Stände verschiedener Geräte werden zusammengeführt, nichts wird überschrieben."
+                        htmlFor={syncToggleId}
+                        control={<Switch id={syncToggleId} checked={sync.enabled} onChange={setSyncEnabled} />}
+                      />
+                      <SettingRow
+                        label="Jetzt synchronisieren"
+                        description="Löst einen sofortigen Abgleich mit dem Server aus."
+                        control={
+                          <Button
+                            size="sm"
+                            icon="repeat"
+                            disabled={!sync.enabled}
+                            onClick={() => void syncNow(true)}
+                          >
+                            Abgleichen
+                          </Button>
+                        }
+                      />
+                      <SettingRow
+                        label="Server-Backups"
+                        description="Der Server sichert deinen Stand einmal am Tag (die letzten 7 Tage)."
+                        control={
+                          <Button size="sm" icon="clock" onClick={() => void loadBackups()}>
+                            Anzeigen
+                          </Button>
+                        }
+                      />
+                      {backups ? (
+                        <div className="sa-backup-list">
+                          {backups.length === 0 ? (
+                            <p className="text-sm muted">Noch keine Backups vorhanden (oder sie werden geladen …).</p>
+                          ) : (
+                            <div className="list is-boxed">
+                              {backups.map((b) => (
+                                <div key={b.file} className="list-row">
+                                  <span className="list-body">
+                                    <span className="list-title">
+                                      {new Date(b.updatedAt).toLocaleString('de-DE', {
+                                        weekday: 'short',
+                                        day: '2-digit',
+                                        month: '2-digit',
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })}
+                                      {b.file.includes('vor-') ? (
+                                        <span className="badge is-warning sa-inline-badge">vor Wiederherstellung</span>
+                                      ) : null}
+                                    </span>
+                                    <span className="list-meta">
+                                      {b.device} · Wertung {b.rating} · {b.puzzles} Aufgaben · {b.games} Partien · {b.lines} Linien
+                                    </span>
+                                  </span>
+                                  <span className="list-trail">
+                                    <Button size="sm" onClick={() => setRestore(b)}>
+                                      Laden
+                                    </Button>
+                                  </span>
+                                </div>
+                              ))}
                             </div>
-                            <div className="tiny dim">
-                              {b.device} · Wertung {b.rating} · {b.puzzles} Aufgaben · {b.games} Partien · {b.lines} Linien
-                            </div>
-                          </div>
-                          <button className="btn btn-sm" onClick={() => setRestore(b)}>
-                            Laden
-                          </button>
+                          )}
                         </div>
-                      ))}
+                      ) : null}
+                    </>
+                  ) : (
+                    <div className="sa-setting-pad">
+                      <div className="notice">
+                        <Icon name="info" size={20} />
+                        <div className="notice-body">
+                          Läuft Schachatelier über deinen eigenen Docker-Server, werden Handy und PC hier automatisch
+                          über SQLite abgeglichen. In dieser Umgebung ist kein Sync-Server erreichbar.
+                        </div>
+                      </div>
                     </div>
                   )}
-                </>
-              ) : (
-                <p className="small muted" style={{ marginTop: 8 }}>
-                  Läuft Schachatelier über deinen eigenen Docker-Server, werden Handy und PC hier automatisch über SQLite abgeglichen. In dieser Umgebung ist kein Sync-Server erreichbar.
-                </p>
-              )}
-            </div>
-          ) : (
-            <div className="card">
-              <h3 style={{ marginBottom: 4 }}>Daten & Info</h3>
-              <Row title="JSON-Backup exportieren" sub="Speichert deinen gesamten Fortschritt als JSON-Datei">
-                <button className="btn btn-sm" onClick={exportData}>
-                  <Icon name="download" /> Exportieren
-                </button>
-              </Row>
-              {sync.available && (
-                <Row title="SQLite-Datenbank sichern" sub="Lädt ein konsistentes Online-Backup vom Server herunter">
-                  <a className="btn btn-sm" href="/api/backup/download" download>
-                    <Icon name="download" /> SQLite-Backup
-                  </a>
-                </Row>
-              )}
-              <Row title="Backup importieren">
-                <>
-                  <input ref={fileRef} type="file" accept="application/json" style={{ display: 'none' }} onChange={(e) => e.target.files?.[0] && void importData(e.target.files[0])} />
-                  <button className="btn btn-sm" onClick={() => fileRef.current?.click()}>
-                    <Icon name="upload" /> Importieren
-                  </button>
-                </>
-              </Row>
-              <Row title="Alles zurücksetzen" sub="Löscht Wertungen, Fortschritt und Partien">
-                <button className="btn btn-sm btn-danger" onClick={() => setConfirmReset(true)}>
-                  <Icon name="trash" /> Zurücksetzen
-                </button>
-              </Row>
+                </SettingsGroup>
 
-              <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
-                <p className="tiny dim">
-                  Aufgaben und Eröffnungsnamen stammen aus den offenen Datenbanken von lichess.org (CC0). Engine: Stockfish 19 (GPLv3) via stockfish.js. Brett: chessground (Lichess). Figuren: Lichess-Figurensets, Töne: Lichess.
-                </p>
-                <p className="tiny dim" style={{ marginTop: 10 }}>
-                  Schachatelier {__VERSION__} · Stand {new Date(__BUILT_AT__).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}
-                </p>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
+                <SettingsGroup title="Sicherung">
+                  <SettingRow
+                    label="JSON-Backup exportieren"
+                    description="Speichert deinen gesamten Fortschritt als JSON-Datei."
+                    control={
+                      <Button size="sm" icon="download" onClick={exportData}>
+                        Exportieren
+                      </Button>
+                    }
+                  />
+                  {sync.available ? (
+                    <SettingRow
+                      label="SQLite-Datenbank sichern"
+                      description="Lädt ein konsistentes Online-Backup vom Server herunter."
+                      control={
+                        <a className="btn btn-sm" href="/api/backup/download" download>
+                          <Icon name="download" size={16} />
+                          <span>SQLite-Backup</span>
+                        </a>
+                      }
+                    />
+                  ) : null}
+                  <SettingRow
+                    label="Backup importieren"
+                    description="Lädt eine gespeicherte JSON-Sicherungsdatei."
+                    control={
+                      <>
+                        <input
+                          ref={fileRef}
+                          type="file"
+                          accept="application/json"
+                          className="visually-hidden"
+                          onChange={(e) => e.target.files?.[0] && void importData(e.target.files[0])}
+                        />
+                        <Button size="sm" icon="upload" onClick={() => fileRef.current?.click()}>
+                          Importieren
+                        </Button>
+                      </>
+                    }
+                  />
+                </SettingsGroup>
 
-      {restore && (
-        <Modal onClose={() => setRestore(null)}>
-          <h2>Backup wiederherstellen?</h2>
-          <p className="muted" style={{ margin: '10px 0 18px' }}>
-            Stand vom {new Date(restore.updatedAt).toLocaleString('de-DE')} wird geladen und auf alle Geräte übertragen. Dein aktueller Stand wird vorher als eigenes Backup gesichert.
+                <SettingsGroup title="Zurücksetzen">
+                  <SettingRow
+                    className="is-danger"
+                    label="Alles zurücksetzen"
+                    description="Löscht Wertungen, Fortschritt und Partien dauerhaft."
+                    control={
+                      <Button variant="danger" size="sm" icon="trash" onClick={() => setConfirmReset(true)}>
+                        Zurücksetzen
+                      </Button>
+                    }
+                  />
+                </SettingsGroup>
+              </>
+            ) : null}
+
+            {id === 'hilfe' ? (
+              <>
+                <h2>Hilfe &amp; Info</h2>
+                <p className="settings-intro">Tastenkürzel, Versionsstand und verwendete offene Quellen.</p>
+
+                <SettingsGroup title="Tastenkürzel (Desktop)">
+                  <SettingRow label="Dialog oder Menü schließen" control={<kbd className="kbd">Esc</kbd>} />
+                  <SettingRow label="Suchfeld fokussieren" control={<kbd className="kbd">/</kbd>} />
+                  <SettingRow label="Eine Seite zurück" control={<kbd className="kbd">Alt + ←</kbd>} />
+                  <SettingRow label="Züge blättern (am Brett)" control={<kbd className="kbd">← / →</kbd>} />
+                </SettingsGroup>
+
+                <SettingsGroup title="App-Informationen">
+                  <SettingRow label="Version" control={<span className="badge is-accent">{__VERSION__}</span>} />
+                  <SettingRow
+                    label="Build-Stand"
+                    control={
+                      <span className="text-sm muted num">
+                        {new Date(__BUILT_AT__).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}
+                      </span>
+                    }
+                  />
+                  <SettingRow label="Designsystem" control={<span className="text-label muted">Museion 1.0.0</span>} />
+                </SettingsGroup>
+
+                <SettingsGroup title="Lizenzen und Quellen">
+                  <div className="sa-setting-pad">
+                    <p className="text-sm muted">
+                      Aufgaben und Eröffnungsnamen stammen aus den offenen Datenbanken von lichess.org (CC0). Engine:
+                      Stockfish 19 (GPLv3) via stockfish.js. Brett: chessground (Lichess). Figuren: Lichess-Figurensets,
+                      Töne: Lichess.
+                    </p>
+                  </div>
+                </SettingsGroup>
+              </>
+            ) : null}
+          </>
+        )}
+      />
+
+      <Dialog
+        open={Boolean(restore)}
+        onClose={() => setRestore(null)}
+        title="Backup wiederherstellen?"
+        actions={
+          restore ? (
+            <>
+              <Button variant="ghost" onClick={() => setRestore(null)}>
+                Abbrechen
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  const b = restore;
+                  setRestore(null);
+                  void restoreBackup(b).then(() => {
+                    toast({ icon: 'checkCircle', title: 'Backup geladen' });
+                    setBackups(null);
+                  });
+                }}
+              >
+                Wiederherstellen
+              </Button>
+            </>
+          ) : null
+        }
+      >
+        {restore ? (
+          <p className="muted">
+            Stand vom {new Date(restore.updatedAt).toLocaleString('de-DE')} wird geladen und auf alle Geräte übertragen.
+            Dein aktueller Stand wird vorher als eigenes Backup gesichert.
           </p>
-          <div className="row" style={{ justifyContent: 'flex-end' }}>
-            <button className="btn" onClick={() => setRestore(null)}>
-              Abbrechen
-            </button>
-            <button
-              className="btn btn-primary"
-              onClick={() => {
-                const b = restore;
-                setRestore(null);
-                void restoreBackup(b).then(() => {
-                  toast({ icon: '✓', title: 'Backup geladen' });
-                  setBackups(null);
-                });
-              }}
-            >
-              Wiederherstellen
-            </button>
-          </div>
-        </Modal>
-      )}
+        ) : null}
+      </Dialog>
 
-      {confirmReset && (
-        <Modal onClose={() => setConfirmReset(false)}>
-          <h2>Wirklich alles löschen?</h2>
-          <p className="muted" style={{ margin: '10px 0 18px' }}>
-            Dein gesamter Fortschritt geht verloren – bei aktivem Sync auch auf deinen anderen Geräten. Exportiere vorher ein Backup, wenn du unsicher bist.
-          </p>
-          <div className="row" style={{ justifyContent: 'flex-end' }}>
-            <button className="btn" onClick={() => setConfirmReset(false)}>
+      <Dialog
+        open={confirmReset}
+        onClose={() => setConfirmReset(false)}
+        title="Wirklich alles löschen?"
+        actions={
+          <>
+            <Button variant="ghost" onClick={() => setConfirmReset(false)}>
               Abbrechen
-            </button>
-            <button
-              className="btn btn-danger"
+            </Button>
+            <Button
+              variant="danger"
               onClick={() => {
                 useStore.getState().reset();
                 setConfirmReset(false);
@@ -725,10 +702,15 @@ export default function Settings({ returnUrl, returnLabel }: { returnUrl?: strin
               }}
             >
               Löschen
-            </button>
-          </div>
-        </Modal>
-      )}
-    </div>
+            </Button>
+          </>
+        }
+      >
+        <p className="muted">
+          Dein gesamter Fortschritt geht verloren – bei aktivem Sync auch auf deinen anderen Geräten. Exportiere vorher
+          ein Backup, wenn du unsicher bist.
+        </p>
+      </Dialog>
+    </>
   );
 }

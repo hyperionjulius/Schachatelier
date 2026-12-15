@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, type Square } from 'chess.js';
 import Board from '../components/Board';
-import Icon from '../components/Icon';
-import { Seg, Toggle, toast } from '../components/ui';
+import { Button, Icon, Page, PageHeader, Seg, Switch, navigate, toast } from '../design/react/index.ts';
 import { pieceUrl } from '../lib/appearance';
 import {
   ALL_SQUARES,
@@ -17,7 +16,6 @@ import { getEngine } from '../lib/engine';
 import { parseFlexibleSan, spokenChess } from '../lib/moveFeedback';
 import { moveSound, playSound } from '../lib/sound';
 import { useStore } from '../lib/store';
-import { navigate } from '../lib/router';
 
 type Mode = 'play' | 'quiz' | 'reconstruct';
 type PieceCode = 'wK' | 'wQ' | 'wR' | 'wB' | 'wN' | 'wP' | 'bK' | 'bQ' | 'bR' | 'bB' | 'bN' | 'bP';
@@ -288,7 +286,7 @@ export default function Blindfold() {
     if (over) {
       setGameOver(over);
       playSound('victory');
-      toast({ icon: '♟️', title: `Partie beendet (${over.result})`, text: over.reason });
+      toast({ icon: 'trophy', title: `Partie beendet (${over.result})`, text: over.reason });
       return;
     }
 
@@ -316,7 +314,7 @@ export default function Blindfold() {
     ).sort();
 
     if (!entered.length) {
-      toast({ icon: '⚠️', title: 'Bitte gültige Felder eingeben', text: 'Zum Beispiel: g1 oder b1 f3' });
+      toast({ icon: 'alert', title: 'Bitte gültige Felder eingeben', text: 'Zum Beispiel: g1 oder b1 f3' });
       return;
     }
 
@@ -412,11 +410,12 @@ export default function Blindfold() {
   const actualMap = useMemo(() => (report ? boardMapFromFen(fen) : null), [fen, report]);
 
   return (
-    <div className="page page-wide">
-      <div className="page-header">
-        <div>
-          <h1>Blindschach & Visualisierung</h1>
-          <p>
+    <Page width="wide">
+      <PageHeader
+        title="Blindschach & Visualisierung"
+        back="/mehr"
+        subtitle={
+          <>
             Trainiere Brettvorstellung ohne Figuren — mit Kurz-Blick, Felder-Abfrage und Stellungs-Rekonstruktion.{' '}
             <a
               href="/lichess"
@@ -432,42 +431,31 @@ export default function Blindfold() {
             >
               Blind gegen echte Gegner auf Lichess spielen
             </a>
-          </p>
-        </div>
-
-        <Seg<Mode>
-          value={mode}
-          onChange={(v) => {
-            if (v === 'quiz') openQuizMode();
-            else setMode(v);
-          }}
-          options={[
-            { v: 'play', l: 'Verdecktes Spiel' },
-            { v: 'quiz', l: 'Felder abfragen' },
-            { v: 'reconstruct', l: 'Rekonstruieren' },
-          ]}
-        />
-      </div>
+          </>
+        }
+        actions={
+          <Seg<Mode>
+            label="Modus"
+            value={mode}
+            onChange={(v) => {
+              if (v === 'quiz') openQuizMode();
+              else setMode(v);
+            }}
+            options={[
+              { value: 'play', label: 'Verdecktes Spiel' },
+              { value: 'quiz', label: 'Felder abfragen' },
+              { value: 'reconstruct', label: 'Rekonstruieren' },
+            ]}
+          />
+        }
+      />
 
       <div className="board-layout">
         {/* Left column: Board / Blindfold Canvas / Reconstruction Board */}
         <div className="board-col">
           <div className="board-size no-eval">
             {mode === 'reconstruct' ? (
-              <div
-                style={{
-                  position: 'relative',
-                  aspectRatio: '1',
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(8, 1fr)',
-                  gridTemplateRows: 'repeat(8, 1fr)',
-                  borderRadius: 6,
-                  overflow: 'hidden',
-                  border: '1px solid var(--line-2)',
-                  boxShadow: '0 6px 24px rgba(0, 0, 0, 0.45)',
-                  userSelect: 'none',
-                }}
-              >
+              <div className="sa-reconstruct-board">
                 {reconstructSquares.map((sq) => {
                   const isLight = squareColor(sq) === 'light';
                   const piece = placed[sq];
@@ -475,10 +463,10 @@ export default function Blindfold() {
                   const missing = report?.missingSquares.find((m) => m.sq === sq);
                   const isMatched = report && actualMap && piece && actualMap[sq] === piece;
 
-                  let overlayBg = 'transparent';
-                  if (isMatched) overlayBg = 'rgba(129, 195, 90, 0.42)';
-                  else if (isWrong) overlayBg = 'rgba(239, 91, 87, 0.48)';
-                  else if (missing) overlayBg = 'rgba(244, 183, 64, 0.45)';
+                  let overlayClass = '';
+                  if (isMatched) overlayClass = 'is-matched';
+                  else if (isWrong) overlayClass = 'is-wrong';
+                  else if (missing) overlayClass = 'is-missing';
 
                   return (
                     <button
@@ -486,33 +474,15 @@ export default function Blindfold() {
                       type="button"
                       onClick={() => toggleSquarePiece(sq)}
                       title={sq}
-                      style={{
-                        position: 'relative',
-                        border: 0,
-                        padding: 0,
-                        margin: 0,
-                        cursor: 'pointer',
-                        background: isLight ? 'var(--board-light, #f0d9b5)' : 'var(--board-dark, #b58863)',
-                        display: 'grid',
-                        placeItems: 'center',
-                      }}
+                      className={`sa-reconstruct-sq ${isLight ? 'is-light' : 'is-dark'}`}
                     >
-                      {overlayBg !== 'transparent' && (
-                        <span
-                          style={{
-                            position: 'absolute',
-                            inset: 0,
-                            background: overlayBg,
-                            pointerEvents: 'none',
-                          }}
-                        />
-                      )}
+                      {overlayClass && <span className={`sa-reconstruct-overlay ${overlayClass}`} />}
 
                       {piece && (
                         <img
                           src={pieceUrl(settings.pieceSet, piece[0] as 'w' | 'b', piece[1])}
                           alt={piece}
-                          style={{ width: '86%', height: '86%', position: 'relative', zIndex: 1, pointerEvents: 'none' }}
+                          className="sa-reconstruct-piece"
                         />
                       )}
 
@@ -520,37 +490,17 @@ export default function Blindfold() {
                         <img
                           src={pieceUrl(settings.pieceSet, missing.expected[0] as 'w' | 'b', missing.expected[1])}
                           alt={missing.expected}
-                          style={{
-                            width: '72%',
-                            height: '72%',
-                            opacity: 0.48,
-                            position: 'relative',
-                            zIndex: 1,
-                            pointerEvents: 'none',
-                          }}
+                          className="sa-reconstruct-piece is-missing"
                         />
                       )}
 
-                      <span
-                        style={{
-                          position: 'absolute',
-                          bottom: 2,
-                          right: 3,
-                          fontSize: 9,
-                          fontWeight: 700,
-                          opacity: 0.65,
-                          color: isLight ? 'var(--board-dark, #7a583b)' : 'var(--board-light, #f0d9b5)',
-                          pointerEvents: 'none',
-                        }}
-                      >
-                        {sq}
-                      </span>
+                      <span className="sa-reconstruct-coord">{sq}</span>
                     </button>
                   );
                 })}
               </div>
             ) : isPeeking || gameOver ? (
-              <div style={{ position: 'relative' }}>
+              <div className="sa-rel">
                 <Board
                   fen={fen}
                   orientation={userColor}
@@ -559,46 +509,17 @@ export default function Blindfold() {
                   viewOnly
                 />
                 {isPeeking && !gameOver && (
-                  <div
-                    style={{
-                      position: 'absolute',
-                      top: 10,
-                      right: 10,
-                      zIndex: 35,
-                      padding: '5px 10px',
-                      borderRadius: 999,
-                      background: 'rgba(14, 16, 20, 0.86)',
-                      border: '1px solid var(--accent)',
-                      color: 'var(--accent)',
-                      fontWeight: 750,
-                      fontSize: 13,
-                    }}
-                  >
+                  <div className="sa-peek-badge">
                     Kurz-Blick: {(peekRemainingMs / 1000).toFixed(1)}s
                   </div>
                 )}
               </div>
             ) : (
-              <div
-                className="card"
-                style={{
-                  aspectRatio: '1',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  textAlign: 'center',
-                  gap: 14,
-                  background:
-                    'radial-gradient(circle at 50% 35%, rgba(129, 195, 90, 0.12), transparent 60%), var(--panel)',
-                  borderColor: 'var(--line-2)',
-                  padding: 28,
-                }}
-              >
-                <Icon name="eye" size={44} style={{ color: 'var(--text-3)' }} />
+              <div className="card sa-blind-cover">
+                <Icon name="eye" size={44} className="sa-blind-eye" />
                 <div>
-                  <h2 style={{ marginBottom: 6 }}>Brett verdeckt</h2>
-                  <p className="small muted" style={{ maxWidth: 320 }}>
+                  <h2 className="sa-mb-8">Brett verdeckt</h2>
+                  <p className="small muted sa-hero-desc">
                     {sans.length === 0
                       ? 'Die Startstellung steht im Kopf. Gib deinen ersten Zug ein.'
                       : `Halbzug ${sans.length} · Letzter Zug: ${formatSan(sans[sans.length - 1], 'de')}`}
@@ -606,23 +527,22 @@ export default function Blindfold() {
                 </div>
 
                 {chess.inCheck() && (
-                  <span className="badge red">Schach!</span>
+                  <span className="badge is-danger">Schach!</span>
                 )}
 
-                <div className="row wrap" style={{ justifyContent: 'center', gap: 8, marginTop: 4 }}>
-                  <button type="button" className="btn" onClick={triggerPeek}>
+                <div className="row wrap sa-center-row sa-mt-4">
+                  <Button onClick={triggerPeek}>
                     <Icon name="eye" size={16} />
                     Kurz zeigen (3,5s)
-                  </button>
+                  </Button>
                   {sans.length > 0 && voiceEnabled && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
+                    <Button
+                      variant="ghost"
                       onClick={() => speakMove(formatSan(sans[sans.length - 1], 'de'), sans.length % 2 === 1 ? 'Weiß' : 'Schwarz')}
                     >
-                      <Icon name="sound" size={16} />
+                      <Icon name="volume" size={16} />
                       Letzten Zug vorlesen
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>
@@ -630,9 +550,9 @@ export default function Blindfold() {
           </div>
 
           {/* Move history strip */}
-          <div className="card" style={{ padding: 12 }}>
-            <div className="spread" style={{ marginBottom: 8 }}>
-              <span className="small muted" style={{ fontWeight: 650 }}>
+          <div className="card sa-card-compact">
+            <div className="spread sa-mb-8">
+              <span className="small muted sa-semibold">
                 Zugverlauf ({sans.length} Halbzüge)
               </span>
               {sans.length > 0 && (
@@ -644,17 +564,7 @@ export default function Blindfold() {
             {movePairs.length === 0 ? (
               <div className="tiny dim">Noch keine Züge gespielt.</div>
             ) : (
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  gap: '4px 10px',
-                  maxHeight: 110,
-                  overflowY: 'auto',
-                  fontFamily: 'ui-monospace, Consolas, monospace',
-                  fontSize: 13.5,
-                }}
-              >
+              <div className="sa-blind-moves">
                 {movePairs.map((p) => (
                   <span key={p.num}>
                     <span className="dim">{p.num}.</span> {p.w} {p.b ?? ''}
@@ -669,27 +579,27 @@ export default function Blindfold() {
         <div className="side-panel">
           {mode === 'play' && (
             <>
-              <div className="card col" style={{ gap: 12 }}>
+              <div className="card col gap-12">
                 <div className="spread">
                   <h3>Zug eingeben</h3>
-                  <span className={`badge ${botThinking ? 'gold' : isUserTurn ? 'green' : 'gray'}`}>
+                  <span className={`badge ${botThinking ? 'is-warning' : isUserTurn ? 'is-success' : ''}`}>
                     {gameOver ? gameOver.result : botThinking ? 'Stockfish denkt…' : isUserTurn ? 'Du bist dran' : 'Warte…'}
                   </span>
                 </div>
 
                 {gameOver ? (
-                  <div className="col" style={{ gap: 8 }}>
+                  <div className="col gap-8">
                     <p className="small">
                       <strong>{gameOver.reason}</strong> — Ergebnis: {gameOver.result}
                     </p>
-                    <button type="button" className="btn btn-primary" onClick={() => startNewGame()}>
+                    <Button variant="primary" onClick={() => startNewGame()}>
                       <Icon name="refresh" size={16} />
                       Neue Partie starten
-                    </button>
+                    </Button>
                   </div>
                 ) : (
-                  <form className="col" style={{ gap: 8 }} onSubmit={handleMoveSubmit}>
-                    <div className="row" style={{ gap: 8 }}>
+                  <form className="col gap-8" onSubmit={handleMoveSubmit}>
+                    <div className="row gap-8">
                       <input
                         type="text"
                         className="input grow"
@@ -702,16 +612,16 @@ export default function Blindfold() {
                         disabled={!isUserTurn || botThinking}
                         autoComplete="off"
                       />
-                      <button
+                      <Button
                         type="submit"
-                        className="btn btn-primary"
+                        variant="primary"
                         disabled={!isUserTurn || botThinking || !moveInput.trim()}
                       >
                         Ziehen
-                      </button>
+                      </Button>
                     </div>
                     {moveError && (
-                      <div className="tiny" style={{ color: 'var(--red)' }}>
+                      <div className="tiny sa-text-danger">
                         {moveError}
                       </div>
                     )}
@@ -721,39 +631,40 @@ export default function Blindfold() {
                   </form>
                 )}
 
-                <div className="row wrap" style={{ gap: 8 }}>
-                  <button type="button" className="btn btn-sm" onClick={triggerPeek} disabled={isPeeking}>
+                <div className="row wrap gap-8">
+                  <Button size="sm" onClick={triggerPeek} disabled={isPeeking}>
                     <Icon name="eye" size={14} />
                     {isPeeking ? `${(peekRemainingMs / 1000).toFixed(1)}s` : 'Kurz zeigen'}
-                  </button>
-                  <button type="button" className="btn btn-sm" onClick={openQuizMode}>
+                  </Button>
+                  <Button size="sm" onClick={openQuizMode}>
                     <Icon name="target" size={14} />
                     Felder abfragen
-                  </button>
-                  <button type="button" className="btn btn-sm" onClick={() => setMode('reconstruct')}>
+                  </Button>
+                  <Button size="sm" onClick={() => setMode('reconstruct')}>
                     <Icon name="grid" size={14} />
                     Rekonstruieren
-                  </button>
+                  </Button>
                 </div>
               </div>
 
               {/* Game Settings */}
-              <div className="card col" style={{ gap: 12 }}>
+              <div className="card col gap-12">
                 <h3>Einstellungen</h3>
 
                 <div className="spread">
                   <span className="small muted">Deine Farbe</span>
                   <Seg<Color>
+                    label="Deine Farbe"
                     value={userColor}
                     onChange={(c) => startNewGame(c, elo)}
                     options={[
-                      { v: 'white', l: 'Weiß' },
-                      { v: 'black', l: 'Schwarz' },
+                      { value: 'white', label: 'Weiß' },
+                      { value: 'black', label: 'Schwarz' },
                     ]}
                   />
                 </div>
 
-                <div className="col" style={{ gap: 6 }}>
+                <div className="col gap-6">
                   <div className="spread">
                     <span className="small muted">Stockfish-Stärke</span>
                     <strong className="small">{elo} Elo</strong>
@@ -765,7 +676,7 @@ export default function Blindfold() {
                     step={100}
                     value={elo}
                     onChange={(e) => setElo(Number(e.target.value))}
-                    style={{ width: '100%', accentColor: 'var(--accent)' }}
+                    className="sa-range"
                   />
                   <div className="spread tiny dim">
                     <span>800</span>
@@ -779,20 +690,19 @@ export default function Blindfold() {
                     <div className="small">Züge vorlesen</div>
                     <div className="tiny dim">Spricht gegnerische Züge auf Deutsch aus</div>
                   </div>
-                  <Toggle on={voiceEnabled} onChange={setVoiceEnabled} />
+                  <Switch checked={voiceEnabled} onChange={setVoiceEnabled} label="Züge vorlesen" />
                 </div>
 
-                <div className="divider" style={{ margin: '4px 0' }} />
+                <div className="divider sa-my-4" />
 
-                <div className="row" style={{ gap: 8 }}>
-                  <button type="button" className="btn grow" onClick={() => startNewGame()}>
+                <div className="row gap-8">
+                  <Button className="grow" onClick={() => startNewGame()}>
                     <Icon name="refresh" size={15} />
                     Neues Spiel
-                  </button>
+                  </Button>
                   {!gameOver && sans.length > 0 && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-danger"
+                    <Button
+                      variant="danger"
                       onClick={() => {
                         getEngine('bot').stop();
                         setGameOver({
@@ -803,7 +713,7 @@ export default function Blindfold() {
                     >
                       <Icon name="flag" size={15} />
                       Aufgeben
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>
@@ -811,10 +721,10 @@ export default function Blindfold() {
           )}
 
           {mode === 'quiz' && (
-            <div className="card col" style={{ gap: 14 }}>
+            <div className="card col gap-12">
               <div className="spread">
                 <h3>Felder abfragen</h3>
-                <span className="badge blue">
+                <span className="badge is-info">
                   {quizScore.hit} / {quizScore.total} richtig
                 </span>
               </div>
@@ -823,23 +733,16 @@ export default function Blindfold() {
                 Trainiert dein mentales Brettbild zur aktuellen Stellung (Halbzug {sans.length}).
               </p>
 
-              <div
-                style={{
-                  padding: 14,
-                  borderRadius: 10,
-                  background: 'var(--bg-2)',
-                  border: '1px solid var(--line-2)',
-                }}
-              >
-                <div style={{ fontWeight: 700, fontSize: 16 }}>{quiz.prompt}</div>
+              <div className="sa-surface-box">
+                <div className="sa-strong sa-quiz-prompt">{quiz.prompt}</div>
                 {quiz.squares.length > 1 && (
-                  <div className="tiny dim" style={{ marginTop: 4 }}>
+                  <div className="tiny dim sa-mt-4">
                     Alle Felder mit Leerzeichen getrennt eingeben (z. B. a1 h1).
                   </div>
                 )}
               </div>
 
-              <form className="row" style={{ gap: 8 }} onSubmit={checkQuizAnswer}>
+              <form className="row gap-8" onSubmit={checkQuizAnswer}>
                 <input
                   type="text"
                   className="input grow"
@@ -848,48 +751,43 @@ export default function Blindfold() {
                   onChange={(e) => setQuizInput(e.target.value)}
                   autoComplete="off"
                 />
-                <button type="submit" className="btn btn-primary" disabled={!quizInput.trim()}>
+                <Button type="submit" variant="primary" disabled={!quizInput.trim()}>
                   Prüfen
-                </button>
+                </Button>
               </form>
 
               {quizResult && (
-                <div
-                  style={{
-                    padding: 12,
-                    borderRadius: 10,
-                    background: quizResult.ok ? 'rgba(129, 195, 90, 0.14)' : 'rgba(239, 91, 87, 0.14)',
-                    border: `1px solid ${quizResult.ok ? 'var(--accent)' : 'var(--red)'}`,
-                  }}
-                >
-                  <div style={{ fontWeight: 700, color: quizResult.ok ? 'var(--accent)' : 'var(--red)' }}>
-                    {quizResult.ok ? 'Richtig!' : 'Nicht ganz.'}
-                  </div>
-                  <div className="small" style={{ marginTop: 4 }}>
-                    Richtige Felder: <strong>{quizResult.expected.join(', ')}</strong>
+                <div className={`notice ${quizResult.ok ? 'is-success' : 'is-danger'}`}>
+                  <div>
+                    <div className="sa-strong">
+                      {quizResult.ok ? 'Richtig!' : 'Nicht ganz.'}
+                    </div>
+                    <div className="small sa-mt-4">
+                      Richtige Felder: <strong>{quizResult.expected.join(', ')}</strong>
+                    </div>
                   </div>
                 </div>
               )}
 
-              <div className="row wrap" style={{ gap: 8 }}>
-                <button type="button" className="btn grow" onClick={nextQuizQuestion}>
+              <div className="row wrap gap-8">
+                <Button className="grow" onClick={nextQuizQuestion}>
                   <Icon name="right" size={15} />
                   Nächste Frage
-                </button>
-                <button type="button" className="btn btn-ghost" onClick={triggerPeek}>
+                </Button>
+                <Button variant="ghost" onClick={triggerPeek}>
                   <Icon name="eye" size={15} />
                   Kurz zeigen
-                </button>
+                </Button>
               </div>
             </div>
           )}
 
           {mode === 'reconstruct' && (
-            <div className="card col" style={{ gap: 14 }}>
+            <div className="card col gap-12">
               <div className="spread">
                 <h3>Stellung rekonstruieren</h3>
                 {report && (
-                  <span className={`badge ${report.accuracy >= 85 ? 'green' : report.accuracy >= 55 ? 'gold' : 'red'}`}>
+                  <span className={`badge ${report.accuracy >= 85 ? 'is-success' : report.accuracy >= 55 ? 'is-warning' : 'is-danger'}`}>
                     {report.accuracy}% Treffer
                   </span>
                 )}
@@ -900,122 +798,92 @@ export default function Blindfold() {
               </p>
 
               {/* Piece Palette */}
-              <div className="col" style={{ gap: 8 }}>
-                <div className="tiny dim" style={{ fontWeight: 650 }}>Weiße Figuren</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 6 }}>
+              <div className="col gap-8">
+                <div className="tiny dim sa-semibold">Weiße Figuren</div>
+                <div className="sa-piece-palette">
                   {PALETTE_WHITE.map((code) => (
                     <button
                       key={code}
                       type="button"
                       onClick={() => setSelectedPiece(code)}
-                      className="btn btn-sm"
-                      style={{
-                        padding: 4,
-                        aspectRatio: '1',
-                        borderColor: selectedPiece === code ? 'var(--accent)' : undefined,
-                        background: selectedPiece === code ? 'rgba(129, 195, 90, 0.18)' : undefined,
-                      }}
+                      className={`btn btn-sm sa-palette-btn ${selectedPiece === code ? 'is-active' : ''}`}
                     >
-                      <img
-                        src={pieceUrl(settings.pieceSet, 'w', code[1])}
-                        alt={code}
-                        style={{ width: '100%', height: '100%' }}
-                      />
+                      <img src={pieceUrl(settings.pieceSet, 'w', code[1])} alt={code} />
                     </button>
                   ))}
                 </div>
 
-                <div className="tiny dim" style={{ fontWeight: 650, marginTop: 4 }}>Schwarze Figuren</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 6 }}>
+                <div className="tiny dim sa-semibold sa-mt-4">Schwarze Figuren</div>
+                <div className="sa-piece-palette">
                   {PALETTE_BLACK.map((code) => (
                     <button
                       key={code}
                       type="button"
                       onClick={() => setSelectedPiece(code)}
-                      className="btn btn-sm"
-                      style={{
-                        padding: 4,
-                        aspectRatio: '1',
-                        borderColor: selectedPiece === code ? 'var(--accent)' : undefined,
-                        background: selectedPiece === code ? 'rgba(129, 195, 90, 0.18)' : undefined,
-                      }}
+                      className={`btn btn-sm sa-palette-btn ${selectedPiece === code ? 'is-active' : ''}`}
                     >
-                      <img
-                        src={pieceUrl(settings.pieceSet, 'b', code[1])}
-                        alt={code}
-                        style={{ width: '100%', height: '100%' }}
-                      />
+                      <img src={pieceUrl(settings.pieceSet, 'b', code[1])} alt={code} />
                     </button>
                   ))}
                 </div>
               </div>
 
-              <div className="row wrap" style={{ gap: 6 }}>
-                <button
-                  type="button"
-                  className={`btn btn-sm ${selectedPiece === 'erase' ? 'btn-blue' : ''}`}
+              <div className="row wrap gap-6">
+                <Button
+                  size="sm"
+                  variant={selectedPiece === 'erase' ? 'primary' : 'secondary'}
                   onClick={() => setSelectedPiece('erase')}
                 >
                   <Icon name="trash" size={14} />
                   Radierer
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
                   onClick={() => {
                     setPlaced(boardMapFromFen(START_FEN));
                     setReport(null);
                   }}
                 >
                   Startstellung
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
                   onClick={() => {
                     setPlaced({});
                     setReport(null);
                   }}
                 >
                   Leeren
-                </button>
+                </Button>
               </div>
 
-              <button type="button" className="btn btn-primary btn-block" onClick={evaluateReconstruction}>
+              <Button variant="primary" block onClick={evaluateReconstruction}>
                 <Icon name="check" size={16} />
                 Prüfen
-              </button>
+              </Button>
 
               {report && (
-                <div
-                  style={{
-                    padding: 12,
-                    borderRadius: 10,
-                    background: 'var(--bg-2)',
-                    border: '1px solid var(--line-2)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 6,
-                  }}
-                >
-                  <div style={{ fontWeight: 700 }}>
+                <div className="sa-surface-box col gap-6">
+                  <div className="sa-strong">
                     Ergebnis: {report.accuracy}% ({report.matched} / {report.totalTarget} Figuren exakt)
                   </div>
                   {report.missingSquares.length > 0 && (
-                    <div className="tiny" style={{ color: 'var(--gold)' }}>
+                    <div className="tiny sa-text-warn">
                       Fehlend ({report.missingSquares.length}):{' '}
                       {report.missingSquares.map((m) => m.sq).slice(0, 10).join(', ')}
                       {report.missingSquares.length > 10 ? '…' : ''}
                     </div>
                   )}
                   {(report.wrongSquares.length > 0 || report.extraSquares.length > 0) && (
-                    <div className="tiny" style={{ color: 'var(--red)' }}>
+                    <div className="tiny sa-text-danger">
                       Falsch/Zuviel ({report.wrongSquares.length + report.extraSquares.length}):{' '}
                       {[...report.wrongSquares, ...report.extraSquares].slice(0, 10).join(', ')}
                     </div>
                   )}
                   {report.accuracy === 100 && (
-                    <div className="tiny" style={{ color: 'var(--accent)' }}>
+                    <div className="tiny sa-text-ok">
                       Perfektes mentales Brettbild!
                     </div>
                   )}
@@ -1025,6 +893,6 @@ export default function Blindfold() {
           )}
         </div>
       </div>
-    </div>
+    </Page>
   );
 }

@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Chess } from 'chess.js';
 import type { Key } from '@lichess-org/chessground/types';
+import { Icon, IconButton, Page, PageHeader, Seg, Spinner, navigate } from '../design/react/index.ts';
 import Board, { type DrawShape } from '../components/Board';
-import Icon from '../components/Icon';
 import { loadOpenings, allCourses, type OpeningEntry, type TrieNode } from '../lib/openings';
 import { lineSans } from '../lib/coursePgn';
 import { useStore } from '../lib/store';
-import { navigate } from '../lib/router';
 import { epd, fenAfterSans, formatSan, moveToUci } from '../lib/chess';
 import { moveSound } from '../lib/sound';
 import { formatEval, getEngine, type EngineLine } from '../lib/engine';
@@ -145,7 +144,8 @@ export default function Explorer() {
   })();
 
   return (
-    <div className="page page-wide">
+    <Page width="wide">
+      <PageHeader title="Eröffnungsbaum" back="/openings" />
       <div className="board-layout">
         <div className="board-col">
           <div className="board-size no-eval">
@@ -153,70 +153,64 @@ export default function Explorer() {
           </div>
         </div>
         <div className="side-panel">
-          <div className="card">
+          <div className="card stack">
             <div className="spread">
-              <h3>
-                <Icon name="tree" size={18} style={{ verticalAlign: -3, marginRight: 6 }} />
-                Eröffnungsbaum
-              </h3>
-              <span className="tiny dim">{data ? `${data.list.length.toLocaleString('de-DE')} Varianten` : 'lädt …'}</span>
+              <div className="cluster">
+                <Icon name="tree" size={18} />
+                <span className="card-title">Eröffnungsbaum</span>
+              </div>
+              <span className="text-xs muted num">{data ? `${data.list.length.toLocaleString('de-DE')} Varianten` : 'lädt …'}</span>
             </div>
-            <div style={{ marginTop: 10 }}>
+            <div>
               {named ? (
                 <>
-                  <div className="badge gray">{named.eco}</div>
-                  <div style={{ fontWeight: 700, fontSize: 16, marginTop: 4 }}>{named.name}</div>
-                  <div className="tiny dim">{named.en}</div>
+                  <span className="badge">{named.eco}</span>
+                  <div className="sa-semibold sa-mt-4">{named.name}</div>
+                  <div className="text-xs muted">{named.en}</div>
                 </>
               ) : (
-                <div className="small muted">{path.length ? 'Keine benannte Stellung' : 'Ausgangsstellung'}</div>
+                <div className="text-sm muted">{path.length ? 'Keine benannte Stellung' : 'Ausgangsstellung'}</div>
               )}
             </div>
-            <div className="row wrap" style={{ gap: 2, marginTop: 10, fontSize: 14 }}>
+            <div className="cluster text-label">
               {path.map((s, i) => (
                 <span key={i} className="mv-inline" onClick={() => setPath(path.slice(0, i + 1))}>
-                  {i % 2 === 0 && <span className="dim">{i / 2 + 1}.</span>}
+                  {i % 2 === 0 && <span className="muted">{i / 2 + 1}.</span>}
                   {formatSan(s, notation)}
                 </span>
               ))}
             </div>
-            <div className="row" style={{ marginTop: 10, gap: 6 }}>
-              <button className="btn btn-sm" onClick={() => setPath([])}>
-                <Icon name="first" />
-              </button>
-              <button className="btn btn-sm" onClick={() => setPath(path.slice(0, -1))} disabled={!path.length}>
-                <Icon name="left" />
-              </button>
-              <button className="btn btn-sm" onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}>
-                <Icon name="flip" />
-              </button>
+            <div className="cluster">
+              <IconButton icon="first" size="sm" label="Anfang" onClick={() => setPath([])} />
+              <IconButton icon="left" size="sm" label="Zurück" onClick={() => setPath(path.slice(0, -1))} disabled={!path.length} />
+              <IconButton icon="flip" size="sm" label="Brett drehen" onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))} />
               <span className="grow" />
-              <span className="small" title="Stockfish-Bewertung">
-                {evalLine ? <b>{formatEval(evalLine)}</b> : <span className="spinner" style={{ width: 12, height: 12 }} />}
+              <span className="text-sm num" title="Stockfish-Bewertung">
+                {evalLine ? <strong>{formatEval(evalLine)}</strong> : <Spinner />}
               </span>
             </div>
           </div>
 
-          <div className="card" style={{ padding: 10 }}>
-            <div className="spread" style={{ padding: '2px 6px 8px', gap: 8 }}>
-              <span className="tiny dim">{source === 'eco' ? 'Bekannte Fortsetzungen (Offline)' : 'Lichess Meisterpartien (Cache 7 Tage)'}</span>
-              <div className="row" style={{ gap: 4 }}>
-                <button className={`btn btn-sm${source === 'eco' ? ' btn-primary' : ''}`} onClick={() => setSource('eco')}>
-                  ECO
-                </button>
-                <button className={`btn btn-sm${source === 'masters' ? ' btn-primary' : ''}`} onClick={() => setSource('masters')}>
-                  Masters
-                </button>
-              </div>
+          <div className="card stack">
+            <div className="spread wrap">
+              <span className="text-xs muted">{source === 'eco' ? 'Bekannte Fortsetzungen (Offline)' : 'Lichess Meisterpartien (Cache 7 Tage)'}</span>
+              <Seg
+                label="Quelle"
+                value={source}
+                options={[
+                  { value: 'eco', label: 'ECO' },
+                  { value: 'masters', label: 'Masters' },
+                ]}
+                onChange={setSource}
+              />
             </div>
             {source === 'eco' ? (
               children.length ? (
-                <div className="col" style={{ gap: 2, maxHeight: 330, overflowY: 'auto' }}>
+                <div className="sa-explorer-list">
                   {children.map((c) => (
                     <div
                       key={c.san}
                       className="engine-line"
-                      style={{ alignItems: 'center' }}
                       onMouseEnter={() => setHover(c.san)}
                       onMouseLeave={() => setHover(null)}
                       onClick={() => {
@@ -225,32 +219,26 @@ export default function Explorer() {
                         setHover(null);
                       }}
                     >
-                      <b style={{ minWidth: 52 }}>{formatSan(c.san, notation)}</b>
-                      <span className="pv grow" style={{ fontSize: 12.5 }}>
-                        {c.entry?.name ?? firstNamed(c)?.name ?? ''}
-                      </span>
-                      <span style={{ width: 70, height: 6, borderRadius: 4, background: 'var(--panel-3)', overflow: 'hidden', flex: 'none' }}>
-                        <span style={{ display: 'block', height: '100%', width: `${(c.count / Math.max(1, total)) * 100}%`, background: 'var(--blue)' }} />
+                      <strong className="sa-mv-col">{formatSan(c.san, notation)}</strong>
+                      <span className="pv grow text-xs">{c.entry?.name ?? firstNamed(c)?.name ?? ''}</span>
+                      <span className="sa-eco-bar">
+                        <span style={{ width: `${(c.count / Math.max(1, total)) * 100}%` }} />
                       </span>
                     </div>
                   ))}
                 </div>
               ) : (
-                <div className="small dim" style={{ padding: 6 }}>
-                  Hier endet die Eröffnungsdatenbank – ab jetzt beginnt das Mittelspiel.
-                </div>
+                <div className="text-sm muted">Hier endet die Eröffnungsdatenbank – ab jetzt beginnt das Mittelspiel.</div>
               )
             ) : mastersLoading ? (
-              <div className="row" style={{ padding: 10, gap: 8 }}>
-                <span className="spinner" style={{ width: 14, height: 14 }} />
-                <span className="small muted">Lade Meisterpartien …</span>
+              <div className="cluster">
+                <Spinner />
+                <span className="text-sm muted">Lade Meisterpartien …</span>
               </div>
             ) : mastersErr ? (
-              <div className="small muted" style={{ padding: 6 }}>
-                {mastersErr}
-              </div>
+              <div className="text-sm muted">{mastersErr}</div>
             ) : masters && masters.moves.length > 0 ? (
-              <div className="col" style={{ gap: 2, maxHeight: 330, overflowY: 'auto' }}>
+              <div className="sa-explorer-list">
                 {masters.moves.map((m) => {
                   const sum = Math.max(1, m.white + m.draws + m.black);
                   const wPct = Math.round((m.white / sum) * 100);
@@ -260,7 +248,6 @@ export default function Explorer() {
                     <div
                       key={m.uci}
                       className="engine-line"
-                      style={{ alignItems: 'center', gap: 8 }}
                       onMouseEnter={() => setHover(m.san)}
                       onMouseLeave={() => setHover(null)}
                       onClick={() => {
@@ -269,49 +256,51 @@ export default function Explorer() {
                         setHover(null);
                       }}
                     >
-                      <b style={{ minWidth: 52 }}>{formatSan(m.san, notation)}</b>
-                      <span className="tiny dim" style={{ minWidth: 58 }}>
-                        {sum.toLocaleString('de-DE')}
-                      </span>
-                      <span
-                        title={`Weiß ${wPct}% · Remis ${dPct}% · Schwarz ${bPct}%`}
-                        style={{ flex: 1, height: 8, borderRadius: 4, overflow: 'hidden', display: 'flex', background: 'var(--panel-3)' }}
-                      >
-                        <span style={{ width: `${wPct}%`, background: '#e8eaed' }} />
-                        <span style={{ width: `${dPct}%`, background: '#7c8594' }} />
-                        <span style={{ width: `${bPct}%`, background: '#2a2f3a' }} />
+                      <strong className="sa-mv-col">{formatSan(m.san, notation)}</strong>
+                      <span className="text-xs muted num sa-count-col">{sum.toLocaleString('de-DE')}</span>
+                      <span title={`Weiß ${wPct} % · Remis ${dPct} % · Schwarz ${bPct} %`} className="sa-wdl-bar">
+                        <span className="sa-wdl-w" style={{ width: `${wPct}%` }} />
+                        <span className="sa-wdl-d" style={{ width: `${dPct}%` }} />
+                        <span className="sa-wdl-b" style={{ width: `${bPct}%` }} />
                       </span>
                     </div>
                   );
                 })}
               </div>
             ) : (
-              <div className="small dim" style={{ padding: 6 }}>
-                Keine Meisterpartien für diese Stellung gefunden.
-              </div>
+              <div className="text-sm muted">Keine Meisterpartien für diese Stellung gefunden.</div>
             )}
           </div>
 
           {courseHits.length > 0 && (
-            <div className="card" style={{ padding: 12 }}>
-              <div className="tiny dim" style={{ marginBottom: 6 }}>
-                In deinen Kursen
-              </div>
+            <div className="card stack">
+              <div className="eyebrow">In deinen Kursen</div>
               {courseHits.map((h) => (
                 <div key={h.courseId + h.lineId} className="engine-line" onClick={() => navigate(`/openings-train?course=${h.courseId}&mode=learn&line=${h.lineId}`)}>
-                  <Icon name="book" size={14} className="dim" />
+                  <Icon name="book" size={16} className="muted" />
                   <span className="grow">
-                    <b>{h.line}</b> <span className="dim">· {h.course}</span>
+                    <strong>{h.line}</strong> <span className="muted">· {h.course}</span>
                   </span>
                 </div>
               ))}
             </div>
           )}
 
-          <div className="card" style={{ padding: 12 }}>
-            <input className="input" placeholder="Eröffnung suchen, z. B. „Najdorf“ oder „B12“" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <div className="card stack">
+            <div className="search-field">
+              <Icon name="search" size={20} />
+              <input
+                type="search"
+                className="input"
+                placeholder="Eröffnung suchen, z. B. „Najdorf“ oder „B12“"
+                aria-label="Eröffnung suchen"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              {search ? <IconButton icon="x" size="sm" label="Suche leeren" onClick={() => setSearch('')} /> : null}
+            </div>
             {results.length > 0 && (
-              <div className="col" style={{ gap: 2, marginTop: 8, maxHeight: 260, overflowY: 'auto' }}>
+              <div className="sa-explorer-list">
                 {results.map((r) => (
                   <div
                     key={r.eco + r.sans.join()}
@@ -321,10 +310,8 @@ export default function Explorer() {
                       setSearch('');
                     }}
                   >
-                    <span className="badge gray">{r.eco}</span>
-                    <span className="pv" style={{ color: 'var(--text)' }}>
-                      {r.name}
-                    </span>
+                    <span className="badge">{r.eco}</span>
+                    <span className="pv sa-text-main">{r.name}</span>
                   </div>
                 ))}
               </div>
@@ -332,7 +319,7 @@ export default function Explorer() {
           </div>
         </div>
       </div>
-    </div>
+    </Page>
   );
 }
 

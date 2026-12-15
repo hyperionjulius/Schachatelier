@@ -1,12 +1,10 @@
 import { useState } from 'react';
-import Icon from '../components/Icon';
-import { Seg } from '../components/ui';
+import { Button, Icon, Page, PageHeader, Seg, navigate } from '../design/react/index.ts';
 import { LEVELS } from '../data/courses';
 import { allCourses } from '../lib/openings';
 import { lineKey, useStore } from '../lib/store';
 import { isDue } from '../lib/srs';
 import type { Course } from '../lib/types';
-import { navigate } from '../lib/router';
 import MiniBoard from '../components/MiniBoard';
 import { fenAfterSans } from '../lib/chess';
 import { lineSans } from '../lib/coursePgn';
@@ -56,7 +54,15 @@ function computeCourseFen(c: Course): string {
   return fenAfterSans(n ? common.slice(0, n) : all[0].slice(0, 4));
 }
 
-function CourseRow({ c, isLast, recommended }: { c: Course; isLast: boolean; recommended?: boolean }) {
+const LEVEL_BADGE: Record<string, string> = {
+  green: 'is-success',
+  blue: 'is-accent',
+  gold: 'is-warning',
+  red: 'is-danger',
+  purple: '',
+};
+
+function CourseRow({ c, recommended }: { c: Course; recommended?: boolean }) {
   const lines = useStore((s) => s.lines);
   const p = courseProgress(c, lines);
   const pct = (p.learned / Math.max(1, p.total)) * 100;
@@ -67,6 +73,7 @@ function CourseRow({ c, isLast, recommended }: { c: Course; isLast: boolean; rec
     <div
       role="button"
       tabIndex={0}
+      className="list-row sa-course-row"
       onClick={() => navigate(`/openings/${c.id}`)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -74,85 +81,55 @@ function CourseRow({ c, isLast, recommended }: { c: Course; isLast: boolean; rec
           navigate(`/openings/${c.id}`);
         }
       }}
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 14,
-        padding: '11px 16px',
-        borderBottom: isLast ? 'none' : '1px solid var(--line)',
-        cursor: 'pointer',
-        flexWrap: 'wrap',
-      }}
     >
-      <div style={{ width: 56, height: 56, flex: 'none', borderRadius: 4, overflow: 'hidden', border: '1px solid var(--line)' }}>
+      <div className="sa-course-thumb">
         <MiniBoard fen={courseFen(c)} orientation={c.side} />
       </div>
 
-      <div style={{ flex: '1 1 240px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
-        <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
-          <span style={{ fontWeight: 650, fontSize: 14.5, color: 'var(--text)' }}>{c.name}</span>
-          {c.eco && (
-            <span className="tiny dim" style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
-              {c.eco}
-            </span>
-          )}
-          <span className={`badge ${c.side === 'white' ? 'gray' : 'purple'}`}>{c.side === 'white' ? 'Weiß' : 'Schwarz'}</span>
-          {!c.custom && <span className={`badge ${LEVELS[c.level].color}`}>{LEVELS[c.level].name}</span>}
-          {c.custom && <span className="badge gold">Eigenes</span>}
-          {recommended && <span className="badge blue">Empfohlen</span>}
+      <div className="list-body sa-course-body">
+        <div className="cluster">
+          <span className="sa-semibold">{c.name}</span>
+          {c.eco ? <span className="text-xs muted num">{c.eco}</span> : null}
+          <span className="badge">{c.side === 'white' ? 'Weiß' : 'Schwarz'}</span>
+          {!c.custom ? <span className={`badge ${LEVEL_BADGE[LEVELS[c.level].color] ?? ''}`}>{LEVELS[c.level].name}</span> : null}
+          {c.custom ? <span className="badge is-warning">Eigenes</span> : null}
+          {recommended ? <span className="badge is-accent">Empfohlen</span> : null}
         </div>
-        <div
-          className="tiny muted"
-          style={{
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {c.tagline}
-        </div>
+        <div className="list-meta">{c.tagline}</div>
       </div>
 
-      <div style={{ width: 150, flex: '0 0 150px', display: 'flex', flexDirection: 'column', gap: 5 }}>
-        <div className="spread tiny" style={{ gap: 6 }}>
-          <span className="muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
+      <div className="sa-course-progress">
+        <div className="spread text-xs">
+          <span className="muted num">
             {p.learned}/{p.total}
           </span>
-          {p.due > 0 && <span className="badge gold">{p.due} fällig</span>}
+          {p.due > 0 ? <span className="badge is-warning">{p.due} fällig</span> : null}
         </div>
-        <div className="progress" style={{ height: 5 }}>
-          <div style={{ width: `${pct}%`, background: c.color }} />
+        <div className="progress">
+          <span style={{ width: `${pct}%`, background: c.color }} />
         </div>
       </div>
 
-      <div
-        className="row"
-        style={{ gap: 6, flexShrink: 0 }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <button
-          type="button"
-          className={`btn btn-sm ${hasUnlearned && !p.due ? 'btn-primary' : ''}`}
+      <div className="btn-row sa-course-actions" onClick={(e) => e.stopPropagation()}>
+        <Button
+          size="sm"
+          variant={hasUnlearned && !p.due ? 'primary' : 'secondary'}
           disabled={!hasUnlearned}
           onClick={() => navigate(`/openings-train?course=${c.id}&mode=learn`)}
         >
           Lernen
-        </button>
-        <button
-          type="button"
-          className={`btn btn-sm ${p.due > 0 ? 'btn-primary' : ''}`}
+        </Button>
+        <Button
+          size="sm"
+          variant={p.due > 0 ? 'primary' : 'secondary'}
           disabled={!hasLearned}
           onClick={() => navigate(`/openings-train?course=${c.id}&mode=review`)}
         >
           Abruf
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={() => navigate(`/openings/${c.id}`)}
-        >
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => navigate(`/openings/${c.id}`)}>
           Details
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -178,136 +155,91 @@ export default function Openings() {
   const totalLearned = courses.reduce((n, c) => n + courseProgress(c, lines).learned, 0);
 
   return (
-    <div className="page">
-      {/* Studio Bar */}
-      <div
-        className="spread wrap"
-        style={{
-          gap: 12,
-          paddingBottom: 16,
-          marginBottom: 18,
-          borderBottom: '1px solid var(--line)',
-          alignItems: 'center',
-        }}
-      >
-        <div className="col" style={{ gap: 2 }}>
-          <h1 style={{ margin: 0, fontSize: 22 }}>Eröffnungen</h1>
-          <div className="tiny muted">
-            {totalLearned} Linien gelernt · {totalDue ? `${totalDue} fällig` : 'Alles aktuell'} · Empfohlen: {LEVELS[rec].name} ({LEVELS[rec].range})
-          </div>
-        </div>
-
-        <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
-          <Seg
-            value={side}
-            options={[
-              { v: 'all', l: 'Alle' },
-              { v: 'white', l: 'Weiß' },
-              { v: 'black', l: 'Schwarz' },
-            ]}
-            onChange={setSide}
-          />
-          <button type="button" className="btn btn-sm" onClick={() => navigate('/repertoire/new')}>
-            <Icon name="plus" size={14} /> Repertoire-Editor
-          </button>
-          <button type="button" className="btn btn-sm" onClick={() => navigate('/explorer')}>
-            <Icon name="tree" size={14} /> Eröffnungsbaum
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${totalDue > 0 ? 'btn-primary' : ''}`}
+    <Page>
+      <PageHeader
+        title="Eröffnungen"
+        subtitle={`${totalLearned} Linien gelernt · ${totalDue ? `${totalDue} fällig` : 'Alles aktuell'} · Empfohlen: ${LEVELS[rec].name} (${LEVELS[rec].range})`}
+        actions={
+          <Button
+            variant={totalDue > 0 ? 'primary' : 'secondary'}
+            size="sm"
+            icon="repeat"
             disabled={!totalDue}
             onClick={() => navigate('/openings-train?course=all&mode=review')}
           >
-            <Icon name="repeat" size={14} /> Alle fälligen wiederholen{totalDue > 0 ? ` (${totalDue})` : ''}
-          </button>
-        </div>
+            Wiederholen{totalDue > 0 ? ` (${totalDue})` : ''}
+          </Button>
+        }
+      />
+
+      <div className="cluster sa-mb-16">
+        <Seg
+          label="Farbe filtern"
+          value={side}
+          options={[
+            { value: 'all', label: 'Alle' },
+            { value: 'white', label: 'Weiß' },
+            { value: 'black', label: 'Schwarz' },
+          ]}
+          onChange={setSide}
+        />
+        <Button size="sm" icon="plus" onClick={() => navigate('/repertoire/new')}>
+          Repertoire-Editor
+        </Button>
+        <Button size="sm" icon="tree" onClick={() => navigate('/explorer')}>
+          Eröffnungsbaum
+        </Button>
       </div>
 
       {/* Kurse nach Niveau */}
-      <div className="col" style={{ gap: 20 }}>
+      <div className="stack">
         {[1, 2, 3, 4].map((lvl) => {
           const list = builtin.filter((c) => c.level === lvl);
           if (!list.length) return null;
           return (
-            <div key={lvl} className="col" style={{ gap: 8 }}>
-              <div className="row" style={{ gap: 8, alignItems: 'center' }}>
-                <span className="small" style={{ fontWeight: 650, color: 'var(--text-2)' }}>
-                  {LEVELS[lvl].name}
-                </span>
-                <span className="tiny dim">{LEVELS[lvl].range}</span>
+            <section key={lvl} className="section">
+              <div className="section-head">
+                <h2>{LEVELS[lvl].name}</h2>
+                <span className="text-xs muted">{LEVELS[lvl].range}</span>
               </div>
-              <div
-                style={{
-                  background: 'var(--panel)',
-                  border: '1px solid var(--line)',
-                  borderRadius: 10,
-                  overflow: 'hidden',
-                }}
-              >
-                {list.map((c, idx) => (
-                  <CourseRow
-                    key={c.id}
-                    c={c}
-                    isLast={idx === list.length - 1}
-                    recommended={recommendedIds.has(c.id)}
-                  />
+              <div className="list is-boxed">
+                {list.map((c) => (
+                  <CourseRow key={c.id} c={c} recommended={recommendedIds.has(c.id)} />
                 ))}
               </div>
-            </div>
+            </section>
           );
         })}
 
         {/* Eigene Repertoires */}
-        <div className="col" style={{ gap: 8 }}>
-          <div className="spread">
-            <span className="small" style={{ fontWeight: 650, color: 'var(--text-2)' }}>
-              Eigene Repertoires
-            </span>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/repertoire/new')}>
-              <Icon name="plus" size={14} /> Neu
-            </button>
+        <section className="section">
+          <div className="section-head">
+            <h2>Eigene Repertoires</h2>
+            <Button variant="ghost" size="sm" icon="plus" onClick={() => navigate('/repertoire/new')}>
+              Neu
+            </Button>
           </div>
           {custom.length > 0 ? (
-            <div
-              style={{
-                background: 'var(--panel)',
-                border: '1px solid var(--line)',
-                borderRadius: 10,
-                overflow: 'hidden',
-              }}
-            >
-              {custom.map((c, idx) => (
-                <CourseRow key={c.id} c={c} isLast={idx === custom.length - 1} />
+            <div className="list is-boxed">
+              {custom.map((c) => (
+                <CourseRow key={c.id} c={c} />
               ))}
             </div>
           ) : (
-            <div
-              style={{
-                background: 'var(--panel)',
-                border: '1px solid var(--line)',
-                borderRadius: 10,
-                padding: '18px 20px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 14,
-                flexWrap: 'wrap',
-              }}
-            >
-              <div className="row" style={{ gap: 10 }}>
-                <Icon name="book" size={18} style={{ color: 'var(--text-3)' }} />
-                <span className="small muted">
+            <div className="card spread wrap">
+              <div className="cluster">
+                <Icon name="book" size={20} className="muted" />
+                <span className="text-sm muted">
                   Noch keine eigenen Repertoires angelegt. Erstelle Linien mit Kommentaren und trainiere sie im selben Ablauf.
                 </span>
               </div>
-              <button type="button" className="btn btn-sm" onClick={() => navigate('/repertoire/new')}>
-                <Icon name="plus" size={14} /> Repertoire-Editor öffnen
-              </button>
+              <Button size="sm" icon="plus" onClick={() => navigate('/repertoire/new')}>
+                Repertoire-Editor öffnen
+              </Button>
             </div>
           )}
-        </div>
+        </section>
       </div>
-    </div>
+    </Page>
   );
 }

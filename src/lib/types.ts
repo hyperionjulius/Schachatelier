@@ -136,26 +136,40 @@ export interface DayStats {
   games: number;
 }
 
-// ---------- Darstellung der App-Oberfläche ----------
+// ---------- Veraltete Darstellungsfelder (nur noch für Sync-Abwärtskompatibilität erhalten; Darstellung steuert jetzt Museion unter src/app/appearance.ts) ----------
+/** @deprecated Wird nicht mehr von der Oberfläche genutzt; verbleibt für Server-Sync-Kompatibilität. */
 export const UI_THEME_IDS = ['atelier', 'system', 'slate', 'midnight', 'forest', 'paper', 'sand'] as const;
+/** @deprecated */
 export type UiThemeId = (typeof UI_THEME_IDS)[number];
 
+/** @deprecated */
 export const ACCENT_IDS = ['sage', 'emerald', 'ocean', 'amber', 'violet', 'coral'] as const;
+/** @deprecated */
 export type AccentId = (typeof ACCENT_IDS)[number];
 
+/** @deprecated */
 export const UI_FONT_IDS = ['dm-sans', 'manrope', 'system', 'serif'] as const;
+/** @deprecated */
 export type UiFontId = (typeof UI_FONT_IDS)[number];
 
+/** @deprecated */
 export const UI_SCALES = [92, 100, 108, 115] as const;
+/** @deprecated */
 export type UiScale = (typeof UI_SCALES)[number];
 
+/** @deprecated */
 export const DENSITIES = ['compact', 'comfortable', 'spacious'] as const;
+/** @deprecated */
 export type Density = (typeof DENSITIES)[number];
 
+/** @deprecated */
 export const RADIUS_IDS = ['sharp', 'atelier', 'soft'] as const;
+/** @deprecated */
 export type RadiusId = (typeof RADIUS_IDS)[number];
 
-/** Alle Einstellungen, die das Erscheinungsbild der App-Oberfläche (nicht des Bretts) bestimmen */
+/**
+ * @deprecated Veraltete Oberflächenfelder im Sync-Format. Darstellung wird pro Gerät in `schachatelier.appearance` (Museion) gespeichert.
+ */
 export interface UiAppearance {
   uiTheme: UiThemeId;
   accent: AccentId;
@@ -166,6 +180,7 @@ export interface UiAppearance {
   reducedMotion: boolean;
 }
 
+/** @deprecated */
 export const UI_APPEARANCE_DEFAULTS: UiAppearance = {
   uiTheme: 'atelier',
   accent: 'sage',

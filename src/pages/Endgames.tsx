@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chess, type Move } from 'chess.js';
 import type { Key } from '@lichess-org/chessground/types';
+import { Button, EmptyState, Icon, Page, PageHeader, Spinner, navigate } from '../design/react/index.ts';
 import Board, { type DrawShape } from '../components/Board';
-import Icon from '../components/Icon';
 import MiniBoard from '../components/MiniBoard';
 import { ENDGAMES, type EndgameLesson } from '../data/endgames';
 import { useStore } from '../lib/store';
-import { navigate } from '../lib/router';
 import { getEngine } from '../lib/engine';
 import { parseUci, turnColor } from '../lib/chess';
 import { moveSound, playSound } from '../lib/sound';
@@ -19,56 +18,52 @@ export default function Endgames() {
   const cats = [...new Set(ENDGAMES.map((e) => e.category))];
   const solved = ENDGAMES.filter((e) => results[e.id]?.solved).length;
   return (
-    <div className="page">
-      <div className="page-header">
-        <div>
-          <h1>Endspiele</h1>
-          <p>Die Stellungen, die jeder Schachspieler beherrschen muss – gespielt gegen Stockfish in voller Stärke.</p>
-        </div>
-        <div className="card-flat">
-          <div className="stat">
-            <span className="v">
-              {solved}/{ENDGAMES.length}
-            </span>
-            <span className="l">gemeistert</span>
-          </div>
-        </div>
-      </div>
+    <Page>
+      <PageHeader
+        title="Endspiele"
+        subtitle="Die Stellungen, die jeder Schachspieler beherrschen muss – gespielt gegen Stockfish in voller Stärke."
+        back="/mehr"
+        actions={
+          <span className="badge is-accent num">
+            {solved}/{ENDGAMES.length} gemeistert
+          </span>
+        }
+      />
       {cats.map((cat) => (
-        <div key={cat} className="section">
-          <div className="section-title">
+        <section key={cat} className="section">
+          <div className="section-head">
             <h2>{cat}</h2>
           </div>
-          <div className="grid grid-auto">
+          <div className="auto-grid">
             {ENDGAMES.filter((e) => e.category === cat).map((e) => {
               const r = results[e.id];
               return (
-                <div key={e.id} className="tile" onClick={() => navigate(`/endgames/${e.id}`)}>
+                <button key={e.id} type="button" className="card sa-endgame-card" onClick={() => navigate(`/endgames/${e.id}`)}>
                   <div className="row" style={{ alignItems: 'flex-start' }}>
-                    <div style={{ width: 86, flex: 'none' }}>
+                    <div className="sa-endgame-thumb">
                       <MiniBoard fen={e.fen} orientation={turnColor(e.fen)} />
                     </div>
-                    <div className="col grow" style={{ gap: 4 }}>
+                    <div className="col grow">
                       <div className="spread">
                         <h3>{e.name}</h3>
-                        {r?.solved && <span className="badge green">Gemeistert</span>}
+                        {r?.solved && <span className="badge is-success">Gemeistert</span>}
                       </div>
-                      <span className="badge gray" style={{ alignSelf: 'flex-start' }}>
+                      <span className="badge" style={{ alignSelf: 'flex-start' }}>
                         {LEVEL_NAMES[e.level]}
                       </span>
-                      <p className="tiny muted" style={{ lineHeight: 1.35 }}>
+                      <p className="text-xs muted">
                         {e.desc.slice(0, 110)}
                         {e.desc.length > 110 ? '…' : ''}
                       </p>
                     </div>
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
-        </div>
+        </section>
       ))}
-    </div>
+    </Page>
   );
 }
 
@@ -181,7 +176,14 @@ export function EndgamePlay({ id }: { id: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (!lesson) return <div className="page empty">Lektion nicht gefunden.</div>;
+  if (!lesson) {
+    return (
+      <Page width="narrow">
+        <PageHeader title="Endspiel" back="/endgames" />
+        <EmptyState icon="crown" title="Lektion nicht gefunden" text="Diese Endspiellektion existiert nicht." />
+      </Page>
+    );
+  }
 
   const onMove = (from: string, to: string, promotion?: string) => {
     if (status !== 'play' || thinking) return;
@@ -219,7 +221,8 @@ export function EndgamePlay({ id }: { id: string }) {
   const goalText = { mate: 'Setze matt', promote: 'Bringe einen Bauern zur Dame', hold: 'Halte remis', win: 'Gewinne die Stellung' }[lesson.goal];
 
   return (
-    <div className="page page-wide">
+    <Page width="wide">
+      <PageHeader title={lesson.name} back="/endgames" />
       <div className="board-layout">
         <div className="board-col">
           <div className="board-size no-eval">
@@ -227,67 +230,66 @@ export function EndgamePlay({ id }: { id: string }) {
           </div>
         </div>
         <div className="side-panel">
-          <div className="card">
-            <button className="btn btn-ghost btn-sm only-desktop" onClick={() => navigate('/endgames')} style={{ marginBottom: 6 }}>
-              <Icon name="left" /> Endspiele
-            </button>
-            <h2>{lesson.name}</h2>
-            <p className="small muted" style={{ marginTop: 6 }}>
-              {lesson.desc}
-            </p>
+          <div className="card stack">
+            <p className="text-sm muted">{lesson.desc}</p>
           </div>
-          <div className="card">
+          <div className="card stack">
             <div className="spread">
               <div>
-                <div className="tiny dim">Ziel</div>
-                <div style={{ fontWeight: 700 }}>
+                <div className="text-xs muted">Ziel</div>
+                <div className="sa-semibold">
                   {goalText} {lesson.goal === 'hold' ? `(${lesson.maxMoves} Züge)` : `in max. ${lesson.maxMoves} Zügen`}
                 </div>
               </div>
-              <div className="stat" style={{ textAlign: 'right' }}>
-                <span className="v" style={{ fontSize: 22 }}>{userMoves}</span>
+              <div className="stat sa-text-right">
+                <span className="v">{userMoves}</span>
                 <span className="l">Züge</span>
               </div>
             </div>
-            <div className="progress" style={{ marginTop: 10 }}>
-              <div style={{ width: `${Math.min(100, (userMoves / lesson.maxMoves) * 100)}%`, background: lesson.goal === 'hold' ? 'var(--accent)' : userMoves > lesson.maxMoves * 0.75 ? 'var(--red)' : 'var(--blue)' }} />
+            <div className="progress">
+              <span
+                style={{
+                  width: `${Math.min(100, (userMoves / lesson.maxMoves) * 100)}%`,
+                  background: lesson.goal === 'hold' ? 'var(--accent)' : userMoves > lesson.maxMoves * 0.75 ? 'var(--danger)' : 'var(--info)',
+                }}
+              />
             </div>
           </div>
 
           {status === 'play' ? (
             <div className="comment-box">
-              <b>Tipp {tipIdx + 1}/{lesson.tips.length}: </b>
+              <strong>Tipp {tipIdx + 1}/{lesson.tips.length}: </strong>
               {lesson.tips[tipIdx]}
               {lesson.tips.length > 1 && (
-                <button className="btn btn-ghost btn-sm" style={{ marginLeft: 6, padding: '0 6px' }} onClick={() => setTipIdx((i) => (i + 1) % lesson.tips.length)}>
-                  weiter →
-                </button>
+                <Button variant="ghost" size="sm" onClick={() => setTipIdx((i) => (i + 1) % lesson.tips.length)}>
+                  Weiter
+                </Button>
               )}
             </div>
           ) : (
-            <div className={`feedback ${status === 'won' ? 'good' : 'bad'} fade-in`}>
-              <div className="icon">{status === 'won' ? '✓' : '✕'}</div>
-              <div>
-                <h3>{status === 'won' ? 'Geschafft!' : 'Nicht ganz …'}</h3>
-                <p>{reason}</p>
+            <div className={`notice ${status === 'won' ? 'is-success' : 'is-danger'} fade-in`}>
+              <Icon name={status === 'won' ? 'checkCircle' : 'x'} size={20} />
+              <div className="notice-body">
+                <div className="notice-title">{status === 'won' ? 'Geschafft!' : 'Nicht ganz …'}</div>
+                <div>{reason}</div>
               </div>
             </div>
           )}
           {thinking && (
-            <div className="small muted">
-              <span className="spinner" style={{ width: 12, height: 12 }} /> Stockfish denkt …
+            <div className="cluster text-sm muted">
+              <Spinner /> Stockfish denkt …
             </div>
           )}
           <div className="board-controls">
-            <button className="btn" onClick={() => void showHint()} disabled={status !== 'play' || thinking}>
-              <Icon name="bulb" /> Bester Zug
-            </button>
-            <button className={`btn ${status !== 'play' ? 'btn-primary' : ''}`} onClick={restart}>
-              <Icon name="refresh" /> Neustart
-            </button>
+            <Button icon="bulb" onClick={() => void showHint()} disabled={status !== 'play' || thinking}>
+              Bester Zug
+            </Button>
+            <Button variant={status !== 'play' ? 'primary' : 'secondary'} icon="refresh" onClick={restart}>
+              Neustart
+            </Button>
           </div>
         </div>
       </div>
-    </div>
+    </Page>
   );
 }

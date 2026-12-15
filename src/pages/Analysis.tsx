@@ -2,15 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Chess, type Move } from 'chess.js';
 import type { Key } from '@lichess-org/chessground/types';
 import Board, { type DrawShape } from '../components/Board';
-import Icon from '../components/Icon';
 import Drawer from '../components/Drawer';
 import TutorDrawer from '../components/TutorDrawer';
-import { drawer } from '../lib/drawer';
-import { EvalBar, Modal, Toggle, toast } from '../components/ui';
+import { drawer, useDrawerState } from '../lib/drawer';
+import { EvalBar } from '../components/ui';
+import { Button, Dialog, Icon, IconButton, PageHeader, Spinner, Switch, navigate, toast, useRoute } from '../design/react/index.ts';
 import { formatEval, getEngine, type EngineLine } from '../lib/engine';
 import { identifyOpening } from '../lib/openings';
 import { useStore } from '../lib/store';
-import { navigate, useRoute } from '../lib/router';
 import { buildPgn, formatSan, moveToUci, parseUci, playUci, START_FEN, turnColor, uciLineToSan, type Color } from '../lib/chess';
 import { moveSound } from '../lib/sound';
 
@@ -24,38 +23,6 @@ function readDeskFocus(): DeskFocus {
     // ignore storage errors
   }
   return 'balanced';
-}
-
-function FocusSvg({ expanded, size = 14 }: { expanded: boolean; size?: number }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width={size}
-      height={size}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      {expanded ? (
-        <>
-          <path d="M4 14h6v6" />
-          <path d="M20 10h-6V4" />
-          <path d="M14 10 21 3" />
-          <path d="M3 21l7-7" />
-        </>
-      ) : (
-        <>
-          <path d="M15 3h6v6" />
-          <path d="M9 21H3v-6" />
-          <path d="M21 3l-7 7" />
-          <path d="M3 21l7-7" />
-        </>
-      )}
-    </svg>
-  );
 }
 
 interface Node {
@@ -110,6 +77,7 @@ function mainlineSans(root: Node): string[] {
 
 export default function Analysis() {
   const { query } = useRoute();
+  const drawerState = useDrawerState();
   const notation = useStore((s) => s.settings.notation);
   const [root, setRoot] = useState<Node>(() => {
     const startFen = query.get('fen') || START_FEN;
@@ -320,13 +288,13 @@ export default function Analysis() {
       setImportOpen(false);
       setImportText('');
     } catch {
-      toast({ icon: '!', title: 'Konnte nicht gelesen werden', text: 'Bitte gültiges PGN oder FEN einfügen.' });
+      toast({ icon: 'alert', tone: 'danger', title: 'Konnte nicht gelesen werden', text: 'Bitte gültiges PGN oder FEN einfügen.' });
     }
   };
 
   const copy = (text: string, what: string) => {
     void navigator.clipboard?.writeText(text);
-    toast({ icon: '✓', title: `${what} kopiert` });
+    toast({ icon: 'check', title: `${what} kopiert` });
   };
 
   const best = lines[0];
@@ -413,6 +381,12 @@ export default function Analysis() {
 
   return (
     <div className="page-studio">
+      <PageHeader
+        className="only-mobile sa-studio-header"
+        title="Analysebrett"
+        back="/mehr"
+        actions={<IconButton icon="settings" label="Werkzeuge" active={drawerState === 2} onClick={drawer.toggle} />}
+      />
       <div className="desk" data-focus={deskFocus}>
         <div className="desk-tutor">
           <TutorDrawer
@@ -435,37 +409,31 @@ export default function Analysis() {
           <div className="desk-stage-inner">
             {preview && (
               <div className="return-line">
-                <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                  <span className="small" style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div className="row gap-8 sa-min-0">
+                  <span className="small sa-semibold sa-ellipsis">
                     Variante am Brett: {preview.label}
                   </span>
-                  <span className="tiny muted" style={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
+                  <span className="tiny muted sa-tnum sa-shrink-0">
                     {preview.idx}/{preview.fens.length - 1}
                     {preview.sans[preview.idx] ? ` · ${preview.sans[preview.idx]}` : ''}
                   </span>
                 </div>
-                <div className="row" style={{ gap: 4, flexShrink: 0 }}>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
+                <div className="row gap-4 sa-shrink-0">
+                  <IconButton
+                    icon="left"
+                    label="Vorheriger Variantenzug"
                     disabled={preview.idx <= 0}
                     onClick={() => setPreview((p) => (p ? { ...p, idx: Math.max(0, p.idx - 1) } : null))}
-                    aria-label="Vorheriger Variantenzug"
-                  >
-                    <Icon name="left" size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
+                  />
+                  <IconButton
+                    icon="right"
+                    label="Nächster Variantenzug"
                     disabled={preview.idx >= preview.fens.length - 1}
                     onClick={() => setPreview((p) => (p ? { ...p, idx: Math.min(p.fens.length - 1, p.idx + 1) } : null))}
-                    aria-label="Nächster Variantenzug"
-                  >
-                    <Icon name="right" size={14} />
-                  </button>
-                  <button type="button" className="btn btn-sm" onClick={() => setPreview(null)}>
+                  />
+                  <Button size="sm" onClick={() => setPreview(null)}>
                     Zurück zur Stellung (Esc)
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -503,39 +471,32 @@ export default function Analysis() {
 
         <div className="desk-moves">
           <div className="side-heading">
-            <div className="col" style={{ gap: 2, minWidth: 0 }}>
-              <h3 style={{ fontSize: 15, margin: 0 }}>Analysebrett</h3>
-              {opening && (
-                <span className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {opening}
-                </span>
-              )}
+            <div className="col sa-min-0">
+              <h3 className="sa-desk-title">Analysebrett</h3>
+              {opening && <span className="tiny muted sa-ellipsis">{opening}</span>}
             </div>
-            <div className="row" style={{ gap: 8, flexShrink: 0 }}>
+            <div className="row gap-8 sa-shrink-0">
               <span className="tiny muted">Stockfish 19</span>
-              <Toggle on={engineOn} onChange={setEngineOn} />
-              <button
-                type="button"
-                className={`btn btn-ghost btn-icon btn-sm ${deskFocus === 'moves' ? 'on' : ''}`}
+              <Switch checked={engineOn} onChange={setEngineOn} label="Stockfish 19" />
+              <IconButton
+                className="sa-desk-focus-btn"
+                icon="expand"
+                label={deskFocus === 'moves' ? 'Analysebereich verkleinern' : 'Analysebereich vergrößern'}
+                active={deskFocus === 'moves'}
                 onClick={() => setFocus(deskFocus === 'moves' ? 'balanced' : 'moves')}
-                title={deskFocus === 'moves' ? 'Standardansicht' : 'Analysebereich vergrößern'}
-                aria-label={deskFocus === 'moves' ? 'Analysebereich verkleinern' : 'Analysebereich vergrößern'}
-                aria-pressed={deskFocus === 'moves'}
-              >
-                <FocusSvg expanded={deskFocus === 'moves'} size={14} />
-              </button>
+              />
             </div>
           </div>
 
           {engineOn && (
-            <div style={{ padding: '8px 12px', borderBottom: '1px solid var(--line)' }}>
+            <div className="sa-desk-section">
               {endText ? (
                 <div className="small muted">{endText}</div>
               ) : (
                 <>
-                  <div className="spread tiny dim" style={{ marginBottom: 6 }}>
-                    <span style={{ fontVariantNumeric: 'tabular-nums' }}>Tiefe {best?.depth ?? 0}</span>
-                    {!lines.length && <span className="spinner" style={{ width: 12, height: 12 }} />}
+                  <div className="spread tiny dim sa-mb-6">
+                    <span className="sa-tnum">Tiefe {best?.depth ?? 0}</span>
+                    {!lines.length && <Spinner size="sm" />}
                   </div>
                   <div className="engine-lines">
                     {lines.map((l) => (
@@ -555,7 +516,7 @@ export default function Analysis() {
                           }
                         }}
                       >
-                        <span className="score" style={{ color: (l.mate ?? l.cp ?? 0) >= 0 ? 'var(--text)' : 'var(--text-2)', fontVariantNumeric: 'tabular-nums' }}>
+                        <span className={`score sa-tnum ${(l.mate ?? l.cp ?? 0) >= 0 ? 'sa-text-main' : 'muted'}`}>
                           {formatEval(l)}
                         </span>
                         <span className="pv">
@@ -574,31 +535,30 @@ export default function Analysis() {
             </div>
           )}
 
-          <div className="fill" style={{ padding: 8, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-            <div className="moves tall" style={{ padding: 8, lineHeight: 1.9, flex: 1, minHeight: 0 }}>
+          <div className="fill sa-moves-wrap">
+            <div className="moves tall sa-moves-inline">
               {root.children.length ? renderLine(root, true) : <span className="small dim">Ziehe auf dem Brett, um eine Analyse zu beginnen. Varianten werden automatisch angelegt.</span>}
             </div>
           </div>
 
           <Drawer title="Werkzeuge">
-            <div className="grid grid-2" style={{ gap: 8 }} onClick={drawer.close}>
-              <button className="btn" onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}>
+            <div className="grid grid-2 gap-8" onClick={drawer.close}>
+              <Button onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}>
                 <Icon name="flip" /> Drehen
-              </button>
-              <button className="btn" onClick={() => setImportOpen(true)}>
+              </Button>
+              <Button onClick={() => setImportOpen(true)}>
                 <Icon name="upload" /> PGN / FEN
-              </button>
-              <button className="btn" onClick={() => copy(buildPgn(mainlineSans(root), {}, root.fen), 'PGN')}>
+              </Button>
+              <Button onClick={() => copy(buildPgn(mainlineSans(root), {}, root.fen), 'PGN')}>
                 <Icon name="copy" /> PGN kopieren
-              </button>
-              <button className="btn" onClick={() => copy(fen, 'FEN')}>
+              </Button>
+              <Button onClick={() => copy(fen, 'FEN')}>
                 <Icon name="copy" /> FEN kopieren
-              </button>
-              <button className="btn" disabled={chess.isGameOver()} onClick={() => navigate(`/play/coach?fen=${encodeURIComponent(fen)}&color=${turnColor(fen)}&assist=1&tc=none`)}>
+              </Button>
+              <Button disabled={chess.isGameOver()} onClick={() => navigate(`/play/coach?fen=${encodeURIComponent(fen)}&color=${turnColor(fen)}&assist=1&tc=none`)}>
                 <Icon name="bot" /> Gegen Bot ausspielen
-              </button>
-              <button
-                className="btn"
+              </Button>
+              <Button
                 onClick={() => {
                   const r = makeRoot(START_FEN);
                   setPreview(null);
@@ -607,7 +567,7 @@ export default function Analysis() {
                 }}
               >
                 <Icon name="refresh" /> Neues Brett
-              </button>
+              </Button>
             </div>
             <div className="tiny dim only-desktop">
               Tastatur: <span className="kbd">←</span> <span className="kbd">→</span> navigieren, <span className="kbd">F</span> Brett drehen. Rechtsklick auf einen Zug löscht ihn.
@@ -615,34 +575,43 @@ export default function Analysis() {
           </Drawer>
 
           <div className="board-controls">
-            <button className="btn only-narrow" onClick={() => setTutorOpen(true)}>
+            <Button className="only-narrow" onClick={() => setTutorOpen(true)}>
               <Icon name="bulb" /> KI-Tutor
-            </button>
-            <button className="btn" onClick={() => go('first')} aria-label="Zum Anfang"><Icon name="first" /></button>
-            <button className="btn" onClick={() => go('prev')} aria-label="Zug zurück"><Icon name="left" /></button>
-            <button className="btn" onClick={() => go('next')} aria-label="Zug vor"><Icon name="right" /></button>
-            <button className="btn" onClick={() => go('last')} aria-label="Zum Ende"><Icon name="last" /></button>
+            </Button>
+            <Button onClick={() => go('first')} aria-label="Zum Anfang"><Icon name="first" /></Button>
+            <Button onClick={() => go('prev')} aria-label="Zug zurück"><Icon name="left" /></Button>
+            <Button onClick={() => go('next')} aria-label="Zug vor"><Icon name="right" /></Button>
+            <Button onClick={() => go('last')} aria-label="Zum Ende"><Icon name="last" /></Button>
           </div>
         </div>
       </div>
 
-      {importOpen && (
-        <Modal onClose={() => setImportOpen(false)} width={560}>
-          <h2>PGN oder FEN laden</h2>
-          <p className="small muted" style={{ margin: '6px 0 12px' }}>
-            Füge eine Partie (PGN) oder eine Stellung (FEN) ein – zum Beispiel aus Lichess oder chess.com.
-          </p>
-          <textarea className="input" rows={8} value={importText} onChange={(e) => setImportText(e.target.value)} placeholder="1. e4 e5 2. Nf3 Nc6 …  oder  rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1" autoFocus />
-          <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
-            <button className="btn" onClick={() => setImportOpen(false)}>
-              Abbrechen
-            </button>
-            <button className="btn btn-primary" onClick={doImport}>
+      <Dialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        title="PGN oder FEN laden"
+        width={560}
+        actions={
+          <>
+            <Button onClick={() => setImportOpen(false)}>Abbrechen</Button>
+            <Button variant="primary" onClick={doImport}>
               Laden
-            </button>
-          </div>
-        </Modal>
-      )}
+            </Button>
+          </>
+        }
+      >
+        <p className="small muted sa-mb-12">
+          Füge eine Partie (PGN) oder eine Stellung (FEN) ein – zum Beispiel aus Lichess oder chess.com.
+        </p>
+        <textarea
+          className="input"
+          rows={8}
+          value={importText}
+          onChange={(e) => setImportText(e.target.value)}
+          placeholder="1. e4 e5 2. Nf3 Nc6 …  oder  rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+          autoFocus
+        />
+      </Dialog>
       <TutorDrawer
         mode="drawer"
         open={tutorOpen}

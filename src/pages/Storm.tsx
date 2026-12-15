@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Button, Icon, Page, PageHeader, navigate } from '../design/react/index.ts';
 import Board from '../components/Board';
-import Icon from '../components/Icon';
 import { usePuzzle } from '../components/usePuzzle';
 import { loadBand, pickPuzzle } from '../lib/puzzles';
 import { useStore } from '../lib/store';
 import type { Puzzle } from '../lib/types';
-import { navigate } from '../lib/router';
 import { playSound } from '../lib/sound';
 import { checkAchievements } from '../lib/achievements';
 
@@ -122,42 +121,31 @@ export default function Storm() {
 
   if (phase === 'intro') {
     return (
-      <div className="page" style={{ maxWidth: 720 }}>
-        <div className="hero" style={{ textAlign: 'center', padding: 40 }}>
-          <div
-            style={{
-              width: 56,
-              height: 56,
-              borderRadius: 14,
-              background: 'var(--panel-2)',
-              border: '1px solid var(--line-2)',
-              display: 'grid',
-              placeItems: 'center',
-              margin: '0 auto',
-              color: 'var(--accent)',
-            }}
-          >
+      <Page width="narrow">
+        <PageHeader title="Sturm" back="/puzzles" />
+        <div className="hero sa-center-hero">
+          <div className="list-lead is-accent sa-hero-icon">
             <Icon name="zap" size={26} />
           </div>
-          <h1 style={{ marginTop: 14 }}>Aufgaben-Sturm</h1>
-          <p className="muted" style={{ maxWidth: 480, margin: '10px auto 22px' }}>
+          <h2 className="sa-hero-title">Aufgaben-Sturm</h2>
+          <p className="muted sa-hero-desc">
             Löse in 3 Minuten so viele Aufgaben wie möglich. Sie starten leicht und werden immer schwerer. Ein Fehler kostet 10 Sekunden – richtige Züge in Folge bringen Bonuszeit.
           </p>
-          <div className="row" style={{ justifyContent: 'center', gap: 30, marginBottom: 24 }}>
+          <div className="cluster sa-center-row sa-mb-16">
             <div className="stat">
-              <span className="v">{best}</span>
-              <span className="l">Rekord</span>
+              <span className="stat-label">Rekord</span>
+              <span className="stat-value">{best}</span>
             </div>
             <div className="stat">
-              <span className="v">{start}</span>
-              <span className="l">Startniveau</span>
+              <span className="stat-label">Startniveau</span>
+              <span className="stat-value">{start}</span>
             </div>
           </div>
-          <button className="btn btn-primary btn-lg" onClick={() => void begin()}>
-            <Icon name="zap" /> Sturm starten
-          </button>
+          <Button variant="primary" size="lg" icon="zap" onClick={() => void begin()}>
+            Sturm starten
+          </Button>
         </div>
-      </div>
+      </Page>
     );
   }
 
@@ -165,55 +153,57 @@ export default function Storm() {
     const wins = results.filter((r) => r.win);
     const highest = wins.reduce((m, r) => Math.max(m, r.p.rating), 0);
     return (
-      <div className="page" style={{ maxWidth: 820 }}>
-        <div className="hero" style={{ textAlign: 'center', padding: 36 }}>
-          <div className="small muted">Dein Ergebnis</div>
-          <div style={{ fontSize: 76, fontWeight: 850, lineHeight: 1.05, fontFamily: 'var(--font-display)' }}>{score}</div>
-          {score >= best && score > 0 ? <div className="badge gold">Neuer Rekord!</div> : <div className="small muted">Rekord: {best}</div>}
-          <div className="row" style={{ justifyContent: 'center', gap: 34, margin: '22px 0' }}>
+      <Page width="narrow">
+        <PageHeader title="Sturm-Ergebnis" back="/puzzles" />
+        <div className="hero sa-center-hero">
+          <div className="text-sm muted">Dein Ergebnis</div>
+          <div className="sa-big-score num">{score}</div>
+          {score >= best && score > 0 ? <span className="badge is-warning">Neuer Rekord!</span> : <div className="text-sm muted">Rekord: {best}</div>}
+          <div className="stat-grid sa-my-16">
             <div className="stat">
-              <span className="v">{results.length}</span>
-              <span className="l">Versucht</span>
+              <span className="stat-label">Versucht</span>
+              <span className="stat-value">{results.length}</span>
             </div>
             <div className="stat">
-              <span className="v">{results.length ? Math.round((wins.length / results.length) * 100) : 0}%</span>
-              <span className="l">Genauigkeit</span>
+              <span className="stat-label">Genauigkeit</span>
+              <span className="stat-value">{results.length ? Math.round((wins.length / results.length) * 100) : 0} %</span>
             </div>
             <div className="stat">
-              <span className="v">{highest || '–'}</span>
-              <span className="l">Schwerste gelöst</span>
+              <span className="stat-label">Schwerste gelöst</span>
+              <span className="stat-value">{highest || '–'}</span>
             </div>
           </div>
-          <div className="row" style={{ justifyContent: 'center' }}>
-            <button className="btn btn-primary btn-lg" onClick={() => void begin()}>
-              <Icon name="refresh" /> Nochmal
-            </button>
-            <button className="btn btn-lg" onClick={() => navigate('/puzzles')}>
+          <div className="btn-row sa-center-row">
+            <Button variant="primary" size="lg" icon="refresh" onClick={() => void begin()}>
+              Nochmal
+            </Button>
+            <Button size="lg" onClick={() => navigate('/puzzles')}>
               Zur Übersicht
-            </button>
+            </Button>
           </div>
         </div>
-        <div className="card section">
-          <h3 style={{ marginBottom: 10 }}>Alle Aufgaben dieses Laufs</h3>
-          <div className="row wrap" style={{ gap: 6 }}>
+        <div className="card section stack">
+          <h3>Alle Aufgaben dieses Laufs</h3>
+          <div className="cluster">
             {results.map((r, i) => (
               <button
                 key={i}
-                className="chip"
-                style={{ color: r.win ? 'var(--accent)' : 'var(--red)' }}
+                type="button"
+                className={`chip ${r.win ? 'sa-chip-win' : 'sa-chip-loss'}`}
                 onClick={() => navigate(`/analysis?fen=${encodeURIComponent(r.p.fen)}&moves=${r.p.moves.join(',')}`)}
               >
-                {r.win ? '✓' : '✕'} {r.p.rating}
+                <Icon name={r.win ? 'check' : 'x'} size={14} /> {r.p.rating}
               </button>
             ))}
           </div>
         </div>
-      </div>
+      </Page>
     );
   }
 
   return (
-    <div className="page page-wide">
+    <Page width="wide">
+      <PageHeader title="Sturm" back="/puzzles" />
       <div className="board-layout">
         <div className="board-col">
           <div className="board-size no-eval">
@@ -221,45 +211,45 @@ export default function Storm() {
           </div>
         </div>
         <div className="side-panel">
-          <div className="card" style={{ textAlign: 'center' }}>
-            <div className={`storm-timer ${timeLeft < 20 ? 'down pulse' : ''}`}>
+          <div className="card stack sa-text-center">
+            <div className={`storm-timer num ${timeLeft < 20 ? 'down pulse' : ''}`}>
               {mm}:{String(ss).padStart(2, '0')}
-              {bonus && (
-                <span className={`small ${bonus.startsWith('-') ? 'down' : 'up'}`} style={{ marginLeft: 10, fontSize: 18 }}>
+              {bonus ? (
+                <span className={`sa-storm-bonus ${bonus.startsWith('-') ? 'down' : 'up'}`}>
                   {bonus}
                 </span>
-              )}
+              ) : null}
             </div>
-            <div className="row" style={{ justifyContent: 'center', gap: 30, marginTop: 8 }}>
+            <div className="stat-grid">
               <div className="stat">
-                <span className="v">{score}</span>
-                <span className="l">Gelöst</span>
+                <span className="stat-label">Gelöst</span>
+                <span className="stat-value">{score}</span>
               </div>
               <div className="stat">
-                <span className="v" style={{ color: 'var(--gold)' }}>{combo}</span>
-                <span className="l">Kombo</span>
+                <span className="stat-label">Kombo</span>
+                <span className="stat-value text-warning">{combo}</span>
               </div>
             </div>
-            <div className="progress gold" style={{ marginTop: 12 }}>
-              <div style={{ width: `${comboProgress(combo) * 100}%` }} />
+            <div className="progress">
+              <span style={{ width: `${comboProgress(combo) * 100}%`, background: 'var(--sa-gold)' }} />
             </div>
-            <div className="tiny dim" style={{ marginTop: 6 }}>Bonuszeit bei 5 · 12 · 20 · 30 Zügen in Folge</div>
+            <div className="text-xs muted">Bonuszeit bei 5 · 12 · 20 · 30 Zügen in Folge</div>
           </div>
-          <div className="card">
-            <div className="small muted" style={{ marginBottom: 6 }}>
-              Du spielst <b style={{ color: 'var(--text)' }}>{pz.userColor === 'white' ? 'Weiß' : 'Schwarz'}</b> · Aufgabe {puzzle?.rating}
+          <div className="card stack">
+            <div className="text-sm muted">
+              Du spielst <strong className="sa-strong">{pz.userColor === 'white' ? 'Weiß' : 'Schwarz'}</strong> · Aufgabe {puzzle?.rating}
             </div>
-            <div className="row wrap" style={{ gap: 3 }}>
+            <div className="cluster">
               {results.slice(-40).map((r, i) => (
-                <div key={i} style={{ width: 12, height: 12, borderRadius: 3, background: r.win ? 'var(--accent)' : 'var(--red)' }} />
+                <div key={i} className={`sa-mini-dot ${r.win ? 'is-win' : 'is-loss'}`} />
               ))}
             </div>
           </div>
-          <button className="btn btn-ghost" onClick={() => setPhase('end')}>
-            <Icon name="flag" /> Lauf beenden
-          </button>
+          <Button variant="ghost" icon="flag" onClick={() => setPhase('end')}>
+            Lauf beenden
+          </Button>
         </div>
       </div>
-    </div>
+    </Page>
   );
 }

@@ -201,14 +201,6 @@ export function createLichessClient({ db, fetchImpl = globalThis.fetch }) {
     },
 
     // ---------- Aufgaben ----------
-    async puzzleBatch({ angle = 'mix', difficulty = 'normal', nb = 10 } = {}) {
-      const token = requireToken();
-      const a = cleanAngle(angle);
-      const d = ['easiest', 'easier', 'normal', 'harder', 'hardest'].includes(difficulty) ? difficulty : 'normal';
-      const n = Math.max(1, Math.min(30, Math.round(Number(nb)) || 10));
-      return lichessFetch(fetchImpl, `/api/puzzle/batch/${a}?nb=${n}&difficulty=${d}`, { token });
-    },
-
     async puzzleSolve({ angle = 'mix', solutions = [], nb = 0 } = {}) {
       const token = requireToken();
       const a = cleanAngle(angle);
@@ -219,16 +211,6 @@ export function createLichessClient({ db, fetchImpl = globalThis.fetch }) {
       if (!list.length) throw httpError(400, 'Keine Lösungen übergeben.');
       const n = Math.max(0, Math.min(30, Math.round(Number(nb)) || 0));
       return lichessFetch(fetchImpl, `/api/puzzle/batch/${a}?nb=${n}`, { method: 'POST', token, json: { solutions: list } });
-    },
-
-    async puzzleDaily() {
-      return lichessFetch(fetchImpl, '/api/puzzle/daily');
-    },
-
-    async puzzleDashboard(days = 30) {
-      const token = requireToken();
-      const d = Math.max(1, Math.min(90, Math.round(Number(days)) || 30));
-      return lichessFetch(fetchImpl, `/api/puzzle/dashboard/${d}`, { token });
     },
 
     // ---------- Studien ----------

@@ -1,17 +1,16 @@
 import { useState } from 'react';
-import Icon from '../components/Icon';
+import { Button, Dialog, EmptyState, Icon, IconButton, Page, PageHeader, Seg, navigate } from '../design/react/index.ts';
 import MiniBoard from '../components/MiniBoard';
-import { Modal, Seg } from '../components/ui';
+import LichessStudyExport from '../components/LichessStudyExport';
 import { LEVELS } from '../data/courses';
 import { findCourse } from '../lib/openings';
 import { lineKey, useStore } from '../lib/store';
 import { dueIn, isDue, masteryLabel } from '../lib/srs';
-import { navigate } from '../lib/router';
 import { parseCoursePgn } from '../lib/coursePgn';
 import { formatSan } from '../lib/chess';
 import { courseFen, courseProgress } from './Openings';
 
-const MASTERY_COLORS = ['var(--panel-3)', 'var(--blue)', 'var(--gold)', 'var(--accent)'];
+const MASTERY_COLORS = ['var(--surface-3)', 'var(--info)', 'var(--warning)', 'var(--accent)'];
 
 export default function CourseDetail({ id }: { id: string }) {
   const lines = useStore((s) => s.lines);
@@ -20,88 +19,94 @@ export default function CourseDetail({ id }: { id: string }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const c = findCourse(id);
   const [trainSide, setTrainSide] = useState<'white' | 'black'>(() => c?.side ?? 'white');
-  if (!c) return <div className="page empty">Kurs nicht gefunden.</div>;
+  if (!c) {
+    return (
+      <Page width="narrow">
+        <PageHeader title="Eröffnungskurs" back="/openings" />
+        <EmptyState icon="book" title="Kurs nicht gefunden" text="Dieser Eröffnungskurs existiert nicht." />
+      </Page>
+    );
+  }
   const p = courseProgress(c, lines);
   const nextNew = c.lines.find((l) => !lines[lineKey(c.id, l.id)]?.learned);
 
   return (
-    <div className="page">
-      <button className="btn btn-ghost btn-sm" onClick={() => navigate('/openings')} style={{ marginBottom: 12 }}>
-        <Icon name="left" /> Alle Eröffnungen
-      </button>
+    <Page>
+      <PageHeader title={c.name} subtitle={`ECO ${c.eco}${!c.custom ? ` · ${LEVELS[c.level].name}` : ' · Eigenes Repertoire'}`} back="/openings" />
       <div className="split split-side">
-        <div className="col" style={{ gap: 14 }}>
+        <div className="stack">
           <MiniBoard fen={courseFen(c)} orientation={trainSide} />
           <div className="card">
-            <div className="spread small" style={{ marginBottom: 6 }}>
+            <div className="spread text-sm sa-mb-8">
               <span className="muted">Fortschritt</span>
-              <b>
+              <strong className="num">
                 {p.learned}/{p.total}
-              </b>
+              </strong>
             </div>
             <div className="progress">
-              <div style={{ width: `${(p.learned / Math.max(1, p.total)) * 100}%`, background: c.color }} />
+              <span style={{ width: `${(p.learned / Math.max(1, p.total)) * 100}%`, background: c.color }} />
             </div>
-            <div className="row" style={{ justifyContent: 'space-between', marginTop: 14 }}>
+            <div className="spread sa-mt-12">
               <div className="stat">
-                <span className="v" style={{ fontSize: 20 }}>{p.due}</span>
+                <span className="v">{p.due}</span>
                 <span className="l">fällig</span>
               </div>
               <div className="stat">
-                <span className="v" style={{ fontSize: 20 }}>{p.mastered}</span>
+                <span className="v">{p.mastered}</span>
                 <span className="l">gemeistert</span>
               </div>
               <div className="stat">
-                <span className="v" style={{ fontSize: 20 }}>{p.total - p.learned}</span>
+                <span className="v">{p.total - p.learned}</span>
                 <span className="l">neu</span>
               </div>
             </div>
           </div>
         </div>
 
-        <div className="col" style={{ gap: 16 }}>
-          <div>
-            <div className="row wrap" style={{ gap: 8, marginBottom: 8, alignItems: 'center' }}>
+        <div className="stack">
+          <div className="stack">
+            <div className="cluster">
               <Seg
+                label="Trainingsseite"
                 value={trainSide}
                 options={[
-                  { v: 'white' as const, l: '♔ Weiß' },
-                  { v: 'black' as const, l: '♚ Schwarz' },
+                  { value: 'white' as const, label: '♔ Weiß' },
+                  { value: 'black' as const, label: '♚ Schwarz' },
                 ]}
                 onChange={setTrainSide}
               />
-              {!c.custom && <span className={`badge ${LEVELS[c.level].color}`}>{LEVELS[c.level].name}</span>}
-              <span className="badge gray">ECO {c.eco}</span>
+              {!c.custom && <span className="badge">{LEVELS[c.level].name}</span>}
+              <span className="badge">ECO {c.eco}</span>
             </div>
-            <h1>{c.name}</h1>
-            <p className="muted" style={{ marginTop: 8, maxWidth: 720 }}>
-              {c.description}
-            </p>
+            <p className="muted">{c.description}</p>
           </div>
 
-          <div className="row wrap">
+          <div className="btn-row">
             {nextNew && (
-              <button className="btn btn-primary btn-lg" onClick={() => navigate(`/openings-train?course=${c.id}&mode=learn&line=${nextNew.id}&side=${trainSide}`)}>
-                <Icon name="cap" /> {p.learned ? 'Nächste Linie lernen' : 'Kurs starten'}
-              </button>
+              <Button variant="primary" size="lg" icon="cap" onClick={() => navigate(`/openings-train?course=${c.id}&mode=learn&line=${nextNew.id}&side=${trainSide}`)}>
+                {p.learned ? 'Nächste Linie lernen' : 'Kurs starten'}
+              </Button>
             )}
-            <button className={`btn btn-lg ${!nextNew ? 'btn-primary' : ''}`} disabled={!p.learned} onClick={() => navigate(`/openings-train?course=${c.id}&mode=review&side=${trainSide}`)}>
-              <Icon name="repeat" /> {p.due ? `${p.due} wiederholen` : 'Üben'}
-            </button>
-            <button className="btn btn-lg" onClick={() => navigate(`/play/coach?course=${c.id}&color=${trainSide}`)}>
-              <Icon name="bot" /> Gegen Bot testen
-            </button>
+            <Button variant={!nextNew ? 'primary' : 'secondary'} size="lg" icon="repeat" disabled={!p.learned} onClick={() => navigate(`/openings-train?course=${c.id}&mode=review&side=${trainSide}`)}>
+              {p.due ? `${p.due} wiederholen` : 'Üben'}
+            </Button>
+            <Button size="lg" icon="bot" onClick={() => navigate(`/play/coach?course=${c.id}&color=${trainSide}`)}>
+              Gegen Bot testen
+            </Button>
             {c.puzzleTag && (
-              <button className="btn btn-lg" onClick={() => navigate(`/puzzles/train?mode=opening&opening=${encodeURIComponent(c.puzzleTag!)}&name=${encodeURIComponent(c.name)}`)}>
-                <Icon name="puzzle" /> Aufgaben aus dieser Eröffnung
-              </button>
+              <Button size="lg" icon="puzzle" onClick={() => navigate(`/puzzles/train?mode=opening&opening=${encodeURIComponent(c.puzzleTag!)}&name=${encodeURIComponent(c.name)}`)}>
+                Aufgaben aus dieser Eröffnung
+              </Button>
             )}
+            <LichessStudyExport course={c} />
           </div>
 
           {c.ideas.length > 0 && (
             <div className="card">
-              <h3 style={{ marginBottom: 10 }}>Die wichtigsten Ideen</h3>
-              <ul style={{ margin: 0, paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 6 }} className="small">
+              <div className="card-head">
+                <span className="card-title">Die wichtigsten Ideen</span>
+              </div>
+              <ul className="sa-idea-list text-sm">
                 {c.ideas.map((i) => (
                   <li key={i}>{i}</li>
                 ))}
@@ -109,9 +114,11 @@ export default function CourseDetail({ id }: { id: string }) {
             </div>
           )}
 
-          <div>
-            <h2 style={{ marginBottom: 10 }}>Linien</h2>
-            <div className="col" style={{ gap: 8 }}>
+          <section>
+            <div className="section-head">
+              <h2>Linien</h2>
+            </div>
+            <div className="list is-boxed">
               {c.lines.map((l, i) => {
                 const prog = lines[lineKey(c.id, l.id)];
                 const m = masteryLabel(prog?.card);
@@ -122,71 +129,77 @@ export default function CourseDetail({ id }: { id: string }) {
                   .map((mv, k) => (k % 2 === 0 ? `${k / 2 + 1}.${formatSan(mv.san, notation)}` : formatSan(mv.san, notation)))
                   .join(' ');
                 return (
-                  <div key={l.id} className="line-item" onClick={() => navigate(`/openings-train?course=${c.id}&mode=${prog?.learned ? 'review' : 'learn'}&line=${l.id}&side=${trainSide}`)}>
-                    <div className="status" style={{ background: prog?.learned ? MASTERY_COLORS[m.level] : 'var(--panel-3)', color: prog?.learned ? '#111' : 'var(--text-2)' }}>
-                      {prog?.learned ? (m.level === 3 ? '★' : '✓') : i + 1}
-                    </div>
-                    <div className="grow">
-                      <div style={{ fontWeight: 650 }}>{l.name}</div>
-                      <div className="tiny dim" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  <div key={l.id} className="list-row sa-clickable" onClick={() => navigate(`/openings-train?course=${c.id}&mode=${prog?.learned ? 'review' : 'learn'}&line=${l.id}&side=${trainSide}`)}>
+                    <span
+                      className="list-lead"
+                      style={prog?.learned ? { background: MASTERY_COLORS[m.level], color: 'var(--accent-ink)' } : undefined}
+                    >
+                      {prog?.learned ? <Icon name={m.level === 3 ? 'star' : 'check'} size={18} /> : i + 1}
+                    </span>
+                    <span className="list-body">
+                      <span className="list-title">{l.name}</span>
+                      <span className="list-meta">
                         {preview}
                         {parsed.moves.length > 10 ? ' …' : ''}
-                      </div>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <div className="tiny" style={{ fontWeight: 700, color: due ? 'var(--gold)' : 'var(--text-2)' }}>{prog?.learned ? (due ? 'Fällig' : m.label) : 'Neu'}</div>
-                      {prog?.card && !due && <div className="tiny dim">{dueIn(prog.card)}</div>}
-                    </div>
-                    <button
-                      className="btn btn-ghost btn-icon btn-sm"
-                      title="Linie lernen (mit Erklärungen)"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        navigate(`/openings-train?course=${c.id}&mode=learn&line=${l.id}`);
-                      }}
-                    >
-                      <Icon name="cap" />
-                    </button>
+                      </span>
+                    </span>
+                    <span className="list-trail">
+                      <span className="sa-line-status">
+                        <span className={`text-xs sa-semibold ${due ? 'text-warning' : 'muted'}`}>{prog?.learned ? (due ? 'Fällig' : m.label) : 'Neu'}</span>
+                        {prog?.card && !due ? <span className="text-xs muted">{dueIn(prog.card)}</span> : null}
+                      </span>
+                      <IconButton
+                        icon="cap"
+                        size="sm"
+                        label="Linie lernen (mit Erklärungen)"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigate(`/openings-train?course=${c.id}&mode=learn&line=${l.id}`);
+                        }}
+                      />
+                    </span>
                   </div>
                 );
               })}
             </div>
-          </div>
+          </section>
 
           {c.custom && (
-            <div className="row">
-              <button className="btn" onClick={() => navigate(`/repertoire/${c.id}`)}>
-                <Icon name="edit" /> Bearbeiten
-              </button>
-              <button className="btn btn-danger" onClick={() => setConfirmDelete(true)}>
-                <Icon name="trash" /> Löschen
-              </button>
+            <div className="btn-row">
+              <Button icon="edit" onClick={() => navigate(`/repertoire/${c.id}`)}>
+                Bearbeiten
+              </Button>
+              <Button variant="danger" icon="trash" onClick={() => setConfirmDelete(true)}>
+                Löschen
+              </Button>
             </div>
           )}
         </div>
       </div>
-      {confirmDelete && (
-        <Modal onClose={() => setConfirmDelete(false)}>
-          <h2>Repertoire löschen?</h2>
-          <p className="muted" style={{ margin: '10px 0 18px' }}>
-            „{c.name}“ wird mit allen Linien entfernt. Das kann nicht rückgängig gemacht werden.
-          </p>
-          <div className="row" style={{ justifyContent: 'flex-end' }}>
-            <button className="btn" onClick={() => setConfirmDelete(false)}>
+
+      <Dialog
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        title="Repertoire löschen?"
+        actions={
+          <>
+            <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
               Abbrechen
-            </button>
-            <button
-              className="btn btn-danger"
+            </Button>
+            <Button
+              variant="danger"
               onClick={() => {
                 useStore.getState().deleteCourse(c.id);
                 navigate('/openings');
               }}
             >
               Löschen
-            </button>
-          </div>
-        </Modal>
-      )}
-    </div>
+            </Button>
+          </>
+        }
+      >
+        <p className="muted">„{c.name}“ wird mit allen Linien entfernt. Das kann nicht rückgängig gemacht werden.</p>
+      </Dialog>
+    </Page>
   );
 }

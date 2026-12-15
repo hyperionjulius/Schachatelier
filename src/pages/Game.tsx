@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, type Move } from 'chess.js';
 import type { Key } from '@lichess-org/chessground/types';
 import Board, { type DrawShape } from '../components/Board';
-import Icon from '../components/Icon';
 import MoveStrip from '../components/MoveStrip';
-import { Captured, EvalBar, Modal } from '../components/ui';
+import { Captured, EvalBar } from '../components/ui';
 import MoveFeedbackCard from '../components/MoveFeedbackCard';
 import TutorDrawer from '../components/TutorDrawer';
 import { Avatar } from './Play';
+import { Button, Dialog, Icon, IconButton, PageHeader, Spinner, navigate, useRoute } from '../design/react/index.ts';
 import { botById, chooseBotMove, say } from '../lib/bots';
 import { formatEval, getEngine, lineToCp, winPercent, type EngineLine } from '../lib/engine';
 import { classifyMoveFeedback, type MoveFeedbackData } from '../lib/moveFeedback';
@@ -15,7 +15,6 @@ import { uciLineToSan } from '../lib/chess';
 import { findCourse, identifyOpening } from '../lib/openings';
 import { lineSans } from '../lib/coursePgn';
 import { useStore } from '../lib/store';
-import { navigate, useRoute } from '../lib/router';
 import { formatSan, gameOverReason, opposite, parseUci, START_FEN, turnColor, type Color } from '../lib/chess';
 import { moveSound, playSound } from '../lib/sound';
 import { checkAchievements } from '../lib/achievements';
@@ -31,38 +30,6 @@ function readDeskFocus(): DeskFocus {
     // ignore storage errors
   }
   return 'balanced';
-}
-
-function FocusSvg({ expanded, size = 14 }: { expanded: boolean; size?: number }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width={size}
-      height={size}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      {expanded ? (
-        <>
-          <path d="M4 14h6v6" />
-          <path d="M20 10h-6V4" />
-          <path d="M14 10 21 3" />
-          <path d="M3 21l7-7" />
-        </>
-      ) : (
-        <>
-          <path d="M15 3h6v6" />
-          <path d="M9 21H3v-6" />
-          <path d="M21 3l-7 7" />
-          <path d="M3 21l7-7" />
-        </>
-      )}
-    </svg>
-  );
 }
 
 interface Eval {
@@ -689,15 +656,15 @@ export default function Game({ botId }: { botId: string }) {
       {isBot ? (
         <Avatar bot={bot} />
       ) : (
-        <div className="avatar" style={{ background: 'var(--panel-3)', color: 'var(--text-2)' }}>
+        <div className="avatar sa-avatar-neutral">
           <Icon name="user" size={16} />
         </div>
       )}
       <div className="grow">
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row gap-8">
           <span className="name">{isBot ? bot.name : useStore.getState().profile.name || 'Du'}</span>
           <span className="sub">({isBot ? bot.elo : Math.round(useStore.getState().playElo.r)})</span>
-          {isBot && thinking && <span className="spinner" style={{ width: 14, height: 14 }} />}
+          {isBot && thinking && <Spinner size="sm" />}
         </div>
         <Captured fen={boardFen} color={color} />
       </div>
@@ -707,6 +674,7 @@ export default function Game({ botId }: { botId: string }) {
 
   return (
     <div className="page-studio">
+      <PageHeader className="only-mobile sa-studio-header" title={bot.name} back="/play" />
       <div className="desk" data-focus={deskFocus}>
         <div className="desk-tutor">
           <TutorDrawer
@@ -732,51 +700,45 @@ export default function Game({ botId }: { botId: string }) {
           <div className="desk-stage-inner">
             {preview && (
               <div className="return-line">
-                <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                  <span className="small" style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div className="row gap-8 sa-min-0">
+                  <span className="small sa-semibold sa-ellipsis">
                     Variante am Brett: {preview.label}
                   </span>
-                  <span className="tiny muted" style={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
+                  <span className="tiny muted sa-tnum sa-shrink-0">
                     {preview.idx}/{preview.fens.length - 1}
                     {preview.sans[preview.idx] ? ` · ${preview.sans[preview.idx]}` : ''}
                   </span>
                 </div>
-                <div className="row" style={{ gap: 4, flexShrink: 0 }}>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
+                <div className="row gap-4 sa-shrink-0">
+                  <IconButton
+                    icon="left"
+                    label="Vorheriger Variantenzug"
                     disabled={preview.idx <= 0}
                     onClick={() => setPreview((p) => (p ? { ...p, idx: Math.max(0, p.idx - 1) } : null))}
-                    aria-label="Vorheriger Variantenzug"
-                  >
-                    <Icon name="left" size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
+                  />
+                  <IconButton
+                    icon="right"
+                    label="Nächster Variantenzug"
                     disabled={preview.idx >= preview.fens.length - 1}
                     onClick={() => setPreview((p) => (p ? { ...p, idx: Math.min(p.fens.length - 1, p.idx + 1) } : null))}
-                    aria-label="Nächster Variantenzug"
-                  >
-                    <Icon name="right" size={14} />
-                  </button>
-                  <button type="button" className="btn btn-sm" onClick={() => setPreview(null)}>
+                  />
+                  <Button size="sm" onClick={() => setPreview(null)}>
                     Zurück zur Partie (Esc)
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
 
             {drill && (
               <div className="return-line">
-                <span className="small" style={{ fontWeight: 550 }}>
+                <span className="small sa-semibold">
                   Stellung selbst lösen · {drill.note || 'Finde den besseren Zug'}
                 </span>
-                <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                <div className="row gap-6 sa-shrink-0">
                   {drill.status === 'retry' && (
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
+                    <Button
+                      variant="primary"
+                      size="sm"
                       onClick={() =>
                         setDrill((d) =>
                           d ? { ...d, status: 'asking', triedFen: undefined, triedLast: null, note: undefined } : null,
@@ -784,11 +746,11 @@ export default function Game({ botId }: { botId: string }) {
                       }
                     >
                       Nochmal
-                    </button>
+                    </Button>
                   )}
-                  <button type="button" className="btn btn-sm" onClick={() => setDrill(null)}>
+                  <Button size="sm" onClick={() => setDrill(null)}>
                     Zurück zur Partie (Esc)
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -841,24 +803,17 @@ export default function Game({ botId }: { botId: string }) {
 
         <div className="desk-moves">
           <div className="side-heading">
-            <div className="col" style={{ gap: 2, minWidth: 0 }}>
-              <h3 style={{ fontSize: 15, margin: 0 }}>Züge</h3>
-              {opening && (
-                <span className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {opening}
-                </span>
-              )}
+            <div className="col sa-min-0">
+              <h3 className="sa-desk-title">Züge</h3>
+              {opening && <span className="tiny muted sa-ellipsis">{opening}</span>}
             </div>
-            <button
-              type="button"
-              className={`btn btn-ghost btn-icon btn-sm ${deskFocus === 'moves' ? 'on' : ''}`}
+            <IconButton
+              className="sa-desk-focus-btn"
+              icon="expand"
+              label={deskFocus === 'moves' ? 'Zugliste verkleinern' : 'Zugliste vergrößern'}
+              active={deskFocus === 'moves'}
               onClick={() => setFocus(deskFocus === 'moves' ? 'balanced' : 'moves')}
-              title={deskFocus === 'moves' ? 'Standardansicht' : 'Zugliste vergrößern'}
-              aria-label={deskFocus === 'moves' ? 'Zugliste verkleinern' : 'Zugliste vergrößern'}
-              aria-pressed={deskFocus === 'moves'}
-            >
-              <FocusSvg expanded={deskFocus === 'moves'} size={14} />
-            </button>
+            />
           </div>
 
           {assist && (moveFeedback || feedbackLoading) && (
@@ -869,7 +824,7 @@ export default function Game({ botId }: { botId: string }) {
               onRetryPosition={moveFeedback ? () => startDrill(moveFeedback) : undefined}
               onAskWhy={(fb) => {
                 setTutorPrompt(`Warum war ${fb.playedSan} ${fb.label.toLowerCase()} und was spricht für ${fb.bestSan || 'die Alternative'}?`);
-                if (window.innerWidth < 1180) setTutorOpen(true);
+                if (window.innerWidth < 1360) setTutorOpen(true);
               }}
               onDeeper={() => void checkDeeper()}
               onPreviewLine={(uci, label, baseFen) => startPreview(uci, label, baseFen)}
@@ -877,10 +832,10 @@ export default function Game({ botId }: { botId: string }) {
           )}
 
           {coach && coach.title && (
-            <div className={`feedback ${coach.kind === 'blunder' ? 'bad' : coach.kind === 'deviation' ? 'warn' : 'info'} fade-in`} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+            <div className={`feedback ${coach.kind === 'blunder' ? 'bad' : coach.kind === 'deviation' ? 'warn' : 'info'} fade-in sa-feedback-col`}>
               <div className="row">
                 <div className="icon">
-                  {coach.kind === 'blunder' ? '!' : coach.kind === 'deviation' ? <Icon name="book" size={16} /> : <Icon name="check" size={16} />}
+                  {coach.kind === 'blunder' ? <Icon name="alert" size={16} /> : coach.kind === 'deviation' ? <Icon name="book" size={16} /> : <Icon name="check" size={16} />}
                 </div>
                 <div>
                   <h3>{coach.title}</h3>
@@ -888,26 +843,26 @@ export default function Game({ botId }: { botId: string }) {
                 </div>
               </div>
               {(coach.kind === 'blunder' || coach.kind === 'deviation') && (
-                <div className="row" style={{ marginTop: 10 }}>
-                  <button className="btn btn-primary grow" onClick={takeback}>
+                <div className="row gap-8 sa-mt-8">
+                  <Button variant="primary" className="grow" onClick={takeback}>
                     <Icon name="undo" /> Zurücknehmen
-                  </button>
-                  <button className="btn grow" onClick={continueAnyway}>
+                  </Button>
+                  <Button className="grow" onClick={continueAnyway}>
                     Weiterspielen
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
           )}
 
-          <div className="only-desktop fill" style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-            <div className="moves" style={{ flex: 1, minHeight: 0 }}>
+          <div className="only-desktop fill sa-moves-col">
+            <div className="moves sa-flex-fill">
               <div className="moves-grid">
-                <div className="num tiny dim" style={{ fontWeight: 600 }}>Nr.</div>
-                <div className="tiny dim" style={{ fontWeight: 600, padding: '2px 6px' }}>Weiß</div>
-                <div className="tiny dim" style={{ fontWeight: 600, padding: '2px 6px' }}>Schwarz</div>
+                <div className="num tiny dim moves-head">Nr.</div>
+                <div className="tiny dim moves-head">Weiß</div>
+                <div className="tiny dim moves-head">Schwarz</div>
                 {Array.from({ length: Math.ceil(sans.length / 2) }, (_, i) => (
-                  <div key={i} style={{ display: 'contents' }}>
+                  <div key={i} className="sa-contents">
                     <div className="num">{i + 1}.</div>
                     {[0, 1].map((k) => {
                       const ply = i * 2 + k + 1;
@@ -929,11 +884,12 @@ export default function Game({ botId }: { botId: string }) {
                   </div>
                 ))}
               </div>
-              {!sans.length && <div className="small dim" style={{ padding: 10 }}>{myColor === 'white' ? 'Du beginnst – viel Erfolg!' : `${bot.name} beginnt …`}</div>}
+              {!sans.length && <div className="small dim sa-pad-10">{myColor === 'white' ? 'Du beginnst – viel Erfolg!' : `${bot.name} beginnt …`}</div>}
             </div>
-            <div className="nav-buttons" style={{ marginTop: 8 }}>
-              <button
-                className="btn btn-sm"
+            <div className="nav-buttons sa-mt-8">
+              <Button
+                size="sm"
+                aria-label="Zum Anfang"
                 onClick={() => {
                   setPreview(null);
                   setDrill(null);
@@ -941,9 +897,10 @@ export default function Game({ botId }: { botId: string }) {
                 }}
               >
                 <Icon name="first" />
-              </button>
-              <button
-                className="btn btn-sm"
+              </Button>
+              <Button
+                size="sm"
+                aria-label="Zug zurück"
                 onClick={() => {
                   setPreview(null);
                   setDrill(null);
@@ -951,9 +908,10 @@ export default function Game({ botId }: { botId: string }) {
                 }}
               >
                 <Icon name="left" />
-              </button>
-              <button
-                className="btn btn-sm"
+              </Button>
+              <Button
+                size="sm"
+                aria-label="Zug vor"
                 onClick={() => {
                   setPreview(null);
                   setDrill(null);
@@ -961,9 +919,10 @@ export default function Game({ botId }: { botId: string }) {
                 }}
               >
                 <Icon name="right" />
-              </button>
-              <button
-                className="btn btn-sm"
+              </Button>
+              <Button
+                size="sm"
+                aria-label="Zum Ende"
                 onClick={() => {
                   setPreview(null);
                   setDrill(null);
@@ -971,7 +930,7 @@ export default function Game({ botId }: { botId: string }) {
                 }}
               >
                 <Icon name="last" />
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -983,7 +942,7 @@ export default function Game({ botId }: { botId: string }) {
           </div>
 
           {course && (
-            <div className="card-flat small row" style={{ gap: 6 }}>
+            <div className="card-flat small row gap-6">
               <Icon name="book" size={14} />
               <span>
                 Repertoire-Test: <b>{course.name}</b>
@@ -995,94 +954,96 @@ export default function Game({ botId }: { botId: string }) {
             <div className="board-controls">
               {assist && (
                 <>
-                  <button className="btn" onClick={() => void showHint()} disabled={turn !== myColor}>
+                  <Button onClick={() => void showHint()} disabled={turn !== myColor}>
                     <Icon name="bulb" /> Tipp
-                  </button>
-                  <button className="btn" onClick={takeback} disabled={!history.length}>
+                  </Button>
+                  <Button onClick={takeback} disabled={!history.length}>
                     <Icon name="undo" /> Zurück
-                  </button>
-                  <button className={`btn ${showEval ? 'btn-blue' : ''}`} onClick={() => setShowEval((v) => !v)}>
+                  </Button>
+                  <Button variant={showEval ? 'primary' : 'secondary'} onClick={() => setShowEval((v) => !v)}>
                     <Icon name="chart" /> Bewertung
-                  </button>
+                  </Button>
                 </>
               )}
-              <button className="btn only-narrow" onClick={() => setTutorOpen(true)}>
+              <Button className="only-narrow" onClick={() => setTutorOpen(true)}>
                 <Icon name="bulb" /> KI-Tutor
-              </button>
-              <button className="btn" onClick={() => void offerDraw()}>
+              </Button>
+              <Button onClick={() => void offerDraw()}>
                 <Icon name="handshake" /> Remis
-              </button>
-              <button className="btn btn-danger" onClick={() => setConfirmResign(true)}>
+              </Button>
+              <Button variant="danger" onClick={() => setConfirmResign(true)}>
                 <Icon name="flag" /> Aufgeben
-              </button>
+              </Button>
             </div>
           ) : (
             <div className="board-controls">
-              <button className="btn btn-primary wide" onClick={() => navigate(`/review/${gameId}`)}>
+              <Button variant="primary" className="wide" onClick={() => navigate(`/review/${gameId}`)}>
                 <Icon name="search" /> Analysieren
-              </button>
-              <button className="btn" onClick={() => navigate(gameLink(bot.id, { color: myColor === 'white' ? 'black' : 'white', tc, assist, course: courseId }))}>
+              </Button>
+              <Button onClick={() => navigate(gameLink(bot.id, { color: myColor === 'white' ? 'black' : 'white', tc, assist, course: courseId }))}>
                 <Icon name="refresh" /> Revanche
-              </button>
-              <button className="btn" onClick={() => navigate('/play')}>
+              </Button>
+              <Button onClick={() => navigate('/play')}>
                 <Icon name="bot" /> Gegner
-              </button>
+              </Button>
             </div>
           )}
         </div>
       </div>
 
-      {confirmResign && (
-        <Modal onClose={() => setConfirmResign(false)}>
-          <h2>Wirklich aufgeben?</h2>
-          <p className="muted" style={{ margin: '10px 0 18px' }}>
-            Tipp: Auch schlechte Stellungen lassen sich manchmal noch halten.
-          </p>
-          <div className="row" style={{ justifyContent: 'flex-end' }}>
-            <button className="btn" onClick={() => setConfirmResign(false)}>
-              Weiterspielen
-            </button>
-            <button className="btn btn-danger" onClick={resign}>
+      <Dialog
+        open={confirmResign}
+        onClose={() => setConfirmResign(false)}
+        title="Wirklich aufgeben?"
+        actions={
+          <>
+            <Button onClick={() => setConfirmResign(false)}>Weiterspielen</Button>
+            <Button variant="danger" onClick={resign}>
               Aufgeben
-            </button>
-          </div>
-        </Modal>
-      )}
+            </Button>
+          </>
+        }
+      >
+        <p className="muted">Tipp: Auch schlechte Stellungen lassen sich manchmal noch halten.</p>
+      </Dialog>
 
-      {showResult && over && (
-        <Modal onClose={() => setShowResult(false)}>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 56, height: 56, borderRadius: 999, background: 'var(--panel-2)', border: '1px solid var(--line)', color: userWon ? 'var(--accent)' : 'var(--text-2)', marginBottom: 10 }}>
+      <Dialog
+        open={showResult && !!over}
+        onClose={() => setShowResult(false)}
+        title={over ? (userWon ? 'Du hast gewonnen!' : over.result === '1/2-1/2' ? 'Remis' : `${bot.name} gewinnt`) : 'Partie beendet'}
+      >
+        {over && (
+          <div className="sa-center-hero">
+            <div className={`sa-result-icon ${userWon ? 'is-win' : ''}`}>
               <Icon name={userWon ? 'trophy' : over.result === '1/2-1/2' ? 'handshake' : 'sword'} size={28} />
             </div>
-            <h2 style={{ fontSize: 26 }}>{userWon ? 'Du hast gewonnen!' : over.result === '1/2-1/2' ? 'Remis' : `${bot.name} gewinnt`}</h2>
             <p className="muted">
               {over.reason} · {over.result.replace('1/2-1/2', '½–½')}
             </p>
             {eloChange && (
-              <div className="row" style={{ justifyContent: 'center', margin: '16px 0', gap: 8 }}>
+              <div className="row sa-center-row sa-my-16 gap-8">
                 <span className="muted small">Spielstärke</span>
-                <b style={{ fontSize: 20 }}>{eloChange.after}</b>
-                <span className={eloChange.after >= eloChange.before ? 'up' : 'down'} style={{ fontWeight: 800 }}>
+                <b className="sa-result-diff">{eloChange.after}</b>
+                <span className={`sa-strong ${eloChange.after >= eloChange.before ? 'up' : 'down'}`}>
                   {eloChange.after >= eloChange.before ? '+' : ''}
                   {eloChange.after - eloChange.before}
                 </span>
               </div>
             )}
-            <p className="small muted" style={{ marginBottom: 18 }}>
+            <p className="small muted sa-mb-16">
               Die Analyse zeigt dir die entscheidenden Momente – und macht deine Fehler zu persönlichen Trainingsaufgaben.
             </p>
-            <div className="col">
-              <button className="btn btn-primary btn-lg" onClick={() => navigate(`/review/${gameId}`)}>
+            <div className="col gap-8 sa-full-width">
+              <Button variant="primary" size="lg" block onClick={() => navigate(`/review/${gameId}`)}>
                 <Icon name="search" /> Partie analysieren
-              </button>
-              <button className="btn" onClick={() => setShowResult(false)}>
+              </Button>
+              <Button block onClick={() => setShowResult(false)}>
                 Brett ansehen
-              </button>
+              </Button>
             </div>
           </div>
-        </Modal>
-      )}
+        )}
+      </Dialog>
       <TutorDrawer
         mode="drawer"
         open={tutorOpen}

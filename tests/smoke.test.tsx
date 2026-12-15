@@ -72,8 +72,9 @@ afterEach(async () => {
   document.body.innerHTML = '';
 });
 
-async function visit(hash: string, ms = 400) {
-  window.location.hash = hash;
+async function visit(route: string, ms = 400) {
+  const { navigate } = await import('../src/design/react/index.ts');
+  navigate(route, { replace: true });
   const { default: App } = await import('../src/App');
   const el = document.createElement('div');
   document.body.appendChild(el);
@@ -94,9 +95,10 @@ const ROUTES = [
   '/openings-train?course=caro-kann&mode=review', '/explorer', '/repertoire/new', '/play',
   '/play/coach?color=white&tc=5+3&assist=1', '/play/lina?color=black&tc=none&assist=0', '/play/coach?course=london',
   '/games', '/analysis', '/analysis?fen=r1bqkbnr%2Fpppp1ppp%2F2n5%2F4p3%2F4P3%2F5N2%2FPPPP1PPP%2FRNBQKB1R%20w%20KQkq%20-%202%203',
-  '/endgames', '/endgames/kq-k', '/endgames/square', '/profile', '/path', '/settings',
+  '/endgames', '/endgames/kq-k', '/endgames/square', '/profile', '/path', '/mehr',
+  '/einstellungen', '/einstellungen/darstellung', '/einstellungen/schachbrett', '/settings',
   '/local', '/clock', '/import', '/blindfold', '/play/lina?color=white&tc=5%2B3&assist=1',
-  '/lichess', '/lichess/puzzles', '/lichess/tv', '/lichess/game/abcdefgh',
+  '/lichess', '/lichess/tv', '/lichess/game/abcdefgh',
 ];
 
 describe('SelfChess Rauchtest', () => {
@@ -189,14 +191,17 @@ describe('SelfChess Rauchtest', () => {
     expect(opp.deviation?.byUser).toBe(false);
   });
 
-  it('Lichess-Aufgabe wird umgerechnet', async () => {
-    const { lichessToPuzzle } = await import('../src/pages/LichessPuzzles');
-    const p = lichessToPuzzle({
-      game: { id: 'g', pgn: 'e4 e5 Nf3 Nc6 Bc4 Nd4', players: [] },
-      puzzle: { id: 'p1', rating: 1200, plays: 1, solution: ['f3e5', 'd8g5'], themes: ['fork'], initialPly: 5 },
-    });
-    expect(p?.moves).toEqual(['c6d4', 'f3e5', 'd8g5']);
-    expect(p?.fen.split(' ')[1]).toBe('b');
+  it('Kurs wird als Lichess-Studie in Kapitel zerlegt', async () => {
+    const { courseChapters } = await import('../src/components/LichessStudyExport');
+    const { findCourse } = await import('../src/lib/openings');
+    const c = findCourse('italienisch')!;
+    const all = courseChapters(c, false, () => false);
+    expect(all.length).toBe(c.lines.length);
+    expect(all[0].pgn).toMatch(/^\[Event "/);
+    expect(all[0].pgn).toMatch(/1\. e4/);
+    expect(all[0].orientation).toBe(c.side);
+    expect(courseChapters(c, true, () => false)).toHaveLength(0);
+    expect(courseChapters(c, true, (id) => id === c.lines[0].id)).toHaveLength(1);
   });
 
   it('Aufgabe wird gewertet', async () => {
@@ -205,5 +210,35 @@ describe('SelfChess Rauchtest', () => {
     const res = useStore.getState().recordPuzzle({ id: 'x1', fen: '', moves: [], rating: 1500, themes: ['fork'], openings: [] }, true, true);
     expect(res.after).toBeGreaterThan(before);
     expect(useStore.getState().themeStats.fork.win).toBe(1);
+  });
+
+  it('Alte Darstellungs-Einstellungen werden nach Museion migriert', async () => {
+    const { migrateLegacyAppearance } = await import('../src/app/appearance');
+    expect(migrateLegacyAppearance(null)).toBeNull();
+    expect(
+      migrateLegacyAppearance({
+        uiTheme: 'paper',
+        accent: 'ocean',
+        uiFont: 'serif',
+        uiScale: 108,
+        density: 'spacious',
+        radius: 'sharp',
+        reducedMotion: true,
+      }),
+    ).toEqual({
+      theme: 'papier',
+      scheme: 'light',
+      accent: 'ozean',
+      font: 'serif',
+      textSize: 'large',
+      density: 'comfortable',
+      corners: 'sharp',
+      reducedMotion: true,
+    });
+    expect(migrateLegacyAppearance({ uiTheme: 'atelier', accent: 'sage' })).toEqual({
+      theme: 'atelier',
+      scheme: 'dark',
+      accent: 'theme',
+    });
   });
 });

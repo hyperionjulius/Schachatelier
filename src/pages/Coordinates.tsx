@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { Button, Page, PageHeader, Seg } from '../design/react/index.ts';
 import Board from '../components/Board';
-import Icon from '../components/Icon';
-import { Seg } from '../components/ui';
 import { useStore } from '../lib/store';
 import { ALL_SQUARES } from '../lib/chess';
 import { playSound } from '../lib/sound';
@@ -69,7 +68,8 @@ export default function Coordinates() {
   const squares = orientation === 'white' ? ALL_SQUARES : [...ALL_SQUARES].reverse();
 
   return (
-    <div className="page page-wide">
+    <Page width="wide">
+      <PageHeader title="Koordinaten" back="/puzzles" />
       <div className="board-layout">
         <div className="board-col">
           <div className="board-size no-eval">
@@ -81,9 +81,9 @@ export default function Coordinates() {
               </div>
               {running && (
                 <div className="board-overlay-msg">
-                  <div style={{ fontSize: 'clamp(60px, 14vw, 140px)', fontWeight: 900, color: 'rgba(255,255,255,0.9)', textShadow: '0 4px 24px rgba(0,0,0,0.6)', fontFamily: 'var(--font-display)' }}>
+                  <div className="sa-coord-target">
                     {target}
-                    <span style={{ fontSize: '0.35em', opacity: 0.45, marginLeft: 12 }}>{nextTarget}</span>
+                    <span className="sa-coord-next">{nextTarget}</span>
                   </div>
                 </div>
               )}
@@ -91,47 +91,47 @@ export default function Coordinates() {
           </div>
         </div>
         <div className="side-panel">
-          <div className="card">
-            <h2>🗺️ Koordinatentraining</h2>
-            <p className="small muted" style={{ marginTop: 6 }}>
+          <div className="card stack">
+            <h2>Koordinatentraining</h2>
+            <p className="text-sm muted">
               Klicke so schnell wie möglich auf das angezeigte Feld. Wer die Felder blind kennt, liest Notation flüssiger und rechnet Varianten sicherer.
             </p>
           </div>
-          <div className="card" style={{ textAlign: 'center' }}>
-            <div className="row" style={{ justifyContent: 'center', gap: 34 }}>
+          <div className="card">
+            <div className="stat-grid">
               <div className="stat">
-                <span className="v">{score}</span>
-                <span className="l">Treffer</span>
+                <span className="stat-label">Treffer</span>
+                <span className="stat-value">{score}</span>
               </div>
               <div className="stat">
-                <span className="v">{left.toFixed(0)}s</span>
-                <span className="l">Zeit</span>
+                <span className="stat-label">Zeit</span>
+                <span className="stat-value">{left.toFixed(0)} s</span>
               </div>
               <div className="stat">
-                <span className="v">{best}</span>
-                <span className="l">Rekord</span>
+                <span className="stat-label">Rekord</span>
+                <span className="stat-value">{best}</span>
               </div>
             </div>
           </div>
           {!running && (
             <>
-              <div className="card col">
+              <div className="card stack">
                 <div className="spread">
-                  <span className="small muted">Perspektive</span>
-                  <Seg value={orientation} options={[{ v: 'white', l: 'Weiß' }, { v: 'black', l: 'Schwarz' }]} onChange={setOrientation} />
+                  <span className="text-sm muted">Perspektive</span>
+                  <Seg label="Perspektive" value={orientation} options={[{ value: 'white', label: 'Weiß' }, { value: 'black', label: 'Schwarz' }]} onChange={setOrientation} />
                 </div>
                 <div className="spread">
-                  <span className="small muted">Figuren anzeigen</span>
-                  <Seg value={pieces ? 1 : 0} options={[{ v: 0, l: 'Nein' }, { v: 1, l: 'Ja' }]} onChange={(v) => setPieces(!!v)} />
+                  <span className="text-sm muted">Figuren anzeigen</span>
+                  <Seg label="Figuren anzeigen" value={pieces ? '1' : '0'} options={[{ value: '0', label: 'Nein' }, { value: '1', label: 'Ja' }]} onChange={(v) => setPieces(v === '1')} />
                 </div>
               </div>
-              <button className="btn btn-primary btn-lg" onClick={start}>
-                <Icon name="play" /> {score ? 'Nochmal' : 'Start'}
-              </button>
+              <Button variant="primary" size="lg" block icon="play" onClick={start}>
+                {score ? 'Nochmal' : 'Start'}
+              </Button>
             </>
           )}
         </div>
       </div>
-    </div>
+    </Page>
   );
 }

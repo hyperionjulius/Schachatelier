@@ -51,7 +51,6 @@ export function validateTimeControl({ time, increment, days }, kind) {
   if (kind !== 'seek') {
     const ok = [0, 15, 30, 45, 60, 90].includes(limit) || (limit % 60 === 0 && limit <= 10800);
     if (!ok) throw httpError(400, 'Ungültige Grundzeit für eine Herausforderung.');
-    if (kind === 'ai' && inc > 60) throw httpError(400, 'Gegen die Lichess-KI sind höchstens 60 Sekunden Inkrement erlaubt.');
   }
   return { minutes, limit, increment: inc, speed };
 }
@@ -341,22 +340,6 @@ export function createLichessLive({ db, fetchImpl, log = () => {} }) {
     return { ok: true, challenge };
   }
 
-  async function challengeAi(params = {}) {
-    const t = requireToken();
-    const level = Math.round(Number(params.level));
-    if (!(level >= 1 && level <= 8)) throw httpError(400, 'Die Lichess-KI hat die Stufen 1 bis 8.');
-    const tc = validateTimeControl(params, 'ai');
-    const form = { level, color: colorParam(params.color), variant: 'standard' };
-    if (tc.days) form.days = tc.days;
-    else {
-      form['clock.limit'] = tc.limit;
-      form['clock.increment'] = tc.increment;
-    }
-    ensureEvents();
-    const game = await lichessFetch(fetchImpl, '/api/challenge/ai', { method: 'POST', token: t, form });
-    return { ok: true, gameId: game?.id ?? null, game };
-  }
-
   async function challengeAction(id, action) {
     const t = requireToken();
     if (!CHALLENGE_ID_RE.test(String(id || ''))) throw httpError(400, 'Ungültige Herausforderung.');
@@ -539,7 +522,6 @@ export function createLichessLive({ db, fetchImpl, log = () => {} }) {
     startSeek,
     cancelSeek,
     challengeUser,
-    challengeAi,
     challengeAction,
     subscribeGame,
     gameAction,

@@ -2,14 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import type { Key } from '@lichess-org/chessground/types';
 import Board, { type DrawShape } from '../components/Board';
-import Icon from '../components/Icon';
 import TutorDrawer from '../components/TutorDrawer';
-import { Seg } from '../components/ui';
+import { Button, EmptyState, Icon, IconButton, Page, PageHeader, Seg, Spinner, navigate, useRoute } from '../design/react/index.ts';
 import { allCourses, findCourse, identifyOpening } from '../lib/openings';
 import { parseCoursePgn } from '../lib/coursePgn';
 import { lineKey, useStore } from '../lib/store';
 import { isDue } from '../lib/srs';
-import { navigate, useRoute } from '../lib/router';
 import { formatSan, moveToUci, START_FEN } from '../lib/chess';
 import { moveSound, playSound } from '../lib/sound';
 import { checkAchievements } from '../lib/achievements';
@@ -25,38 +23,6 @@ function readDeskFocus(): DeskFocus {
     // ignore storage errors
   }
   return 'balanced';
-}
-
-function FocusSvg({ expanded, size = 14 }: { expanded: boolean; size?: number }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width={size}
-      height={size}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      {expanded ? (
-        <>
-          <path d="M4 14h6v6" />
-          <path d="M20 10h-6V4" />
-          <path d="M14 10 21 3" />
-          <path d="M3 21l7-7" />
-        </>
-      ) : (
-        <>
-          <path d="M15 3h6v6" />
-          <path d="M9 21H3v-6" />
-          <path d="M21 3l-7 7" />
-          <path d="M3 21l7-7" />
-        </>
-      )}
-    </svg>
-  );
 }
 
 interface QueueItem {
@@ -350,24 +316,29 @@ export default function LineTrainer() {
     return [];
   }, [parsed, finished, userTurn, mode, showHint, moves, ply, wrong]);
 
+  const backPath = courseId === 'all' ? '/openings' : `/openings/${courseId}`;
+
   if (!item || !parsed) {
     return (
-      <div className="page">
-        <div className="card empty">
-          <div className="big" style={{ color: 'var(--accent)' }}>
-            <Icon name="check" size={32} />
-          </div>
-          <h2>{mode === 'learn' ? 'Alle Linien gelernt!' : 'Nichts zu wiederholen'}</h2>
-          <p className="muted" style={{ margin: '8px 0 18px' }}>
-            {mode === 'learn'
-              ? 'Du kennst jede Linie dieses Kurses. Wiederhole sie regelmäßig, damit sie sitzen.'
-              : 'Lerne zuerst ein paar Linien – dann erscheinen sie hier zur Wiederholung.'}
-          </p>
-          <button className="btn btn-primary" onClick={() => navigate(courseId === 'all' ? '/openings' : `/openings/${courseId}`)}>
-            Zurück
-          </button>
+      <Page>
+        <PageHeader title="Eröffnungstraining" back={backPath} />
+        <div className="card">
+          <EmptyState
+            icon="check"
+            title={mode === 'learn' ? 'Alle Linien gelernt!' : 'Nichts zu wiederholen'}
+            text={
+              mode === 'learn'
+                ? 'Du kennst jede Linie dieses Kurses. Wiederhole sie regelmäßig, damit sie sitzen.'
+                : 'Lerne zuerst ein paar Linien – dann erscheinen sie hier zur Wiederholung.'
+            }
+            action={
+              <Button variant="primary" onClick={() => navigate(backPath)}>
+                Zurück
+              </Button>
+            }
+          />
         </div>
-      </div>
+      </Page>
     );
   }
 
@@ -393,56 +364,29 @@ export default function LineTrainer() {
 
   return (
     <div className="page-studio">
+      <PageHeader className="only-mobile sa-studio-header" title={item.course.name} back={backPath} />
       <div className="desk" data-focus={deskFocus}>
         {/* Col 1: KI-Tutor oder Abruf-Schutz */}
         <div className="desk-tutor">
           {isBlindRecall ? (
-            <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+            <div className="sa-tutor-paused">
               <div className="tutor-title">
-                <div className="row" style={{ gap: 8 }}>
+                <div className="row gap-8">
                   <Icon name="bulb" size={16} />
-                  <h3 style={{ fontSize: 15, margin: 0 }}>KI-Tutor</h3>
+                  <h3 className="sa-desk-title">KI-Tutor</h3>
                 </div>
-                <span className="badge gray">Pausiert</span>
+                <span className="badge">Pausiert</span>
               </div>
-              <div
-                style={{
-                  flex: 1,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  textAlign: 'center',
-                  padding: '28px 24px',
-                  gap: 14,
-                }}
-              >
-                <div
-                  style={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: 10,
-                    border: '1px solid var(--line)',
-                    background: 'var(--panel-2)',
-                    color: 'var(--text-2)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
+              <div className="sa-tutor-paused-body">
+                <div className="sa-tutor-paused-icon">
                   <Icon name="target" size={20} />
                 </div>
-                <p className="small muted" style={{ maxWidth: 270, lineHeight: 1.55, margin: 0 }}>
+                <p className="small muted sa-tutor-paused-text">
                   Dein Zug zählt — Der Tutor pausiert während des Abrufs, damit nichts verraten wird.
                 </p>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={triggerHint}
-                  disabled={!userTurn || finished || showHint}
-                >
+                <Button size="sm" onClick={triggerHint} disabled={!userTurn || finished || showHint}>
                   <Icon name="bulb" size={14} /> Hinweis am Brett anzeigen
-                </button>
+                </Button>
               </div>
             </div>
           ) : (
@@ -465,50 +409,24 @@ export default function LineTrainer() {
         {/* Col 2: Brett + segmentierter Zug-Fortschritt */}
         <div className="desk-stage">
           <div className="desk-stage-inner">
-            <div style={{ width: '100%', maxWidth: 'min(100%, 700px)', display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div className="spread" style={{ gap: 8 }}>
-                <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                  <span className="small" style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {item.line.name}
-                  </span>
-                  {opening && (
-                    <span className="tiny dim" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      · {opening}
-                    </span>
-                  )}
+            <div className="sa-line-progress">
+              <div className="spread gap-8">
+                <div className="row gap-8 sa-min-0">
+                  <span className="small sa-semibold sa-ellipsis">{item.line.name}</span>
+                  {opening && <span className="tiny dim sa-ellipsis">· {opening}</span>}
                 </div>
-                <span className="tiny muted" style={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
+                <span className="tiny muted sa-tnum sa-shrink-0">
                   {completedUserPlies} / {userPlies.length} Züge
                 </span>
               </div>
-              <div
-                aria-label="Fortschritt der Variante"
-                style={{
-                  display: 'flex',
-                  gap: 4,
-                  width: '100%',
-                  alignItems: 'center',
-                }}
-              >
+              <div aria-label="Fortschritt der Variante" className="sa-seg-bar">
                 {userPlies.map((p) => {
                   const isCompleted = ply > p;
                   const isActive = !done && ply === p;
-                  const bg = isCompleted
-                    ? 'var(--accent)'
-                    : isActive
-                      ? 'var(--text)'
-                      : 'var(--panel-3)';
                   return (
                     <div
                       key={p}
-                      style={{
-                        flex: 1,
-                        height: 5,
-                        borderRadius: 99,
-                        background: bg,
-                        opacity: isActive ? 0.9 : 1,
-                        transition: 'background 0.2s ease',
-                      }}
+                      className={`sa-seg-step ${isCompleted ? 'is-done' : isActive ? 'is-active' : ''}`}
                     />
                   );
                 })}
@@ -534,67 +452,44 @@ export default function LineTrainer() {
         {/* Col 3: Studio-Steuerung, Kommentar, Zugtabelle & Aktionen */}
         <div className="desk-moves">
           <div className="side-heading">
-            <div className="col" style={{ gap: 2, minWidth: 0 }}>
-              <h3 style={{ fontSize: 15, margin: 0 }}>Eröffnungstraining</h3>
-              <span className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <div className="col sa-min-0">
+              <h3 className="sa-desk-title">Eröffnungstraining</h3>
+              <span className="tiny muted sa-ellipsis">
                 {item.course.name}
                 {queue.length > 1 ? ` · ${qi + 1}/${queue.length}` : ''}
               </span>
             </div>
-            <div className="row" style={{ gap: 4, flexShrink: 0 }}>
-              <button
-                type="button"
-                className="btn btn-ghost btn-icon btn-sm"
-                onClick={() => navigate(courseId === 'all' ? '/openings' : `/openings/${courseId}`)}
-                title="Zur Übersicht"
-                aria-label="Zur Übersicht"
-              >
-                <Icon name="x" size={14} />
-              </button>
-              <button
-                type="button"
-                className={`btn btn-ghost btn-icon btn-sm ${deskFocus === 'moves' ? 'on' : ''}`}
+            <div className="row gap-4 sa-shrink-0">
+              <IconButton icon="x" label="Zur Übersicht" onClick={() => navigate(backPath)} />
+              <IconButton
+                className="sa-desk-focus-btn"
+                icon="expand"
+                label={deskFocus === 'moves' ? 'Zugliste verkleinern' : 'Zugliste vergrößern'}
+                active={deskFocus === 'moves'}
                 onClick={() => setFocus(deskFocus === 'moves' ? 'balanced' : 'moves')}
-                title={deskFocus === 'moves' ? 'Standardansicht' : 'Zugliste vergrößern'}
-                aria-label={deskFocus === 'moves' ? 'Zugliste verkleinern' : 'Zugliste vergrößern'}
-                aria-pressed={deskFocus === 'moves'}
-              >
-                <FocusSvg expanded={deskFocus === 'moves'} size={14} />
-              </button>
+              />
             </div>
           </div>
 
           {/* Flush Control Strip: Varianten-Auswahl + Seiten-Umschalter */}
-          <div
-            style={{
-              padding: '8px 14px 10px',
-              borderBottom: '1px solid var(--line)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-            }}
-          >
-            <div className="spread" style={{ gap: 8 }}>
-              <span className={`badge ${mode === 'learn' ? 'blue' : 'gold'}`}>
+          <div className="sa-desk-strip">
+            <div className="spread gap-8">
+              <span className={`badge ${mode === 'learn' ? 'is-info' : 'is-warning'}`}>
                 {mode === 'learn' ? 'Lernen' : 'Abruf'}
               </span>
-              <Seg
+              <Seg<'white' | 'black'>
+                label="Seite"
                 value={side}
                 options={[
-                  { v: 'white', l: '♔ Weiß' },
-                  { v: 'black', l: '♚ Schwarz' },
+                  { value: 'white', label: 'Weiß' },
+                  { value: 'black', label: 'Schwarz' },
                 ]}
                 onChange={handleFlipSide}
               />
             </div>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+            <label className="col gap-4">
               <span className="tiny dim">Variante</span>
-              <select
-                className="input"
-                value={item.line.id}
-                onChange={(e) => handleSelectLine(e.target.value)}
-                style={{ width: '100%', fontSize: 13, padding: '5px 10px' }}
-              >
+              <select className="input sa-select-sm" value={item.line.id} onChange={(e) => handleSelectLine(e.target.value)}>
                 {item.course.lines.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.name}
@@ -606,18 +501,9 @@ export default function LineTrainer() {
 
           {/* Status / Feedback */}
           {!done && wrong && (
-            <div
-              className="fade-in desk-note"
-              style={{
-                padding: '8px 14px',
-                borderBottom: '1px solid var(--line)',
-                background: 'rgba(230, 179, 77, 0.08)',
-              }}
-            >
-              <div className="small" style={{ fontWeight: 600, marginBottom: 2 }}>
-                {formatSan(wrong.san, notation)} weicht ab
-              </div>
-              <p className="tiny muted" style={{ margin: 0, lineHeight: 1.45 }}>
+            <div className="fade-in desk-note sa-desk-banner is-warning">
+              <div className="small sa-semibold sa-mb-4">{formatSan(wrong.san, notation)} weicht ab</div>
+              <p className="tiny muted sa-no-margin">
                 {mode === 'review'
                   ? 'Legal, aber die gewählte Variante geht anders weiter. Versuche es noch einmal — oder nutze die Glühbirne für einen Hinweis.'
                   : 'Folge dem markierten Zug auf dem Brett.'}
@@ -626,18 +512,10 @@ export default function LineTrainer() {
           )}
 
           {!done && !wrong && (
-            <div
-              style={{
-                padding: '7px 14px',
-                borderBottom: '1px solid var(--line)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-              }}
-            >
+            <div className="sa-desk-status">
               {userTurn ? (
                 <>
-                  <Icon name="target" size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                  <Icon name="target" size={14} className="sa-text-accent sa-shrink-0" />
                   <span className="tiny muted">
                     {mode === 'learn'
                       ? 'Spiele den markierten Zug und lies die Erklärung.'
@@ -646,7 +524,7 @@ export default function LineTrainer() {
                 </>
               ) : (
                 <>
-                  <span className="spinner" style={{ width: 13, height: 13, flexShrink: 0 }} />
+                  <Spinner size="sm" />
                   <span className="tiny muted">Gegner zieht …</span>
                 </>
               )}
@@ -654,17 +532,10 @@ export default function LineTrainer() {
           )}
 
           {done && (
-            <div
-              className="fade-in desk-note"
-              style={{
-                padding: '8px 14px',
-                borderBottom: '1px solid var(--line)',
-                background: uniqueMistakes ? 'rgba(230, 179, 77, 0.08)' : 'rgba(92, 184, 128, 0.1)',
-              }}
-            >
-              <div className="row" style={{ gap: 6, marginBottom: 2 }}>
-                <Icon name={uniqueMistakes ? 'info' : 'check'} size={15} style={{ color: uniqueMistakes ? 'var(--gold)' : 'var(--accent)' }} />
-                <span className="small" style={{ fontWeight: 650 }}>
+            <div className={`fade-in desk-note sa-desk-banner ${uniqueMistakes ? 'is-warning' : 'is-success'}`}>
+              <div className="row gap-6 sa-mb-4">
+                <Icon name={uniqueMistakes ? 'info' : 'check'} size={15} className={uniqueMistakes ? 'sa-text-warn' : 'sa-text-ok'} />
+                <span className="small sa-semibold">
                   {uniqueMistakes
                     ? `Linie beendet · ${uniqueMistakes} ${uniqueMistakes === 1 ? 'Hinweis/Fehler' : 'Hinweise/Fehler'}`
                     : mode === 'learn'
@@ -672,7 +543,7 @@ export default function LineTrainer() {
                       : 'Fehlerfrei abgerufen'}
                 </span>
               </div>
-              <p className="tiny muted" style={{ margin: 0, lineHeight: 1.45 }}>
+              <p className="tiny muted sa-no-margin">
                 {uniqueMistakes
                   ? 'Diese Variante kommt bald wieder dran. Du kannst jetzt auch direkt gegen Stockfish weiterspielen.'
                   : 'Der nächste Wiederholungstermin wurde nach hinten verschoben.'}
@@ -682,19 +553,9 @@ export default function LineTrainer() {
 
           {/* Flush Kommentar / Anleitung (im Lernmodus oder nach Abschluss) */}
           {commentNow && (
-            <div
-              key={commentNow.ply}
-              className="fade-in desk-note"
-              style={{
-                padding: '8px 14px',
-                borderBottom: '1px solid var(--line)',
-                fontSize: 13,
-                lineHeight: 1.5,
-                color: 'var(--text-2)',
-              }}
-            >
+            <div key={commentNow.ply} className="fade-in desk-note sa-desk-comment">
               {commentNow.ply >= 0 && (
-                <b style={{ color: 'var(--text)' }}>{formatSan(moves[commentNow.ply].san, notation)}: </b>
+                <b className="sa-text-main">{formatSan(moves[commentNow.ply].san, notation)}: </b>
               )}
               {commentNow.text}
             </div>
@@ -702,13 +563,13 @@ export default function LineTrainer() {
 
           {/* Flush 2-Spalten Zugtabelle */}
           <div className="desk-scroll">
-            <div className="moves" style={{ border: 0, borderRadius: 0 }}>
+            <div className="moves sa-moves-flush">
               <div className="moves-grid">
                 <div className="num tiny dim moves-head">Nr.</div>
                 <div className="tiny dim moves-head">Weiß</div>
                 <div className="tiny dim moves-head">Schwarz</div>
                 {Array.from({ length: Math.ceil(playedMoves.length / 2) }, (_, i) => (
-                  <div key={i} style={{ display: 'contents' }}>
+                  <div key={i} className="sa-contents">
                     <div className="num">{i + 1}.</div>
                     {[0, 1].map((k) => {
                       const idx = i * 2 + k;
@@ -716,11 +577,7 @@ export default function LineTrainer() {
                       const isLatest = idx === playedMoves.length - 1;
                       const hadMistake = mistakes.includes(idx);
                       return (
-                        <div
-                          key={k}
-                          className={`mv ${isLatest ? 'active' : ''}`}
-                          style={{ color: hadMistake ? 'var(--gold)' : undefined, cursor: 'default' }}
-                        >
+                        <div key={k} className={`mv sa-mv-static ${isLatest ? 'active' : ''} ${hadMistake ? 'sa-text-warn' : ''}`}>
                           {formatSan(playedMoves[idx].san, notation)}
                         </div>
                       );
@@ -729,7 +586,7 @@ export default function LineTrainer() {
                 ))}
               </div>
               {!playedMoves.length && (
-                <div className="small dim" style={{ padding: '10px 14px' }}>
+                <div className="small dim sa-pad-14">
                   {side === 'white' ? 'Du beginnst.' : 'Gegner beginnt …'}
                 </div>
               )}
@@ -737,12 +594,10 @@ export default function LineTrainer() {
           </div>
 
           {results.length > 1 && done && isLast && (
-            <div className="desk-note" style={{ padding: '8px 14px', borderTop: '1px solid var(--line)' }}>
-              <div className="tiny dim" style={{ fontWeight: 600, marginBottom: 6 }}>
-                Sitzung
-              </div>
+            <div className="desk-note sa-desk-session">
+              <div className="tiny dim sa-semibold sa-mb-6">Sitzung</div>
               {results.map((r, i) => (
-                <div key={i} className="spread tiny" style={{ padding: '2px 0' }}>
+                <div key={i} className="spread tiny sa-session-line">
                   <span>{r.name}</span>
                   <span className={r.mistakes ? 'down' : 'up'}>{r.mistakes ? `${r.mistakes} Fehler` : 'Fehlerfrei'}</span>
                 </div>
@@ -753,53 +608,51 @@ export default function LineTrainer() {
           {/* Flush Aktionen: feste Fußleiste, wird nie von der Zugtabelle überdeckt */}
           <div className="desk-footer desk-actions">
             {done && (
-              <button
-                type="button"
-                className="btn btn-primary wide"
+              <Button
+                variant="primary"
+                block
                 onClick={() => navigate('/play/coach?fen=' + encodeURIComponent(fen) + '&color=' + side + '&assist=1&tc=none')}
               >
                 <Icon name="bot" size={15} /> Gegen Stockfish weiterspielen
-              </button>
+              </Button>
             )}
 
             {done && !isLast && (
-              <button type="button" className="btn wide" onClick={nextItem} autoFocus>
+              <Button block onClick={nextItem} autoFocus>
                 Nächste Linie <Icon name="right" size={15} />
-              </button>
+              </Button>
             )}
 
             {done && isLast && mode === 'learn' && (
-              <button
-                type="button"
-                className="btn wide"
+              <Button
+                block
                 onClick={() => {
                   writeProgress(progressKey(item.course.id, item.line.id, 'review'), null);
                   navigate(`/openings-train?course=${item.course.id}&mode=review&line=${item.line.id}&r=${Date.now()}`);
                 }}
               >
                 <Icon name="repeat" size={14} /> Gleich abrufen
-              </button>
+              </Button>
             )}
 
-            <div className="row" style={{ gap: 8 }}>
-              <button
-                type="button"
-                className="btn grow"
+            <div className="row gap-8">
+              <Button
+                className="grow"
                 onClick={triggerHint}
                 disabled={done || mode === 'learn' || !userTurn || finished || showHint}
                 title="Hinweis am Brett anzeigen"
               >
                 <Icon name="bulb" size={15} /> Hinweis
-              </button>
-              <button type="button" className="btn grow" onClick={restart} title="Linie von vorne beginnen">
+              </Button>
+              <Button className="grow" onClick={restart} title="Linie von vorne beginnen">
                 <Icon name="refresh" size={15} /> Wiederholen
-              </button>
+              </Button>
             </div>
 
             {tutorAllowed && (
-              <button type="button" className="btn only-narrow wide" onClick={() => setTutorOpen(true)}>
+              <Button className="only-narrow" block onClick={() => setTutorOpen(true)}>
                 <Icon name="bulb" size={15} /> KI-Tutor
-              </button>
+              </Button>
             )}
           </div>
         </div>

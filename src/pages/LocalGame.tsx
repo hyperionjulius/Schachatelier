@@ -1,13 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Chess, type Move } from 'chess.js';
+import { Button, Dialog, Icon, Page, PageHeader, Seg, Switch, navigate } from '../design/react/index.ts';
 import Board from '../components/Board';
-import Icon from '../components/Icon';
 import MoveStrip from '../components/MoveStrip';
-import { Captured, Modal, Seg, Toggle } from '../components/ui';
+import { Captured } from '../components/ui';
 import { gameOverReason, START_FEN, turnColor, type Color } from '../lib/chess';
 import { moveSound, playSound } from '../lib/sound';
 import { useStore } from '../lib/store';
-import { navigate } from '../lib/router';
 import { identifyOpening } from '../lib/openings';
 import type { GameRecord } from '../lib/types';
 import { parseTc } from './Game';
@@ -26,49 +25,50 @@ interface Setup {
 export default function LocalGame() {
   const [setup, setSetup] = useState<Setup | null>(null);
   const [draft, setDraft] = useState<Setup>(() => ({ white: useStore.getState().profile.name || 'Weiß', black: 'Schwarz', tc: 'none', flip: true }));
+  const flipId = useId();
 
   if (setup) return <LocalBoard setup={setup} onNew={() => setSetup(null)} />;
 
   return (
-    <div className="page" style={{ maxWidth: 640 }}>
-      <div className="page-header">
-        <div>
-          <h1>Zu zweit spielen</h1>
-          <p>Spielt abwechselnd am selben Gerät. Danach kann Stockfish die Partie für euch analysieren.</p>
-        </div>
-      </div>
-      <div className="card col" style={{ gap: 16 }}>
-        <div className="grid grid-2" style={{ gap: 12 }}>
-          <label className="col" style={{ gap: 4 }}>
-            <span className="small muted">♔ Weiß</span>
+    <Page width="narrow">
+      <PageHeader
+        title="Zu zweit spielen"
+        subtitle="Spielt abwechselnd am selben Gerät. Danach kann Stockfish die Partie für euch analysieren."
+        back="/play"
+      />
+      <div className="card stack">
+        <div className="grid grid-2">
+          <label className="field">
+            <span className="field-label">♔ Weiß</span>
             <input className="input" value={draft.white} maxLength={24} onChange={(e) => setDraft({ ...draft, white: e.target.value })} />
           </label>
-          <label className="col" style={{ gap: 4 }}>
-            <span className="small muted">♚ Schwarz</span>
+          <label className="field">
+            <span className="field-label">♚ Schwarz</span>
             <input className="input" value={draft.black} maxLength={24} onChange={(e) => setDraft({ ...draft, black: e.target.value })} />
           </label>
         </div>
-        <div>
-          <div className="small muted" style={{ marginBottom: 6 }}>
-            Bedenkzeit
-          </div>
-          <Seg value={draft.tc} options={TIME_CONTROLS} onChange={(tc) => setDraft({ ...draft, tc })} />
+        <div className="field">
+          <span className="field-label">Bedenkzeit</span>
+          <Seg label="Bedenkzeit" value={draft.tc} options={TIME_CONTROLS} onChange={(tc) => setDraft({ ...draft, tc })} />
         </div>
         <div className="spread">
           <div>
-            <div style={{ fontWeight: 600 }}>Brett nach jedem Zug drehen</div>
-            <div className="tiny muted">Praktisch, wenn ihr euch das Handy hin- und herreicht.</div>
+            <label htmlFor={flipId} className="field-label">Brett nach jedem Zug drehen</label>
+            <div className="field-help">Praktisch, wenn ihr euch das Handy hin- und herreicht.</div>
           </div>
-          <Toggle on={draft.flip} onChange={(flip) => setDraft({ ...draft, flip })} />
+          <Switch id={flipId} checked={draft.flip} onChange={(flip) => setDraft({ ...draft, flip })} />
         </div>
-        <button
-          className="btn btn-primary btn-lg btn-block"
+        <Button
+          variant="primary"
+          size="lg"
+          block
+          icon="play"
           onClick={() => setSetup({ ...draft, white: draft.white.trim() || 'Weiß', black: draft.black.trim() || 'Schwarz' })}
         >
-          <Icon name="play" /> Partie starten
-        </button>
+          Partie starten
+        </Button>
       </div>
-    </div>
+    </Page>
   );
 }
 
@@ -172,13 +172,13 @@ function LocalBoard({ setup, onNew }: { setup: Setup; onNew: () => void }) {
   const name = (c: Color) => (c === 'white' ? setup.white : setup.black);
   const Strip = ({ color }: { color: Color }) => (
     <div className="player-strip">
-      <div className="avatar" style={{ background: color === 'white' ? '#e9ebee' : '#15171c', color: color === 'white' ? '#111' : '#eee', border: '1px solid var(--line-2)' }}>
+      <div className={`avatar ${color === 'white' ? 'sa-side-w' : 'sa-side-b'}`}>
         {color === 'white' ? '♔' : '♚'}
       </div>
       <div className="grow">
-        <div className="row" style={{ gap: 8 }}>
+        <div className="cluster">
           <span className="name">{name(color)}</span>
-          {!over && turn === color && <span className="badge green">am Zug</span>}
+          {!over && turn === color && <span className="badge is-success">am Zug</span>}
         </div>
         <Captured fen={shownFen} color={color} />
       </div>
@@ -189,7 +189,8 @@ function LocalBoard({ setup, onNew }: { setup: Setup; onNew: () => void }) {
   const resultText = over ? (over.result === '1/2-1/2' ? 'Remis' : `${over.result === '1-0' ? setup.white : setup.black} gewinnt`) : '';
 
   return (
-    <div className="page page-wide">
+    <Page width="wide">
+      <PageHeader title={`${setup.white} – ${setup.black}`} back="/play" />
       <div className="board-layout">
         <div className="board-col">
           <Strip color={top} />
@@ -210,66 +211,74 @@ function LocalBoard({ setup, onNew }: { setup: Setup; onNew: () => void }) {
 
         <div className="side-panel">
           {over ? (
-            <div className="card fade-in" style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: 44 }}>{over.result === '1/2-1/2' ? '🤝' : '🏆'}</div>
+            <div className="card fade-in sa-text-center stack">
+              <div className="list-lead is-accent sa-hero-icon">
+                <Icon name={over.result === '1/2-1/2' ? 'handshake' : 'trophy'} size={24} />
+              </div>
               <h2>{resultText}</h2>
-              <p className="muted small" style={{ margin: '4px 0 14px' }}>
+              <p className="muted text-sm">
                 {over.reason} · {over.result.replace('1/2-1/2', '½–½')}
               </p>
-              <div className="col">
+              <div className="stack">
                 {history.length >= 2 && (
-                  <button className="btn btn-primary btn-lg" onClick={() => navigate(`/review/${gameId}`)}>
-                    <Icon name="search" /> Partie analysieren
-                  </button>
+                  <Button variant="primary" size="lg" block icon="search" onClick={() => navigate(`/review/${gameId}`)}>
+                    Partie analysieren
+                  </Button>
                 )}
-                <button className="btn" onClick={onNew}>
-                  <Icon name="refresh" /> Neue Partie
-                </button>
+                <Button block icon="refresh" onClick={onNew}>
+                  Neue Partie
+                </Button>
               </div>
             </div>
           ) : (
             <div className="board-controls">
-              <button className="btn" onClick={takeback} disabled={!history.length}>
-                <Icon name="undo" /> Zurück
-              </button>
-              <button className="btn" onClick={() => setManualFlip((f) => !f)}>
-                <Icon name="flip" /> Drehen
-              </button>
-              <button className="btn" onClick={() => setConfirm('draw')} disabled={history.length < 2}>
-                <Icon name="handshake" /> Remis
-              </button>
-              <button className="btn btn-danger" onClick={() => setConfirm('resign')}>
-                <Icon name="flag" /> Aufgeben
-              </button>
+              <Button icon="undo" onClick={takeback} disabled={!history.length}>
+                Zurück
+              </Button>
+              <Button icon="flip" onClick={() => setManualFlip((f) => !f)}>
+                Drehen
+              </Button>
+              <Button icon="handshake" onClick={() => setConfirm('draw')} disabled={history.length < 2}>
+                Remis
+              </Button>
+              <Button variant="danger" icon="flag" onClick={() => setConfirm('resign')}>
+                Aufgeben
+              </Button>
             </div>
           )}
-          <p className="tiny dim">Wischen über das Brett blättert durch die Züge. Partien zu zweit zählen nicht für deine Spielstärke.</p>
+          <p className="text-xs muted">Wischen über das Brett blättert durch die Züge. Partien zu zweit zählen nicht für deine Spielstärke.</p>
         </div>
       </div>
 
-      {confirm && (
-        <Modal onClose={() => setConfirm(null)}>
-          <h2>{confirm === 'draw' ? 'Remis vereinbaren?' : `${name(turn)} gibt auf?`}</h2>
-          <p className="muted" style={{ margin: '10px 0 18px' }}>
-            {confirm === 'draw' ? 'Beide Spieler sind mit einem Remis einverstanden.' : `${name(turn === 'white' ? 'black' : 'white')} gewinnt die Partie.`}
-          </p>
-          <div className="row" style={{ justifyContent: 'flex-end' }}>
-            <button className="btn" onClick={() => setConfirm(null)}>
-              Abbrechen
-            </button>
-            <button
-              className={`btn ${confirm === 'resign' ? 'btn-danger' : 'btn-primary'}`}
-              onClick={() => {
-                setConfirm(null);
-                if (confirm === 'draw') finish('1/2-1/2', 'Remis vereinbart');
-                else finish(turn === 'white' ? '0-1' : '1-0', 'Aufgabe');
-              }}
-            >
-              {confirm === 'draw' ? 'Remis' : 'Aufgeben'}
-            </button>
-          </div>
-        </Modal>
-      )}
-    </div>
+      <Dialog
+        open={Boolean(confirm)}
+        onClose={() => setConfirm(null)}
+        title={confirm === 'draw' ? 'Remis vereinbaren?' : `${name(turn)} gibt auf?`}
+        actions={
+          confirm ? (
+            <>
+              <Button variant="ghost" onClick={() => setConfirm(null)}>
+                Abbrechen
+              </Button>
+              <Button
+                variant={confirm === 'resign' ? 'danger' : 'primary'}
+                onClick={() => {
+                  const kind = confirm;
+                  setConfirm(null);
+                  if (kind === 'draw') finish('1/2-1/2', 'Remis vereinbart');
+                  else finish(turn === 'white' ? '0-1' : '1-0', 'Aufgabe');
+                }}
+              >
+                {confirm === 'draw' ? 'Remis' : 'Aufgeben'}
+              </Button>
+            </>
+          ) : null
+        }
+      >
+        <p className="muted">
+          {confirm === 'draw' ? 'Beide Spieler sind mit einem Remis einverstanden.' : `${name(turn === 'white' ? 'black' : 'white')} gewinnt die Partie.`}
+        </p>
+      </Dialog>
+    </Page>
   );
 }

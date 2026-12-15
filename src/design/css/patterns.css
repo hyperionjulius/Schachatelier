@@ -1,0 +1,325 @@
+/* Automatisch kopiert aus Designregeln/kit (Version 1.0.0) – nicht hier bearbeiten */
+/*
+ * Museion – Muster (Quelle: Designregeln/kit/css/patterns.css)
+ * Zusammengesetzte Bereiche, die in jeder App gleich aussehen müssen: Einstellungen, Bereichs-Übersicht („Mehr“).
+ * Nicht in der App bearbeiten.
+ */
+
+/* ---------- Einstellungen ----------
+ * Adresse: /einstellungen (Übersicht) und /einstellungen/<bereich>
+ *   < 1024 px  Übersicht und Bereich sind getrennte Seiten (Bereich mit Zurück-Kopfzeile)
+ *   ≥ 1024 px  zweispaltig: Bereichsliste links (mit Suche), Inhalt rechts
+ *
+ * <div class="settings-layout">
+ *   <nav class="settings-nav">  search-field + list mit .list-row (Symbol, Titel, Kurzbeschreibung)
+ *   <section class="settings-panel">  h2 + .settings-group*
+ * </div>
+ */
+.settings-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-24);
+  align-items: start;
+}
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--space-12);
+}
+.settings-nav .list-row .list-lead {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.settings-nav .list-row[aria-current='page'] .list-lead {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.settings-panel {
+  min-width: 0;
+  max-width: var(--page-narrow);
+}
+.settings-panel > h2 {
+  margin-bottom: var(--space-8);
+}
+.settings-panel > .settings-intro {
+  color: var(--muted);
+  margin-bottom: var(--space-16);
+}
+
+@media (max-width: 1023.98px) {
+  /* Auf dem Handy zeigt die Übersicht nur die Liste, ein Bereich nur den Inhalt */
+  .settings-layout[data-view='index'] .settings-panel,
+  .settings-layout[data-view='section'] .settings-nav {
+    display: none;
+  }
+  .settings-layout[data-view='section'] .settings-panel > h2 {
+    display: none; /* steht schon in der Kopfzeile */
+  }
+  .settings-nav .list-row .list-trail-chevron {
+    display: block;
+  }
+
+}
+@media (min-width: 1024px) {
+  .settings-nav .list-row.is-fallback {
+    background: var(--surface-2);
+  }
+  .settings-nav .list-row.is-fallback .list-lead {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  .settings-layout {
+    grid-template-columns: 272px minmax(0, 1fr);
+    gap: var(--space-40);
+  }
+  .settings-nav {
+    position: sticky;
+    top: var(--space-24);
+  }
+  .settings-nav .list-row {
+    min-height: 44px;
+    padding-block: var(--space-8);
+  }
+  .settings-nav .list-row .list-meta,
+  .settings-nav .list-row .list-trail-chevron {
+    display: none;
+  }
+  .settings-nav .list-row .list-lead {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-sm);
+  }
+}
+
+/* Gruppe innerhalb eines Bereichs */
+.settings-group {
+  margin-top: var(--space-24);
+}
+.settings-group:first-of-type {
+  margin-top: var(--space-8);
+}
+.settings-group-title {
+  margin: 0 0 var(--space-8);
+  font-family: var(--font-sans);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.settings-group-body {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.settings-group-note {
+  margin-top: var(--space-8);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+/* Zeile: Beschriftung links, Bedienelement rechts. Breite Bedienelemente (Kacheln) stehen darunter (.is-stacked). */
+.setting-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  min-height: 60px;
+  padding: var(--space-12) var(--space-16);
+}
+.setting-row + .setting-row {
+  border-top: 1px solid var(--border);
+}
+.setting-row.is-stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-12);
+}
+.setting-text {
+  flex: 1;
+  min-width: 0;
+}
+.setting-label {
+  display: block;
+  font-weight: var(--fw-semibold);
+}
+.setting-desc {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.setting-control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  flex: none;
+  max-width: 60%;
+}
+.setting-row.is-stacked .setting-control {
+  display: block;
+  max-width: none;
+}
+@media (max-width: 599.98px) {
+  .setting-row.is-wrap {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-12);
+  }
+  .setting-row.is-wrap .setting-control {
+    max-width: none;
+  }
+}
+/* Zeile, die zu einer Unterseite oder Aktion führt */
+button.setting-row,
+a.setting-row {
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  button.setting-row:hover,
+  a.setting-row:hover { background: var(--surface-2); }
+}
+.setting-row.is-danger .setting-label { color: var(--danger); }
+
+/* Farbschema-Kacheln */
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: var(--space-8);
+}
+.theme-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-8);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  cursor: pointer;
+}
+.theme-tile > input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.theme-tile:has(> input:checked) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.theme-tile:has(> input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.theme-sample {
+  display: grid;
+  grid-template-columns: 30% 1fr;
+  height: 52px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--sample-canvas);
+}
+.theme-sample::before {
+  content: '';
+  background: var(--sample-surface);
+}
+.theme-sample::after {
+  content: '';
+  align-self: end;
+  justify-self: start;
+  width: 46%;
+  height: 10px;
+  margin: 0 0 10px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--sample-accent);
+}
+.theme-tile-label {
+  font-size: var(--fs-label);
+  font-weight: var(--fw-semibold);
+}
+
+/* Akzent-Schnellwahl */
+.swatch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+.swatch {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--swatch);
+  border: 2px solid transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent);
+  cursor: pointer;
+}
+.swatch > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.swatch:has(> input:checked),
+.swatch.is-on {
+  border-color: var(--bg);
+  box-shadow: 0 0 0 2px var(--text);
+}
+.swatch:has(> input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.swatch.is-theme {
+  background: conic-gradient(from 45deg, var(--swatch) 0 50%, var(--surface-3) 0);
+}
+.swatch input[type='color'] {
+  opacity: 0;
+}
+.swatch.is-custom {
+  background: conic-gradient(#ff6b6b, #ffd93d, #6bcb77, #4d96ff, #b06bff, #ff6b6b);
+}
+
+/* ---------- Bereichs-Übersicht („Mehr“-Seite auf dem Handy) ---------- */
+.hub-group + .hub-group {
+  margin-top: var(--space-24);
+}
+.hub-group > h2 {
+  margin: 0 0 var(--space-8) var(--space-4);
+  font-family: var(--font-sans);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Fieldset ohne Rahmen für Kachel- und Farbauswahl */
+.fieldset-plain {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.fieldset-plain.is-block {
+  width: 100%;
+}
+.settings-empty {
+  padding: var(--space-12);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.settings-actions {
+  margin-top: var(--space-24);
+}

@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import Icon from '../components/Icon';
+import { Button, Icon, Page, PageHeader, navigate } from '../design/react/index.ts';
 import MiniBoard from '../components/MiniBoard';
 import { Ring } from '../components/ui';
 import { streak, todayKey, userAccuracy, useStore } from '../lib/store';
-import { navigate } from '../lib/router';
 import { dailyPuzzle } from '../lib/puzzles';
 import { themeStrengths } from './Puzzles';
 import { THEMES } from '../lib/themes';
@@ -14,7 +13,8 @@ import { isDue } from '../lib/srs';
 import type { Puzzle } from '../lib/types';
 import { botById } from '../lib/bots';
 import { Avatar, ResumeCard } from './Play';
-import { LichessSummaryCard } from '../components/LichessConnect';
+import { LichessSummaryCard, mainPerfs } from '../components/LichessConnect';
+import { PERF_LABEL, useLichess, useLichessReady } from '../lib/lichess';
 import { opponentAvatar } from './Profile';
 
 function greeting() {
@@ -27,7 +27,7 @@ function greeting() {
 }
 
 interface Task {
-  icon: string;
+  icon: 'repeat' | 'target' | 'puzzle' | 'book' | 'refresh' | 'bot';
   title: string;
   sub: string;
   link: string;
@@ -130,94 +130,75 @@ export default function Home() {
   const recent = s.games.slice(0, 4);
 
   return (
-    <div className="page">
+    <Page>
+      <PageHeader
+        title={`${greeting()}${s.profile.name ? `, ${s.profile.name}` : ''}`}
+        subtitle={`${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })} · Stufe ${level.name}`}
+      />
       <ResumeCard />
       <div className="hero home-hero">
         <div className="hero-text">
-          <div className="tiny muted" style={{ letterSpacing: '0.02em' }}>
-            {new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}
-          </div>
-          <h1 style={{ fontSize: 28, marginTop: 4 }}>
-            {greeting()}
-            {s.profile.name ? `, ${s.profile.name}` : ''}.
-          </h1>
-          <p className="small muted" style={{ marginTop: 6, maxWidth: 500 }}>
-            Stufe <b style={{ color: 'var(--text)' }}>{level.name}</b> ·{' '}
-            {lvl.total - lvl.done > 0 ? `noch ${lvl.total - lvl.done} Meilensteine bis zur nächsten Stufe.` : 'alle Meilensteine erreicht.'}
+          <div className="eyebrow">Stufe {level.n}: {level.name}</div>
+          <p className="text-label muted sa-mt-6" style={{ maxWidth: 500 }}>
+            {lvl.total - lvl.done > 0 ? `Noch ${lvl.total - lvl.done} Meilensteine bis zur nächsten Stufe.` : 'Alle Meilensteine dieser Stufe erreicht.'}
           </p>
-          <div className="row wrap hero-actions" style={{ marginTop: 16, gap: 8 }}>
-            <button className="btn btn-primary" onClick={() => navigate('/play')}>
-              <Icon name="bot" size={15} /> Spielen
-            </button>
-            <button className="btn" onClick={() => navigate('/analysis')}>
-              <Icon name="search" size={15} /> Analyse
-            </button>
-            <button className="btn btn-ghost" onClick={() => navigate('/blindfold')}>
-              <Icon name="eye" size={15} /> Blindschach
-            </button>
+          <div className="btn-row hero-actions sa-mt-16">
+            <Button variant="primary" icon="bot" onClick={() => navigate('/play')}>
+              Spielen
+            </Button>
+            <Button icon="chart" onClick={() => navigate('/analysis')}>
+              Analyse
+            </Button>
+            <Button variant="ghost" icon="eye" onClick={() => navigate('/blindfold')}>
+              Blindschach
+            </Button>
           </div>
         </div>
-        <div className="hero-stats" style={{ gap: 24, alignItems: 'center' }}>
-          <div className="row" style={{ gap: 12 }}>
+        <div className="hero-stats">
+          <div className="cluster">
             <Ring value={today.xp / s.settings.dailyGoal} size={68} stroke={5} color="var(--accent)">
-              <div style={{ fontSize: 15, fontWeight: 700, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>{today.xp}</div>
-              <div className="tiny dim" style={{ fontSize: 10, fontVariantNumeric: 'tabular-nums' }}>
-                /{s.settings.dailyGoal}
-              </div>
+              <div className="sa-ring-val num">{today.xp}</div>
+              <div className="sa-ring-sub muted num">/{s.settings.dailyGoal}</div>
             </Ring>
             <div>
-              <div className="tiny dim">Tagesziel</div>
-              <div className="small" style={{ fontWeight: 650, fontVariantNumeric: 'tabular-nums' }}>
+              <div className="text-xs muted">Tagesziel</div>
+              <div className="text-label sa-semibold num">
                 {today.xp}/{s.settings.dailyGoal} XP
               </div>
             </div>
           </div>
-          <div style={{ width: 1, height: 36, background: 'var(--line)' }} aria-hidden />
-          <div className="row" style={{ gap: 10 }}>
-            <div
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 10,
-                background: 'var(--panel-2)',
-                border: '1px solid var(--line-2)',
-                display: 'grid',
-                placeItems: 'center',
-                color: st ? 'var(--gold)' : 'var(--text-3)',
-              }}
-            >
-              <Icon name="flame" size={18} />
+          <div className="sa-hero-sep" aria-hidden="true" />
+          <div className="cluster">
+            <div className={`list-lead ${st ? 'sa-lead-gold' : ''}`}>
+              <Icon name="flame" size={20} />
             </div>
             <div>
-              <div style={{ fontSize: 20, fontWeight: 750, lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{st}</div>
-              <div className="tiny muted">{st === 1 ? 'Tag in Folge' : 'Tage in Folge'}</div>
+              <div className="sa-streak-num num">{st}</div>
+              <div className="text-xs muted">{st === 1 ? 'Tag in Folge' : 'Tage in Folge'}</div>
             </div>
           </div>
         </div>
       </div>
 
       {!s.profile.onboarded && s.puzzleLog.length < 5 && (
-        <div
-          className="card-flat spread wrap"
-          style={{ marginTop: 14, padding: '10px 16px', gap: 12, border: '1px solid var(--line)' }}
-        >
-          <div className="row" style={{ gap: 10 }}>
-            <Icon name="target" size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-            <span className="small muted">Optional: Spielstärke in 10 Aufgaben einstufen</span>
+        <div className="card spread sa-onboard-banner">
+          <div className="cluster">
+            <Icon name="target" size={18} className="sa-text-accent" />
+            <span className="text-sm muted">Optional: Spielstärke in 10 Aufgaben einstufen</span>
           </div>
-          <div className="row" style={{ gap: 8 }}>
-            <button className="btn btn-sm" onClick={() => navigate('/onboarding')}>
+          <div className="btn-row">
+            <Button size="sm" onClick={() => navigate('/onboarding')}>
               Einstufen
-            </button>
-            <button className="btn btn-ghost btn-sm" onClick={() => useStore.getState().setProfile({ onboarded: true })}>
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => useStore.getState().setProfile({ onboarded: true })}>
               Ausblenden
-            </button>
+            </Button>
           </div>
         </div>
       )}
 
-      <div className="kpi-strip section" style={{ marginTop: 16 }}>
-        <div className="stat" style={{ cursor: 'pointer' }} onClick={() => navigate('/puzzles')}>
+      <div className="kpi-strip section">
+        <div className="stat is-clickable" onClick={() => navigate('/puzzles')}>
           <span className="l">Wertung</span>
           <span className="v">{Math.round(s.puzzleRating.r)}</span>
           <span className={`d ${ratingDelta >= 0 ? 'up' : 'down'}`}>
@@ -225,95 +206,72 @@ export default function Home() {
             {Math.abs(ratingDelta)} in 7 Tagen
           </span>
         </div>
-        <div className="stat" style={{ cursor: 'pointer' }} onClick={() => navigate('/puzzles')}>
+        <div className="stat is-clickable" onClick={() => navigate('/puzzles')}>
           <span className="l">Gelöste Aufgaben</span>
           <span className="v">{solvedTotal}</span>
-          <span className="d dim">Heute: {today.puzzles}</span>
+          <span className="d muted">Heute: {today.puzzles}</span>
         </div>
-        <div className="stat" style={{ cursor: 'pointer' }} onClick={() => navigate('/openings')}>
+        <div className="stat is-clickable" onClick={() => navigate('/openings')}>
           <span className="l">Eröffnungslinien</span>
           <span className="v">{learnedTotal}</span>
-          <span className="d" style={{ color: dueLines ? 'var(--gold)' : 'var(--text-3)' }}>
+          <span className={`d ${dueLines ? 'text-warning' : 'muted'}`}>
             {dueLines ? `${dueLines} fällig` : 'aktuell'}
           </span>
         </div>
-        <div className="stat" style={{ cursor: 'pointer' }} onClick={() => navigate('/games')}>
+        <div className="stat is-clickable" onClick={() => navigate('/games')}>
           <span className="l">Partien</span>
           <span className="v">{s.games.length}</span>
-          <span className="d dim">Spielstärke {Math.round(s.playElo.r)}</span>
+          <span className="d muted">Spielstärke {Math.round(s.playElo.r)}</span>
         </div>
+        <LichessKpi />
       </div>
 
       <div className="split split-main section">
-        <div className="col" style={{ gap: 16 }}>
+        <div className="stack">
           <div>
-            <div className="section-title">
+            <div className="section-head">
               <h2>Dein Plan für heute</h2>
-              <span className="tiny dim">≈ {tasks.reduce((n, t) => n + t.minutes, 0)} Minuten</span>
+              <span className="text-xs muted num">≈ {tasks.reduce((n, t) => n + t.minutes, 0)} Min.</span>
             </div>
-            <div className="col" style={{ gap: 8 }}>
+            <div className="list is-boxed">
               {tasks.map((t, i) => (
-                <div key={i} className="line-item" onClick={() => navigate(t.link)}>
-                  <div
-                    style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 10,
-                      background: 'var(--panel-2)',
-                      border: '1px solid var(--line-2)',
-                      display: 'grid',
-                      placeItems: 'center',
-                      color: 'var(--accent)',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <Icon name={t.icon} size={17} />
-                  </div>
-                  <div className="grow">
-                    <div style={{ fontWeight: 650 }}>{t.title}</div>
-                    <div className="tiny muted">{t.sub}</div>
-                  </div>
-                  <span className="tiny dim plan-min" style={{ whiteSpace: 'nowrap' }}>
-                    {t.minutes} Min
+                <button key={i} type="button" className="list-row" onClick={() => navigate(t.link)}>
+                  <span className="list-lead is-accent">
+                    <Icon name={t.icon} size={20} />
                   </span>
-                  <Icon name="right" size={16} className="dim" />
-                </div>
+                  <span className="list-body">
+                    <span className="list-title">{t.title}</span>
+                    <span className="list-meta">{t.sub}</span>
+                  </span>
+                  <span className="list-trail">
+                    <span className="plan-min num">{t.minutes} Min.</span>
+                    <Icon name="right" size={20} />
+                  </span>
+                </button>
               ))}
             </div>
           </div>
 
           <div className="card">
-            <div className="section-title" style={{ marginBottom: 14 }}>
+            <div className="section-head">
               <h2>Dein Lernpfad</h2>
-              <button className="btn btn-ghost btn-sm" onClick={() => navigate('/path')}>
-                Alle Stufen <Icon name="right" />
-              </button>
+              <Button variant="ghost" size="sm" onClick={() => navigate('/path')}>
+                Alle Stufen <Icon name="right" size={16} />
+              </Button>
             </div>
             <div className="level-path">
               {LEVELS.map((l, i) => (
                 <div key={l.n} style={{ display: 'contents' }}>
                   {i > 0 && <div className={`level-link ${i <= lvl.index ? 'done' : ''}`} />}
                   <div className={`level-node ${i < lvl.index ? 'done' : i === lvl.index ? 'current' : ''}`}>
-                    <div
-                      className="dot"
-                      style={{
-                        fontSize: 14,
-                        fontWeight: 700,
-                        fontFamily: 'var(--font-display)',
-                        color: i === lvl.index ? 'var(--bg)' : 'var(--text)',
-                      }}
-                    >
-                      {l.n}
-                    </div>
+                    <div className="dot">{l.n}</div>
                     {l.name}
                   </div>
                 </div>
               ))}
             </div>
-            <p className="small muted" style={{ margin: '14px 0 10px' }}>
-              {level.desc}
-            </p>
-            <div className="col" style={{ gap: 6 }}>
+            <p className="text-sm muted sa-my-12">{level.desc}</p>
+            <div className="col">
               {level.milestones
                 .filter((m) => !isDone(m, s))
                 .slice(0, 4)
@@ -323,16 +281,14 @@ export default function Home() {
                     <div key={m.id} className="milestone" onClick={() => navigate(m.link)}>
                       <div className="check" />
                       <div className="grow">
-                        <div className="title small" style={{ fontWeight: 600 }}>
-                          {m.label}
-                        </div>
+                        <div className="title text-sm sa-semibold">{m.label}</div>
                         {b > 1 && (
-                          <div className="progress" style={{ height: 5, marginTop: 5 }}>
-                            <div style={{ width: `${(a / b) * 100}%` }} />
+                          <div className="progress sa-mt-6">
+                            <span style={{ width: `${(a / b) * 100}%` }} />
                           </div>
                         )}
                       </div>
-                      <span className="tiny dim">{b > 1 ? `${a}/${b}` : m.hint}</span>
+                      <span className="text-xs muted num">{b > 1 ? `${a}/${b}` : m.hint}</span>
                     </div>
                   );
                 })}
@@ -340,119 +296,116 @@ export default function Home() {
           </div>
         </div>
 
-        <div className="col" style={{ gap: 16 }}>
+        <div className="stack">
           <LichessSummaryCard />
           {daily && (
-            <div className="card tile" onClick={() => navigate('/puzzles/train?mode=daily')}>
-              <div className="spread" style={{ marginBottom: 10 }}>
-                <div className="row" style={{ gap: 8 }}>
-                  <Icon name="sparkle" size={16} style={{ color: 'var(--gold)' }} />
-                  <h3>Tagesaufgabe</h3>
+            <button type="button" className="card sa-daily-card" onClick={() => navigate('/puzzles/train?mode=daily')}>
+              <div className="card-head">
+                <div className="cluster">
+                  <Icon name="sparkle" size={18} className="text-warning" />
+                  <span className="card-title">Tagesaufgabe</span>
                 </div>
-                <span className="badge gray">{daily.rating}</span>
+                <span className="badge">{daily.rating}</span>
               </div>
               <MiniBoard fen={daily.fen} orientation={daily.fen.split(' ')[1] === 'w' ? 'black' : 'white'} />
-              <div className="small muted" style={{ marginTop: 8 }}>
+              <div className="text-sm muted sa-mt-8">
                 {daily.fen.split(' ')[1] === 'w' ? 'Schwarz' : 'Weiß'} am Zug – findest du die Lösung?
               </div>
-            </div>
+            </button>
           )}
 
           <div className="card">
-            <div className="spread" style={{ marginBottom: 10 }}>
-              <h3>Aktivität</h3>
-              <span className="tiny dim">14 Wochen</span>
+            <div className="card-head">
+              <span className="card-title">Aktivität</span>
+              <span className="text-xs muted">14 Wochen</span>
             </div>
-            <div style={{ display: 'grid', gridTemplateRows: 'repeat(7, 1fr)', gridAutoFlow: 'column', gap: 3 }}>
-              {heat.map((d) => (
-                <div
-                  key={d.key}
-                  title={`${d.key}: ${d.xp} XP`}
-                  style={{
-                    aspectRatio: '1',
-                    borderRadius: 3,
-                    background:
-                      d.xp === 0
-                        ? 'var(--panel-2)'
-                        : d.xp < 40
-                          ? 'rgba(163, 230, 193, 0.22)'
-                          : d.xp < s.settings.dailyGoal
-                            ? 'rgba(163, 230, 193, 0.52)'
-                            : 'var(--accent)',
-                  }}
-                />
-              ))}
+            <div className="sa-heat-grid">
+              {heat.map((d) => {
+                const lvlIdx =
+                  d.xp === 0 ? 0 : d.xp < 40 ? 1 : d.xp < s.settings.dailyGoal ? 2 : 3;
+                return (
+                  <div
+                    key={d.key}
+                    title={`${d.key}: ${d.xp} XP`}
+                    className={`sa-heat-cell is-l${lvlIdx}`}
+                  />
+                );
+              })}
             </div>
           </div>
 
-          <div className="card tile" onClick={() => navigate('/blindfold')}>
-            <div className="row" style={{ gap: 12 }}>
-              <div
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 10,
-                  background: 'var(--panel-2)',
-                  border: '1px solid var(--line-2)',
-                  display: 'grid',
-                  placeItems: 'center',
-                  color: 'var(--accent)',
-                  flexShrink: 0,
-                }}
-              >
-                <Icon name="eye" size={17} />
-              </div>
-              <div className="grow">
-                <div style={{ fontWeight: 650 }}>Blindschach</div>
-                <div className="tiny muted">Visualisierung &amp; Brettgedächtnis trainieren</div>
-              </div>
-              <Icon name="right" size={16} className="dim" />
+          <button type="button" className="card" onClick={() => navigate('/blindfold')}>
+            <div className="cluster">
+              <span className="list-lead is-accent">
+                <Icon name="eye" size={20} />
+              </span>
+              <span className="list-body">
+                <span className="list-title">Blindschach</span>
+                <span className="list-meta">Visualisierung &amp; Brettgedächtnis trainieren</span>
+              </span>
+              <Icon name="right" size={20} className="muted" />
             </div>
-          </div>
+          </button>
 
           {recent.length > 0 && (
             <div className="card">
-              <div className="spread" style={{ marginBottom: 8 }}>
-                <h3>Letzte Partien</h3>
-                <button className="btn btn-ghost btn-sm" onClick={() => navigate('/games')}>
+              <div className="card-head">
+                <span className="card-title">Letzte Partien</span>
+                <Button variant="ghost" size="sm" onClick={() => navigate('/games')}>
                   Alle
-                </button>
+                </Button>
               </div>
-              {recent.map((g) => {
-                const won = g.result !== '1/2-1/2' && (g.result === '1-0') === (g.userColor === 'white');
-                const isDraw = g.result === '1/2-1/2';
-                const dotColor = won ? 'var(--accent)' : isDraw ? 'var(--text-3)' : 'var(--red)';
-                const resultLabel = won ? 'Sieg' : isDraw ? 'Remis' : 'Niederlage';
-                const b = !g.source || g.source === 'bot' ? botById(g.botId, g.botElo) : opponentAvatar(g);
-                return (
-                  <div key={g.id} className="engine-line" style={{ alignItems: 'center' }} onClick={() => navigate(`/review/${g.id}`)}>
-                    <Avatar bot={b} />
-                    <div className="grow">
-                      <div className="small" style={{ fontWeight: 650 }}>
-                        {g.botName} <span className="dim">({g.botElo})</span>
-                      </div>
-                      <div className="tiny dim">{userAccuracy(g) !== undefined ? `Genauigkeit ${userAccuracy(g)}%` : 'Noch nicht analysiert'}</div>
-                    </div>
-                    <span className="row tiny muted" style={{ gap: 6, whiteSpace: 'nowrap' }} title={resultLabel}>
-                      <span
-                        aria-hidden
-                        style={{
-                          width: 8,
-                          height: 8,
-                          borderRadius: '50%',
-                          background: dotColor,
-                          display: 'inline-block',
-                        }}
-                      />
-                      {resultLabel}
-                    </span>
-                  </div>
-                );
-              })}
+              <div className="list">
+                {recent.map((g) => {
+                  const won = g.result !== '1/2-1/2' && (g.result === '1-0') === (g.userColor === 'white');
+                  const isDraw = g.result === '1/2-1/2';
+                  const dotClass = won ? 'is-success' : isDraw ? '' : 'is-danger';
+                  const resultLabel = won ? 'Sieg' : isDraw ? 'Remis' : 'Niederlage';
+                  const b = !g.source || g.source === 'bot' ? botById(g.botId, g.botElo) : opponentAvatar(g);
+                  return (
+                    <button key={g.id} type="button" className="list-row" onClick={() => navigate(`/review/${g.id}`)}>
+                      <Avatar bot={b} />
+                      <span className="list-body">
+                        <span className="list-title">
+                          {g.botName} <span className="muted num">({g.botElo})</span>
+                        </span>
+                        <span className="list-meta">
+                          {userAccuracy(g) !== undefined ? `Genauigkeit ${userAccuracy(g)} %` : 'Noch nicht analysiert'}
+                        </span>
+                      </span>
+                      <span className="list-trail">
+                        <span className={`status-dot ${dotClass}`} aria-hidden="true" />
+                        <span>{resultLabel}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
       </div>
+    </Page>
+  );
+}
+
+/** Hauptwertung auf Lichess in der Kennzahlenleiste */
+function LichessKpi() {
+  const ready = useLichessReady();
+  const account = useLichess((x) => x.account);
+  if (!ready || !account) return null;
+  const k = mainPerfs(account, 1)[0];
+  const p = account.perfs[k];
+  return (
+    <div className="stat is-clickable" onClick={() => navigate('/lichess')} title="„?“ = vorläufige Wertung">
+      <span className="l">Lichess {PERF_LABEL[k]}</span>
+      <span className="v">
+        {p?.rating ?? '–'}
+        {p?.prov ? '?' : ''}
+      </span>
+      <span className={`d ${p?.prog ? (p.prog > 0 ? 'up' : 'down') : 'muted'}`}>
+        {p?.prog ? `${p.prog > 0 ? '+' : '−'}${Math.abs(p.prog)} zuletzt` : `${p?.games ?? 0} gewertete Partien`}
+      </span>
     </div>
   );
 }

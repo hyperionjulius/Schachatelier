@@ -1,13 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Chess } from 'chess.js';
 import type { Key } from '@lichess-org/chessground/types';
+import { Button, EmptyState, Icon, Page, PageHeader, Spinner, navigate } from '../design/react/index.ts';
 import Board, { type DrawShape } from '../components/Board';
-import Icon from '../components/Icon';
 import { useStore } from '../lib/store';
 import { isDue } from '../lib/srs';
 import { getEngine, lineToCp, winPercent } from '../lib/engine';
 import { formatSan, moveToUci, turnColor } from '../lib/chess';
-import { navigate } from '../lib/router';
 import { playSound } from '../lib/sound';
 import { CLS } from '../lib/review';
 import type { MistakeCard } from '../lib/types';
@@ -32,20 +31,25 @@ export default function Mistakes() {
 
   if (!all.length || !item) {
     return (
-      <div className="page">
-        <div className="card empty">
-          <div className="big">🪞</div>
-          <h2>{all.length ? 'Sitzung beendet' : 'Noch keine Partiefehler gesammelt'}</h2>
-          <p className="muted" style={{ margin: '8px 0 18px', maxWidth: 520, marginInline: 'auto' }}>
-            {all.length
-              ? `Du hast ${score.ok} von ${score.total} Stellungen richtig gelöst.`
-              : 'Spiele Partien gegen Bots und lass sie analysieren. Jeder Fehler, Patzer und jede verpasste Chance landet hier – als Aufgabe mit verteilter Wiederholung.'}
-          </p>
-          <button className="btn btn-primary" onClick={() => navigate(all.length ? '/puzzles' : '/play')}>
-            {all.length ? 'Zurück' : 'Partie spielen'}
-          </button>
+      <Page width="narrow">
+        <PageHeader title="Fehler" back="/puzzles" />
+        <div className="card">
+          <EmptyState
+            icon="refresh"
+            title={all.length ? 'Sitzung beendet' : 'Noch keine Partiefehler gesammelt'}
+            text={
+              all.length
+                ? `Du hast ${score.ok} von ${score.total} Stellungen richtig gelöst.`
+                : 'Spiele Partien gegen Bots und lass sie analysieren. Jeder Fehler, Patzer und jede verpasste Chance landet hier – als Aufgabe mit verteilter Wiederholung.'
+            }
+            action={
+              <Button variant="primary" onClick={() => navigate(all.length ? '/puzzles' : '/play')}>
+                {all.length ? 'Zurück' : 'Partie spielen'}
+              </Button>
+            }
+          />
         </div>
-      </div>
+      </Page>
     );
   }
 
@@ -95,7 +99,8 @@ export default function Mistakes() {
   };
 
   return (
-    <div className="page page-wide">
+    <Page width="wide">
+      <PageHeader title="Fehler" back="/puzzles" />
       <div className="board-layout">
         <div className="board-col">
           <div className="board-size no-eval">
@@ -103,73 +108,74 @@ export default function Mistakes() {
           </div>
         </div>
         <div className="side-panel">
-          <div className="card">
+          <div className="card stack">
             <div className="spread">
-              <span className="badge gold">Meine Partiefehler</span>
-              <span className="tiny dim">
+              <span className="badge is-warning">Meine Partiefehler</span>
+              <span className="text-xs muted num">
                 {i + 1} / {queue.length}
               </span>
             </div>
-            <h2 style={{ marginTop: 8 }}>Finde den besseren Zug</h2>
-            <p className="small muted" style={{ marginTop: 4 }}>
-              In deiner Partie hast du hier <b style={{ color: CLS[item.cls].color }}>{formatSan(item.played, notation)}</b> gespielt ({CLS[item.cls].label.toLowerCase()}). Du spielst {color === 'white' ? 'Weiß' : 'Schwarz'}.
+            <h2>Finde den besseren Zug</h2>
+            <p className="text-sm muted">
+              In deiner Partie hast du hier <strong style={{ color: CLS[item.cls].color }}>{formatSan(item.played, notation)}</strong> gespielt ({CLS[item.cls].label.toLowerCase()}). Du spielst {color === 'white' ? 'Weiß' : 'Schwarz'}.
             </p>
           </div>
           {status === 'wrong' && (
-            <div className="feedback bad fade-in">
-              <div className="icon">✕</div>
-              <div>
-                <h3>{formatSan(tried, notation)} reicht nicht</h3>
-                <p>Versuch es nochmal oder sieh dir die Lösung an.</p>
+            <div className="notice is-danger fade-in">
+              <Icon name="x" size={20} />
+              <div className="notice-body">
+                <div className="notice-title">{formatSan(tried, notation)} reicht nicht</div>
+                <div>Versuch es nochmal oder sieh dir die Lösung an.</div>
               </div>
             </div>
           )}
           {status === 'right' && (
-            <div className="feedback good fade-in">
-              <div className="icon">✓</div>
-              <div>
-                <h3>Richtig!</h3>
-                <p>{moveToUci(new Chess(item.fen).move(tried)) === item.best ? 'Genau der Zug der Engine.' : `Auch gut – die Engine empfiehlt ${formatSan(item.bestSan, notation)}.`}</p>
+            <div className="notice is-success fade-in">
+              <Icon name="checkCircle" size={20} />
+              <div className="notice-body">
+                <div className="notice-title">Richtig!</div>
+                <div>{moveToUci(new Chess(item.fen).move(tried)) === item.best ? 'Genau der Zug der Engine.' : `Auch gut – die Engine empfiehlt ${formatSan(item.bestSan, notation)}.`}</div>
               </div>
             </div>
           )}
           {status === 'shown' && (
-            <div className="feedback warn fade-in">
-              <div className="icon">!</div>
-              <div>
-                <h3>Bester Zug: {formatSan(item.bestSan, notation)}</h3>
-                <p>Diese Stellung kommt bald wieder.</p>
+            <div className="notice is-warning fade-in">
+              <Icon name="alert" size={20} />
+              <div className="notice-body">
+                <div className="notice-title">Bester Zug: {formatSan(item.bestSan, notation)}</div>
+                <div>Diese Stellung kommt bald wieder.</div>
               </div>
             </div>
           )}
           {checking && (
-            <div className="small muted">
-              <span className="spinner" style={{ width: 12, height: 12 }} /> Zug wird geprüft …
+            <div className="cluster text-sm muted">
+              <Spinner /> Zug wird geprüft …
             </div>
           )}
-          <button className="btn btn-ghost" onClick={() => navigate(`/review/${item.gameId}`)}>
+          <Button variant="ghost" onClick={() => navigate(`/review/${item.gameId}`)}>
             Zur Partie
-          </button>
+          </Button>
           <div className="board-controls">
             {(status === 'try' || status === 'wrong') && (
-              <button
-                className="btn wide"
+              <Button
+                className="wide"
+                icon="eye"
                 onClick={() => {
                   if (status === 'try') record(false);
                   setStatus('shown');
                 }}
               >
-                <Icon name="eye" /> Lösung
-              </button>
+                Lösung
+              </Button>
             )}
             {(status === 'right' || status === 'shown') && (
-              <button className="btn btn-primary btn-lg wide" onClick={next} autoFocus>
-                Weiter <Icon name="right" />
-              </button>
+              <Button variant="primary" size="lg" className="wide" onClick={next} autoFocus>
+                Weiter <Icon name="right" size={18} />
+              </Button>
             )}
           </div>
         </div>
       </div>
-    </div>
+    </Page>
   );
 }

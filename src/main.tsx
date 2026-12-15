@@ -2,6 +2,8 @@ import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/manrope';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import './design/css/museion.css';
+import './styles/domain-tokens.css';
 import './styles/app.css';
 import App from './App.tsx';
 import { startSync } from './lib/sync';

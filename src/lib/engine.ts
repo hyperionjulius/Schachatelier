@@ -1,4 +1,24 @@
 // Schlanker UCI-Wrapper um Stockfish 19 (WASM, single-threaded) im Web Worker.
+import { useSyncExternalStore } from 'react';
+
+export type EngineStatus = 'idle' | 'loading' | 'ready' | 'locked';
+let engineStatus: EngineStatus = 'idle';
+const statusListeners = new Set<() => void>();
+function setEngineStatus(next: EngineStatus) {
+  if (engineStatus === next) return;
+  engineStatus = next;
+  for (const listener of statusListeners) listener();
+}
+export function useEngineStatus(): EngineStatus {
+  return useSyncExternalStore(
+    (cb) => {
+      statusListeners.add(cb);
+      return () => statusListeners.delete(cb);
+    },
+    () => (engineLocked ? 'locked' : engineStatus),
+    () => 'idle',
+  );
+}
 
 export interface EngineLine {
   multipv: number;
@@ -44,6 +64,7 @@ export class Engine {
 
   private init(): Promise<void> {
     if (this.ready) return this.ready;
+    setEngineStatus('loading');
     this.worker = new Worker(ENGINE_URL);
     this.worker.onmessage = (e: MessageEvent) => this.onLine(String(e.data));
     this.ready = (async () => {
@@ -52,6 +73,7 @@ export class Engine {
       this.send('setoption name Hash value 32');
       this.send('isready');
       await this.waitFor((l) => l === 'readyok');
+      setEngineStatus('ready');
     })();
     return this.ready;
   }
@@ -166,6 +188,7 @@ let engineLocked = false;
 export function setEngineLock(locked: boolean) {
   engineLocked = locked;
   if (locked) for (const e of Object.values(engines)) e.stop();
+  for (const listener of statusListeners) listener();
 }
 
 export function isEngineLocked() {

@@ -214,7 +214,7 @@ describe('Lichess-Integration', () => {
     assert.equal((await (await fetch(`${baseUrl}/api/lichess/status`)).json()).live.seek, null);
   });
 
-  it('Herausforderung an einen Freund und gegen die KI', async () => {
+  it('Herausforderung an einen Freund', async () => {
     app.db.setSecret('lichess_token', TOKEN);
     let chStream;
     routes['POST /api/challenge/freund_1'] = (_u, init) => {
@@ -231,16 +231,6 @@ describe('Lichess-Integration', () => {
     assert.equal((await (await fetch(`${baseUrl}/api/lichess/status`)).json()).live.challenges[0].id, 'chall001');
     chStream.push({ done: 'declined' });
     await waitFor(async () => (await (await fetch(`${baseUrl}/api/lichess/status`)).json()).live.challenges.length === 0);
-
-    routes['POST /api/challenge/ai'] = (_u, init) => {
-      const body = new URLSearchParams(init.body);
-      assert.equal(body.get('level'), '4');
-      return json({ id: 'aigame01', status: { name: 'started' } }, 201);
-    };
-    const ai = await (await fetch(`${baseUrl}/api/lichess/challenge/ai`, { method: 'POST', body: JSON.stringify({ level: 4, time: 5, increment: 3, color: 'black' }) })).json();
-    assert.equal(ai.gameId, 'aigame01');
-    const badAi = await fetch(`${baseUrl}/api/lichess/challenge/ai`, { method: 'POST', body: JSON.stringify({ level: 9, time: 5, increment: 3 }) });
-    assert.equal(badAi.status, 400);
   });
 
   it('Partie: Stream wird weitergereicht, Züge gehen an die Board-API', async () => {

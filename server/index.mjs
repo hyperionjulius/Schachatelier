@@ -229,10 +229,6 @@ export function createAppServer({ dataDir = path.resolve('data'), distDir = path
       sendJson(res, 200, await live.challengeUser(await readJsonBody(req)), noStore);
       return true;
     }
-    if (method === 'POST' && pathname === '/api/lichess/challenge/ai') {
-      sendJson(res, 200, await live.challengeAi(await readJsonBody(req)), noStore);
-      return true;
-    }
     if (method === 'POST' && (m = pathname.match(/^\/api\/lichess\/challenge\/([a-zA-Z0-9]{8})\/(accept|decline|cancel)$/))) {
       sendJson(res, 200, await live.challengeAction(m[1], m[2]), noStore);
       return true;
@@ -257,25 +253,8 @@ export function createAppServer({ dataDir = path.resolve('data'), distDir = path
       sendJson(res, 200, { ok: true, ...(await lichess.playing()) }, noStore);
       return true;
     }
-    if (method === 'GET' && pathname === '/api/lichess/puzzles') {
-      const data = await lichess.puzzleBatch({
-        angle: url.searchParams.get('angle') || 'mix',
-        difficulty: url.searchParams.get('difficulty') || 'normal',
-        nb: url.searchParams.get('nb') || 10,
-      });
-      sendJson(res, 200, { ok: true, ...data }, noStore);
-      return true;
-    }
     if (method === 'POST' && pathname === '/api/lichess/puzzles/solve') {
       sendJson(res, 200, { ok: true, ...(await lichess.puzzleSolve(await readJsonBody(req))) }, noStore);
-      return true;
-    }
-    if (method === 'GET' && pathname === '/api/lichess/puzzles/daily') {
-      sendJson(res, 200, { ok: true, ...(await lichess.puzzleDaily()) }, noStore);
-      return true;
-    }
-    if (method === 'GET' && pathname === '/api/lichess/puzzles/dashboard') {
-      sendJson(res, 200, { ok: true, ...(await lichess.puzzleDashboard(url.searchParams.get('days') || 30)) }, noStore);
       return true;
     }
     if (method === 'POST' && pathname === '/api/lichess/study') {

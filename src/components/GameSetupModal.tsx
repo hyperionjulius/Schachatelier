@@ -1,15 +1,13 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Chess } from 'chess.js';
-import Icon from './Icon';
-import { Modal, Seg, Toggle } from './ui';
-import { navigate } from '../lib/router';
+import { Button, Dialog, Icon, Seg, Switch, navigate, type IconName } from '../design/react/index.ts';
 import { useStore } from '../lib/store';
 import { gameLink } from '../pages/Game';
 
 type SetupMode = 'play' | 'openings' | 'analysis' | 'blindfold' | 'puzzles';
 type OpponentMode = 'coach' | 'custom';
 
-const MODES: { id: SetupMode; icon: string; label: string; desc: string }[] = [
+const MODES: { id: SetupMode; icon: IconName; label: string; desc: string }[] = [
   { id: 'play', icon: 'bot', label: 'Freies Spiel', desc: 'Gegen Coach Theo oder frei wählbare Elo' },
   { id: 'openings', icon: 'book', label: 'Eröffnungstraining', desc: 'Kurse, Repertoire und Linien-Drill' },
   { id: 'analysis', icon: 'chart', label: 'Analyse', desc: 'Freies Brett mit Stockfish 19 & Tutor' },
@@ -18,13 +16,13 @@ const MODES: { id: SetupMode; icon: string; label: string; desc: string }[] = [
 ];
 
 const TIME_OPTIONS = [
-  { v: 'none', l: 'Ohne Uhr' },
-  { v: '5+3', l: '5+3' },
-  { v: '10+0', l: '10+0' },
-  { v: '15+10', l: '15+10' },
-];
+  { value: 'none', label: 'Ohne Uhr' },
+  { value: '5+3', label: '5+3' },
+  { value: '10+0', label: '10+0' },
+  { value: '15+10', label: '15+10' },
+] as const;
 
-export default function GameSetupModal({ onClose }: { onClose: () => void }) {
+export default function GameSetupModal({ open = true, onClose }: { open?: boolean; onClose: () => void }) {
   const playElo = useStore((s) => Math.round(s.playElo.r));
   const [mode, setMode] = useState<SetupMode>('play');
   const [color, setColor] = useState<'white' | 'black' | 'random'>('white');
@@ -34,6 +32,9 @@ export default function GameSetupModal({ onClose }: { onClose: () => void }) {
   const [assist, setAssist] = useState(true);
   const [customFen, setCustomFen] = useState('');
   const [fenError, setFenError] = useState<string | null>(null);
+  const assistId = useId();
+  const fenPlayId = useId();
+  const fenAnalysisId = useId();
 
   const launch = () => {
     const trimmedFen = customFen.trim();
@@ -67,17 +68,22 @@ export default function GameSetupModal({ onClose }: { onClose: () => void }) {
   const activeMode = MODES.find((m) => m.id === mode)!;
 
   return (
-    <Modal onClose={onClose} width={680}>
-      <div className="spread" style={{ marginBottom: 16 }}>
-        <div>
-          <h2 style={{ fontSize: 19 }}>Neue Partie / Training</h2>
-          <div className="small muted">Direktstart in dein gewünschtes Studio</div>
-        </div>
-        <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Schließen">
-          <Icon name="x" size={18} />
-        </button>
-      </div>
-
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Neue Partie"
+      width={680}
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Abbrechen
+          </Button>
+          <Button variant="primary" icon="play" onClick={launch}>
+            Starten
+          </Button>
+        </>
+      }
+    >
       <div className="setup-modal-grid">
         <div className="setup-mode-list" role="radiogroup" aria-label="Modus">
           {MODES.map((m) => (
@@ -86,152 +92,138 @@ export default function GameSetupModal({ onClose }: { onClose: () => void }) {
               type="button"
               role="radio"
               aria-checked={mode === m.id}
-              className={`setup-mode-btn ${mode === m.id ? 'active' : ''}`}
+              className={`setup-mode-btn ${mode === m.id ? 'is-active' : ''}`}
               onClick={() => {
                 setMode(m.id);
                 setFenError(null);
               }}
             >
-              <Icon name={m.icon} size={18} />
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 650, fontSize: 14 }}>{m.label}</div>
-                <div className="tiny muted">{m.desc}</div>
+              <Icon name={m.icon} size={20} />
+              <div className="grow">
+                <div className="text-label sa-semibold">{m.label}</div>
+                <div className="text-xs muted">{m.desc}</div>
               </div>
             </button>
           ))}
         </div>
 
-        <div className="col" style={{ gap: 14 }}>
+        <div className="stack">
           {mode === 'play' ? (
             <>
-              <div className="setup-field">
-                <span className="setup-label">Farbe</span>
+              <div className="field">
+                <span className="field-label">Farbe</span>
                 <Seg
+                  label="Farbe"
                   value={color}
                   onChange={setColor}
                   options={[
-                    { v: 'white', l: 'Weiß' },
-                    { v: 'black', l: 'Schwarz' },
-                    { v: 'random', l: 'Zufall' },
+                    { value: 'white', label: 'Weiß' },
+                    { value: 'black', label: 'Schwarz' },
+                    { value: 'random', label: 'Zufall' },
                   ]}
                 />
               </div>
 
-              <div className="setup-field">
-                <span className="setup-label">Gegner & Spielstärke</span>
+              <div className="field">
+                <span className="field-label">Gegner und Spielstärke</span>
                 <Seg
+                  label="Gegner"
                   value={opponent}
                   onChange={setOpponent}
                   options={[
-                    { v: 'coach', l: `Coach Theo (~${playElo})` },
-                    { v: 'custom', l: `Eigene Elo (${elo})` },
+                    { value: 'coach', label: `Coach Theo (~${playElo})` },
+                    { value: 'custom', label: `Eigene Elo (${elo})` },
                   ]}
                 />
-                {opponent === 'custom' && (
-                  <div className="row" style={{ gap: 10, marginTop: 4 }}>
+                {opponent === 'custom' ? (
+                  <div className="cluster">
                     <input
                       type="range"
+                      className="sa-range grow"
                       min={800}
                       max={2800}
                       step={50}
                       value={elo}
                       onChange={(e) => setElo(Number(e.target.value))}
-                      style={{ flex: 1, accentColor: 'var(--accent)' }}
                       aria-label="Bot-Elo"
                     />
-                    <span className="kbd" style={{ minWidth: 52, textAlign: 'center' }}>
-                      {elo}
-                    </span>
+                    <span className="badge num">{elo}</span>
                   </div>
-                )}
+                ) : null}
               </div>
 
-              <div className="setup-field">
-                <span className="setup-label">Bedenkzeit</span>
-                <Seg value={tc} onChange={setTc} options={TIME_OPTIONS} />
+              <div className="field">
+                <span className="field-label">Bedenkzeit</span>
+                <Seg label="Bedenkzeit" value={tc} onChange={setTc} options={TIME_OPTIONS} />
               </div>
 
-              <div className="spread" style={{ padding: '6px 0' }}>
+              <div className="spread">
                 <div>
-                  <div style={{ fontWeight: 600, fontSize: 13.5 }}>Hilfen & MoveFeedback</div>
-                  <div className="tiny muted">Bewertet deinen letzten Zug direkt am Brett</div>
+                  <label htmlFor={assistId} className="field-label">
+                    Lernmodus und Zug-Feedback
+                  </label>
+                  <div className="field-help">Bewertet deinen letzten Zug direkt am Brett.</div>
                 </div>
-                <Toggle on={assist} onChange={setAssist} />
+                <Switch id={assistId} checked={assist} onChange={setAssist} />
               </div>
 
-              <div className="setup-field">
-                <label className="setup-label" htmlFor="setup-fen-input">
+              <div className="field">
+                <label className="field-label" htmlFor={fenPlayId}>
                   Eigene Startstellung (FEN, optional)
                 </label>
                 <input
-                  id="setup-fen-input"
+                  id={fenPlayId}
                   className="input"
                   placeholder="Standard-Grundstellung"
+                  aria-invalid={fenError ? 'true' : undefined}
                   value={customFen}
                   onChange={(e) => {
                     setCustomFen(e.target.value);
                     if (fenError) setFenError(null);
                   }}
                 />
-                {fenError && (
-                  <div className="tiny" style={{ color: 'var(--red)' }}>
-                    {fenError}
-                  </div>
-                )}
+                {fenError ? <span className="field-error">{fenError}</span> : null}
               </div>
             </>
           ) : mode === 'analysis' ? (
             <>
-              <div className="card-flat col" style={{ gap: 6 }}>
-                <div style={{ fontWeight: 650 }}>{activeMode.label}</div>
-                <div className="small muted">
-                  Öffnet das 3-Spalten-Analysebrett mit Stockfish 19 (MultiPV 3) und KI-/Voice-Tutor.
-                </div>
+              <div className="card stack">
+                <div className="text-label sa-semibold">{activeMode.label}</div>
+                <p className="text-sm muted">
+                  Öffnet das Analysebrett mit Stockfish 19 (MultiPV 3) und KI-/Voice-Tutor.
+                </p>
               </div>
-              <div className="setup-field">
-                <label className="setup-label" htmlFor="setup-fen-analysis">
+              <div className="field">
+                <label className="field-label" htmlFor={fenAnalysisId}>
                   Start-FEN (optional)
                 </label>
                 <input
-                  id="setup-fen-analysis"
+                  id={fenAnalysisId}
                   className="input"
                   placeholder="Standard-Grundstellung"
+                  aria-invalid={fenError ? 'true' : undefined}
                   value={customFen}
                   onChange={(e) => {
                     setCustomFen(e.target.value);
                     if (fenError) setFenError(null);
                   }}
                 />
-                {fenError && (
-                  <div className="tiny" style={{ color: 'var(--red)' }}>
-                    {fenError}
-                  </div>
-                )}
+                {fenError ? <span className="field-error">{fenError}</span> : null}
               </div>
             </>
           ) : (
-            <div className="card-flat col" style={{ gap: 8 }}>
-              <div style={{ fontWeight: 650 }}>{activeMode.label}</div>
-              <div className="small muted">{activeMode.desc}.</div>
-              <div className="tiny muted">
-                {mode === 'openings' && 'Wähle einen der 14 Kurse, trainiere fällige Linien oder pflege dein eigenes Repertoire.'}
-                {mode === 'blindfold' && 'Spiele verdeckt gegen Stockfish mit DE/EN-SAN, Sprachausgabe und Stellungsrekonstruktion.'}
-                {mode === 'puzzles' && 'Startet direkt eine taktische Trainingseinheit aus über 30.000 Offline-Aufgaben.'}
-              </div>
+            <div className="card stack">
+              <div className="text-label sa-semibold">{activeMode.label}</div>
+              <p className="text-sm muted">{activeMode.desc}.</p>
+              <p className="text-xs muted">
+                {mode === 'openings' ? 'Wähle einen der 14 Kurse, trainiere fällige Linien oder pflege dein eigenes Repertoire.' : null}
+                {mode === 'blindfold' ? 'Spiele verdeckt gegen Stockfish mit DE/EN-SAN, Sprachausgabe und Stellungsrekonstruktion.' : null}
+                {mode === 'puzzles' ? 'Startet direkt eine taktische Trainingseinheit aus über 30.000 Offline-Aufgaben.' : null}
+              </p>
             </div>
           )}
-
-          <div className="row" style={{ justifyContent: 'flex-end', marginTop: 4 }}>
-            <button type="button" className="btn btn-ghost" onClick={onClose}>
-              Abbrechen
-            </button>
-            <button type="button" className="btn btn-primary" onClick={launch}>
-              <Icon name="play" size={16} />
-              Starten
-            </button>
-          </div>
         </div>
       </div>
-    </Modal>
+    </Dialog>
   );
 }

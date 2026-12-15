@@ -21,6 +21,11 @@ import {
 } from './types';
 import type { Notation } from './chess';
 
+/**
+ * App-Einstellungen (synchronisiert).
+ * Hinweis: Die geerbten Felder aus `UiAppearance` sind veraltet und bleiben nur für
+ * Server-Sync- und Test-Kompatibilität erhalten; Darstellung steuert `src/app/appearance.ts`.
+ */
 export interface Settings extends UiAppearance {
   boardTheme: string;
   pieceSet: string;
@@ -36,6 +41,8 @@ export interface Settings extends UiAppearance {
   /** Benutzernamen für den Partie-Import */
   lichessUser: string;
   chesscomUser: string;
+  /** Aufgaben-Ergebnisse gewertet an Lichess melden (nur wenn verbunden; fehlt = an) */
+  lichessPuzzles?: boolean;
 }
 
 export interface PuzzleLog {

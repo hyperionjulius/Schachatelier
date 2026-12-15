@@ -1,0 +1,12 @@
+/* Automatisch kopiert aus Designregeln/kit (Version 1.0.0) – nicht hier bearbeiten */
+/*
+ * Museion – Einstiegspunkt (Quelle: Designregeln/kit/css/museion.css)
+ * In der App als Erstes importieren, danach die app-eigenen Styles:
+ *   import './design/css/museion.css';
+ *   import './styles/app.css';
+ */
+@import './tokens.css';
+@import './base.css';
+@import './shell.css';
+@import './components.css';
+@import './patterns.css';

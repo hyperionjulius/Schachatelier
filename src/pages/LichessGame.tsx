@@ -3,12 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, type Square } from 'chess.js';
 import Board from '../components/Board';
-import Icon from '../components/Icon';
 import MoveStrip from '../components/MoveStrip';
-import { Captured, Modal, Toggle, toast } from '../components/ui';
+import { Captured } from '../components/ui';
+import { Button, Dialog, EmptyState, Icon, Page, PageHeader, Spinner, Switch, navigate, toast } from '../design/react/index.ts';
 import { START_FEN, opposite, type Color } from '../lib/chess';
 import { moveSound, playSound } from '../lib/sound';
-import { navigate } from '../lib/router';
 import { useStore } from '../lib/store';
 import { FINISHED_STATUS, STATUS_LABEL, lichessApi, normalizeCastling, useLichess } from '../lib/lichess';
 import { lichessGameToCandidate } from '../lib/importGames';
@@ -252,7 +251,7 @@ export default function LichessGame({ id }: { id: string }) {
       lichessApi.move(id, uci).catch((e: Error) => {
         setPending(null);
         playSound('error');
-        toast({ icon: '!', title: 'Zug nicht angenommen', text: e.message });
+        toast({ icon: 'alert', tone: 'danger', title: 'Zug nicht angenommen', text: e.message });
       });
       return true;
     },
@@ -263,7 +262,7 @@ export default function LichessGame({ id }: { id: string }) {
     (inputs: string[]) => {
       if (!myTurn) {
         if (announce) speak('Du bist nicht am Zug.');
-        toast({ icon: '…', title: 'Du bist nicht am Zug' });
+        toast({ icon: 'clock', title: 'Du bist nicht am Zug' });
         return false;
       }
       for (const raw of inputs) {
@@ -278,7 +277,7 @@ export default function LichessGame({ id }: { id: string }) {
         }
       }
       if (announce) speak('Nicht verstanden.');
-      toast({ icon: '?', title: 'Zug nicht erkannt', text: inputs[0] });
+      toast({ icon: 'info', title: 'Zug nicht erkannt', text: inputs[0] });
       return false;
     },
     [myTurn, liveFen, sendMove, announce],
@@ -354,7 +353,7 @@ export default function LichessGame({ id }: { id: string }) {
 
   // ---------- Aktionen ----------
   const act = (p: Promise<unknown>, okText?: string) =>
-    p.then(() => okText && toast({ icon: '✓', title: okText })).catch((e: Error) => toast({ icon: '!', title: 'Lichess lehnt ab', text: e.message }));
+    p.then(() => okText && toast({ icon: 'check', title: okText })).catch((e: Error) => toast({ icon: 'alert', tone: 'danger', title: 'Lichess lehnt ab', text: e.message }));
 
   const rematch = async () => {
     if (!full || !myColor || !opp) return;
@@ -365,16 +364,13 @@ export default function LichessGame({ id }: { id: string }) {
         ? { days: full.daysPerTurn }
         : { time: 15, increment: 10 };
     try {
-      if (opp.aiLevel) {
-        const r = await lichessApi.challengeAi({ level: opp.aiLevel, color, ...tc });
-        if (r.gameId) navigate(`/lichess/game/${r.gameId}`, { replace: true });
-      } else if (opp.name) {
+      if (opp.name && !opp.aiLevel) {
         await lichessApi.challenge({ username: opp.name, rated: full.rated, color, ...tc });
-        toast({ icon: '⚔', title: 'Revanche angefragt', text: `Warte auf ${opp.name} …` });
+        toast({ icon: 'sword', title: 'Revanche angefragt', text: `Warte auf ${opp.name} …` });
         setShowResult(false);
       }
     } catch (e) {
-      toast({ icon: '!', title: 'Revanche nicht möglich', text: (e as Error).message });
+      toast({ icon: 'alert', tone: 'danger', title: 'Revanche nicht möglich', text: (e as Error).message });
     }
   };
 
@@ -404,12 +400,12 @@ export default function LichessGame({ id }: { id: string }) {
     const isMe = color === myColor;
     return (
       <div className="player-strip">
-        <div className="avatar" style={{ background: color === 'white' ? '#e9ebee' : '#15171c', color: color === 'white' ? '#111' : '#eee', border: '1px solid var(--line-2)' }}>
+        <div className={`avatar ${color === 'white' ? 'sa-side-w' : 'sa-side-b'}`}>
           {p?.aiLevel ? <Icon name="bot" size={16} /> : isMe ? <Icon name="user" size={16} /> : color === 'white' ? '♔' : '♚'}
         </div>
-        <div className="grow" style={{ minWidth: 0 }}>
-          <div className="row" style={{ gap: 8 }}>
-            <span className="name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <div className="grow sa-min-0">
+          <div className="row gap-8">
+            <span className="name sa-ellipsis">
               {playerName(p)}
               {isMe ? ' (du)' : ''}
             </span>
@@ -419,8 +415,8 @@ export default function LichessGame({ id }: { id: string }) {
                 {p.provisional ? '?' : ''})
               </span>
             ) : null}
-            {!over && turn === color && <span className="badge green">am Zug</span>}
-            {color === oppColor && gone?.gone && <span className="badge red">weg</span>}
+            {!over && turn === color && <span className="badge is-success">am Zug</span>}
+            {color === oppColor && gone?.gone && <span className="badge is-danger">weg</span>}
           </div>
           {!blind && <Captured fen={shownFen} color={color} />}
         </div>
@@ -433,28 +429,30 @@ export default function LichessGame({ id }: { id: string }) {
 
   if (!full) {
     return (
-      <div className="page">
-        <div className="card empty">
+      <Page>
+        <PageHeader title="Lichess-Partie" back="/lichess" />
+        <div className="card">
           {error ? (
-            <>
-              <p>{error}</p>
-              <button className="btn" style={{ marginTop: 12 }} onClick={() => navigate('/lichess')}>
-                Zur Lichess-Übersicht
-              </button>
-            </>
+            <EmptyState
+              icon="alert"
+              title="Partie nicht erreichbar"
+              text={error}
+              action={<Button onClick={() => navigate('/lichess')}>Zur Lichess-Übersicht</Button>}
+            />
           ) : (
-            <>
-              <span className="spinner" />
-              <p style={{ marginTop: 10 }}>Verbinde mit der Lichess-Partie …</p>
-            </>
+            <div className="empty">
+              <Spinner />
+              <p className="sa-mt-12">Verbinde mit der Lichess-Partie …</p>
+            </div>
           )}
         </div>
-      </div>
+      </Page>
     );
   }
 
   return (
-    <div className="page page-wide">
+    <Page width="wide">
+      <PageHeader title="Lichess-Partie" back="/lichess" />
       <div className="board-layout">
         <div className="board-col">
           <Strip color={opposite(orientation)} />
@@ -476,16 +474,16 @@ export default function LichessGame({ id }: { id: string }) {
         </div>
 
         <div className="side-panel">
-          <div className="card-flat small row" style={{ gap: 8, alignItems: 'flex-start' }}>
-            <Icon name="eye" size={15} style={{ color: 'var(--gold)', flexShrink: 0, marginTop: 2 }} />
-            <span className="muted">
+          <div className="notice is-warning small">
+            <Icon name="eye" size={16} />
+            <span>
               {correspondence
                 ? 'Fernschach auf Lichess: Engine-Hilfe ist auch hier verboten – nutze für diese Stellung keine Analyse.'
                 : 'Fair Play: Während der Partie sind Engine, Tutor und Eröffnungsbaum in der ganzen App gesperrt. Danach wird automatisch ausgewertet.'}
             </span>
           </div>
 
-          <div className="card col" style={{ gap: 6 }}>
+          <div className="card col gap-6">
             <div className="spread">
               <b>
                 {full.rated ? 'Gewertet' : 'Ungewertet'} · {full.perf?.name ?? full.speed}
@@ -504,11 +502,11 @@ export default function LichessGame({ id }: { id: string }) {
             ) : (
               <div className="small muted">Du schaust zu.</div>
             )}
-            {error && <div className="tiny" style={{ color: 'var(--red)' }}>{error}</div>}
+            {error && <div className="tiny sa-text-danger">{error}</div>}
           </div>
 
           {!over && oppDraw && (
-            <div className="feedback info fade-in" style={{ alignItems: 'center' }}>
+            <div className="feedback info fade-in sa-align-center">
               <div className="icon">
                 <Icon name="handshake" size={16} />
               </div>
@@ -516,18 +514,18 @@ export default function LichessGame({ id }: { id: string }) {
                 <h3>Remis angeboten</h3>
                 <p>{playerName(opp)} bietet Remis an.</p>
               </div>
-              <div className="row" style={{ gap: 6 }}>
-                <button className="btn btn-primary btn-sm" onClick={() => void act(lichessApi.draw(id, true))}>
+              <div className="row gap-6">
+                <Button variant="primary" size="sm" onClick={() => void act(lichessApi.draw(id, true))}>
                   Annehmen
-                </button>
-                <button className="btn btn-sm" onClick={() => void act(lichessApi.draw(id, false))}>
+                </Button>
+                <Button size="sm" onClick={() => void act(lichessApi.draw(id, false))}>
                   Ablehnen
-                </button>
+                </Button>
               </div>
             </div>
           )}
           {!over && oppTakeback && (
-            <div className="feedback warn fade-in" style={{ alignItems: 'center' }}>
+            <div className="feedback warn fade-in sa-align-center">
               <div className="icon">
                 <Icon name="undo" size={16} />
               </div>
@@ -535,30 +533,30 @@ export default function LichessGame({ id }: { id: string }) {
                 <h3>Zurücknahme gewünscht</h3>
                 <p>{playerName(opp)} möchte einen Zug zurücknehmen.</p>
               </div>
-              <div className="row" style={{ gap: 6 }}>
-                <button className="btn btn-primary btn-sm" onClick={() => void act(lichessApi.takeback(id, true))}>
+              <div className="row gap-6">
+                <Button variant="primary" size="sm" onClick={() => void act(lichessApi.takeback(id, true))}>
                   Erlauben
-                </button>
-                <button className="btn btn-sm" onClick={() => void act(lichessApi.takeback(id, false))}>
+                </Button>
+                <Button size="sm" onClick={() => void act(lichessApi.takeback(id, false))}>
                   Ablehnen
-                </button>
+                </Button>
               </div>
             </div>
           )}
           {!over && gone?.gone && (
-            <div className="feedback warn fade-in" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+            <div className="feedback warn fade-in sa-feedback-col">
               <div>
                 <h3>Gegner hat die Partie verlassen</h3>
                 <p>{claimIn ? `Du kannst in ${claimIn} s den Sieg beanspruchen.` : 'Du kannst jetzt den Sieg oder ein Remis beanspruchen.'}</p>
               </div>
               {!claimIn && (
-                <div className="row" style={{ gap: 6, marginTop: 8 }}>
-                  <button className="btn btn-primary btn-sm grow" onClick={() => void act(lichessApi.action(id, 'claim-victory'))}>
+                <div className="row gap-6 sa-mt-8">
+                  <Button variant="primary" size="sm" className="grow" onClick={() => void act(lichessApi.action(id, 'claim-victory'))}>
                     Sieg beanspruchen
-                  </button>
-                  <button className="btn btn-sm grow" onClick={() => void act(lichessApi.action(id, 'claim-draw'))}>
+                  </Button>
+                  <Button size="sm" className="grow" onClick={() => void act(lichessApi.action(id, 'claim-draw'))}>
                     Remis beanspruchen
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
@@ -567,50 +565,51 @@ export default function LichessGame({ id }: { id: string }) {
           {!over && myColor && (
             <div className="board-controls">
               {canAbort ? (
-                <button className="btn" onClick={() => void act(lichessApi.action(id, 'abort'), 'Partie abgebrochen')}>
+                <Button onClick={() => void act(lichessApi.action(id, 'abort'), 'Partie abgebrochen')}>
                   <Icon name="x" /> Abbrechen
-                </button>
+                </Button>
               ) : (
-                <button className="btn" disabled={!!myTakeback || moves.length < 1} onClick={() => void act(lichessApi.takeback(id, true), 'Zurücknahme angefragt')}>
+                <Button disabled={!!myTakeback || moves.length < 1} onClick={() => void act(lichessApi.takeback(id, true), 'Zurücknahme angefragt')}>
                   <Icon name="undo" /> {myTakeback ? 'Angefragt' : 'Zurücknahme'}
-                </button>
+                </Button>
               )}
-              <button className="btn" disabled={!!myDraw || moves.length < 2} onClick={() => void act(lichessApi.draw(id, true), 'Remis angeboten')}>
+              <Button disabled={!!myDraw || moves.length < 2} onClick={() => void act(lichessApi.draw(id, true), 'Remis angeboten')}>
                 <Icon name="handshake" /> {myDraw ? 'Angeboten' : 'Remis'}
-              </button>
-              <button className="btn btn-danger" onClick={() => setConfirm('resign')}>
+              </Button>
+              <Button variant="danger" onClick={() => setConfirm('resign')}>
                 <Icon name="flag" /> Aufgeben
-              </button>
+              </Button>
             </div>
           )}
 
           {over && (
             <div className="board-controls">
               {savedRecord && (
-                <button className="btn btn-primary" onClick={() => navigate(`/review/${savedRecord.id}`)} disabled={lock}>
+                <Button variant="primary" onClick={() => navigate(`/review/${savedRecord.id}`)} disabled={lock}>
                   <Icon name="search" /> Analysieren
-                </button>
+                </Button>
               )}
-              {myColor && status !== 'aborted' && (
-                <button className="btn" onClick={() => void rematch()}>
+              {myColor && status !== 'aborted' && !opp?.aiLevel && (
+                <Button onClick={() => void rematch()}>
                   <Icon name="refresh" /> Revanche
-                </button>
+                </Button>
               )}
-              <button className="btn" onClick={() => navigate('/lichess')}>
+              <Button onClick={() => navigate('/lichess')}>
                 <Icon name="play" /> Neue Partie
-              </button>
+              </Button>
             </div>
           )}
 
           {myColor && (
-            <div className="card col" style={{ gap: 10 }}>
+            <div className="card col gap-12">
               <div className="spread">
                 <div>
-                  <div style={{ fontWeight: 600 }}>Blind spielen</div>
+                  <div className="sa-semibold">Blind spielen</div>
                   <div className="tiny muted">Figuren verdeckt – Züge per Text oder Stimme</div>
                 </div>
-                <Toggle
-                  on={blind}
+                <Switch
+                  checked={blind}
+                  label="Blind spielen"
                   onChange={(v) => {
                     setBlind(v);
                     if (v) setAnnounce(true);
@@ -619,14 +618,14 @@ export default function LichessGame({ id }: { id: string }) {
               </div>
               <div className="spread">
                 <div>
-                  <div style={{ fontWeight: 600 }}>Züge ansagen</div>
+                  <div className="sa-semibold">Züge ansagen</div>
                   <div className="tiny muted">Gegnerzüge werden vorgelesen</div>
                 </div>
-                <Toggle on={announce} onChange={setAnnounce} />
+                <Switch checked={announce} label="Züge ansagen" onChange={setAnnounce} />
               </div>
               {blind && !over && (
-                <button
-                  className="btn btn-sm"
+                <Button
+                  size="sm"
                   onClick={() => {
                     setPeek(true);
                     window.setTimeout(() => setPeek(false), 3500);
@@ -634,46 +633,46 @@ export default function LichessGame({ id }: { id: string }) {
                   disabled={peek}
                 >
                   <Icon name="eye" /> Kurz zeigen (3,5 s)
-                </button>
+                </Button>
               )}
               {!over && (
                 <form
-                  className="row"
-                  style={{ gap: 6 }}
+                  className="row gap-6"
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (moveText.trim() && tryTextMove([moveText.trim()])) setMoveText('');
                   }}
                 >
                   <input className="input grow" placeholder="Zug, z. B. Sf3 oder e4" value={moveText} onChange={(e) => setMoveText(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-                  <button className="btn btn-sm" type="submit" disabled={!moveText.trim() || !myTurn}>
+                  <Button size="sm" type="submit" disabled={!moveText.trim() || !myTurn}>
                     Ziehen
-                  </button>
+                  </Button>
                   {speechInputSupported() && (
-                    <button
+                    <Button
                       type="button"
-                      className={`btn btn-sm ${dictation.listening ? 'btn-blue' : ''}`}
+                      size="sm"
+                      variant={dictation.listening ? 'primary' : 'secondary'}
                       onClick={() => (dictation.listening ? dictation.stop() : dictation.start())}
                       title="Züge per Stimme"
                     >
-                      <Icon name="sound" /> {dictation.listening ? 'Hört zu' : 'Stimme'}
-                    </button>
+                      <Icon name="mic" /> {dictation.listening ? 'Hört zu' : 'Stimme'}
+                    </Button>
                   )}
                 </form>
               )}
-              {dictation.error && <div className="tiny" style={{ color: 'var(--red)' }}>{dictation.error}</div>}
+              {dictation.error && <div className="tiny sa-text-danger">{dictation.error}</div>}
               {dictation.listening && <div className="tiny muted">Sag z. B. „Springer f drei“, „e vier“, „Läufer schlägt c sechs“ oder „kurze Rochade“.</div>}
             </div>
           )}
 
           {myColor && (
-            <div className="card col" style={{ gap: 8 }}>
+            <div className="card col gap-8">
               <b className="small">Chat</b>
-              <div className="col" style={{ gap: 4, maxHeight: 160, overflowY: 'auto' }}>
+              <div className="col gap-4 sa-chat-scroll">
                 {chat.length ? (
                   chat.map((c, i) => (
                     <div key={i} className="small">
-                      <b style={{ color: c.username === 'lichess' ? 'var(--text-3)' : undefined }}>{c.username}:</b> <span className="muted">{c.text}</span>
+                      <b className={c.username === 'lichess' ? 'dim' : undefined}>{c.username}:</b> <span className="muted">{c.text}</span>
                     </div>
                   ))
                 ) : (
@@ -681,8 +680,7 @@ export default function LichessGame({ id }: { id: string }) {
                 )}
               </div>
               <form
-                className="row"
-                style={{ gap: 6 }}
+                className="row gap-6"
                 onSubmit={(e) => {
                   e.preventDefault();
                   const t = chatText.trim();
@@ -692,102 +690,98 @@ export default function LichessGame({ id }: { id: string }) {
                 }}
               >
                 <input className="input grow" placeholder="Nachricht an den Gegner" maxLength={140} value={chatText} onChange={(e) => setChatText(e.target.value)} />
-                <button className="btn btn-sm" type="submit" disabled={!chatText.trim()}>
+                <Button size="sm" type="submit" disabled={!chatText.trim()}>
                   Senden
-                </button>
+                </Button>
               </form>
             </div>
           )}
         </div>
       </div>
 
-      {confirm && (
-        <Modal onClose={() => setConfirm(null)}>
-          <h2>Wirklich aufgeben?</h2>
-          <p className="muted" style={{ margin: '10px 0 18px' }}>
-            Die Partie wird auf Lichess als Niederlage gewertet.
-          </p>
-          <div className="row" style={{ justifyContent: 'flex-end' }}>
-            <button className="btn" onClick={() => setConfirm(null)}>
-              Weiterspielen
-            </button>
-            <button
-              className="btn btn-danger"
+      <Dialog
+        open={!!confirm}
+        onClose={() => setConfirm(null)}
+        title="Wirklich aufgeben?"
+        actions={
+          <>
+            <Button onClick={() => setConfirm(null)}>Weiterspielen</Button>
+            <Button
+              variant="danger"
               onClick={() => {
                 setConfirm(null);
                 void act(lichessApi.action(id, 'resign'));
               }}
             >
               Aufgeben
-            </button>
-          </div>
-        </Modal>
-      )}
+            </Button>
+          </>
+        }
+      >
+        <p className="muted">Die Partie wird auf Lichess als Niederlage gewertet.</p>
+      </Dialog>
 
-      {showResult && over && (
-        <Modal onClose={() => setShowResult(false)}>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 56, height: 56, borderRadius: 999, background: 'var(--panel-2)', border: '1px solid var(--line)', color: won ? 'var(--accent)' : 'var(--text-2)', marginBottom: 10 }}>
-              <Icon name={won ? 'trophy' : !state?.winner ? 'handshake' : 'sword'} size={28} />
-            </div>
-            <h2 style={{ fontSize: 26 }}>{resultTitle}</h2>
-            <p className="muted">{STATUS_LABEL[status] ?? status}</p>
-            {ratingDiff !== null && full.rated && (
-              <div className="row" style={{ justifyContent: 'center', margin: '12px 0', gap: 8 }}>
-                <span className="muted small">Lichess-Wertung</span>
-                <b className={ratingDiff >= 0 ? 'up' : 'down'} style={{ fontSize: 20 }}>
-                  {ratingDiff >= 0 ? '+' : ''}
-                  {ratingDiff}
-                </b>
-              </div>
-            )}
-            {repertoire && !repertoire.empty && (
-              <div className="card-flat small" style={{ textAlign: 'left', margin: '12px 0' }}>
-                <b>Repertoire-Check</b>
-                <p className="muted" style={{ marginTop: 4 }}>
-                  {repertoire.deviation
-                    ? repertoire.deviation.byUser
-                      ? `Zug ${repertoire.deviation.moveNo}: Du hast ${repertoire.deviation.played} gespielt – dein Repertoire sagt ${repertoire.deviation.expected.join(' oder ')} (${repertoire.deviation.source}).`
-                      : `Zug ${repertoire.deviation.moveNo}: Der Gegner hat mit ${repertoire.deviation.played} dein Repertoire verlassen (${repertoire.inBook} Halbzüge im Repertoire).`
-                    : repertoire.inBook
-                      ? `Du bist ${repertoire.inBook} Halbzüge in deinem Repertoire geblieben.`
-                      : 'Diese Eröffnung kommt in deinem Repertoire nicht vor.'}
-                </p>
-              </div>
-            )}
-            {savedRecord && (
-              <p className="small muted" style={{ margin: '8px 0 16px' }}>
-                {lock
-                  ? 'Auswertung startet, sobald Lichess die Partie freigibt …'
-                  : review.status === 'running'
-                    ? `Stockfish wertet aus … ${Math.round(review.pct * 100)} %`
-                    : review.status === 'done'
-                      ? review.mistakes
-                        ? `Ausgewertet – ${review.mistakes} ${review.mistakes === 1 ? 'Fehler wurde' : 'Fehler wurden'} zu Trainingsaufgaben.`
-                        : 'Ausgewertet – keine groben Fehler gefunden.'
-                      : review.status === 'error'
-                        ? 'Die Auswertung ist fehlgeschlagen – in der Analyse erneut versuchen.'
-                        : ''}
-              </p>
-            )}
-            <div className="col">
-              {savedRecord && (
-                <button className="btn btn-primary btn-lg" onClick={() => navigate(`/review/${savedRecord.id}`)} disabled={lock}>
-                  <Icon name="search" /> Partie analysieren
-                </button>
-              )}
-              {myColor && status !== 'aborted' && (
-                <button className="btn" onClick={() => void rematch()}>
-                  <Icon name="refresh" /> Revanche
-                </button>
-              )}
-              <button className="btn" onClick={() => setShowResult(false)}>
-                Brett ansehen
-              </button>
-            </div>
+      <Dialog open={showResult && over} onClose={() => setShowResult(false)} title={resultTitle || 'Partie beendet'}>
+        <div className="sa-center-hero">
+          <div className={`sa-result-icon ${won ? 'is-win' : ''}`}>
+            <Icon name={won ? 'trophy' : !state?.winner ? 'handshake' : 'sword'} size={28} />
           </div>
-        </Modal>
-      )}
-    </div>
+          <p className="muted">{STATUS_LABEL[status] ?? status}</p>
+          {ratingDiff !== null && full.rated && (
+            <div className="row sa-center-row sa-my-12 gap-8">
+              <span className="muted small">Lichess-Wertung</span>
+              <b className={`sa-result-diff ${ratingDiff >= 0 ? 'up' : 'down'}`}>
+                {ratingDiff >= 0 ? '+' : ''}
+                {ratingDiff}
+              </b>
+            </div>
+          )}
+          {repertoire && !repertoire.empty && (
+            <div className="card-flat small sa-repertoire-box">
+              <b>Repertoire-Check</b>
+              <p className="muted sa-mt-4">
+                {repertoire.deviation
+                  ? repertoire.deviation.byUser
+                    ? `Zug ${repertoire.deviation.moveNo}: Du hast ${repertoire.deviation.played} gespielt – dein Repertoire sagt ${repertoire.deviation.expected.join(' oder ')} (${repertoire.deviation.source}).`
+                    : `Zug ${repertoire.deviation.moveNo}: Der Gegner hat mit ${repertoire.deviation.played} dein Repertoire verlassen (${repertoire.inBook} Halbzüge im Repertoire).`
+                  : repertoire.inBook
+                    ? `Du bist ${repertoire.inBook} Halbzüge in deinem Repertoire geblieben.`
+                    : 'Diese Eröffnung kommt in deinem Repertoire nicht vor.'}
+              </p>
+            </div>
+          )}
+          {savedRecord && (
+            <p className="small muted sa-my-12">
+              {lock
+                ? 'Auswertung startet, sobald Lichess die Partie freigibt …'
+                : review.status === 'running'
+                  ? `Stockfish wertet aus … ${Math.round(review.pct * 100)} %`
+                  : review.status === 'done'
+                    ? review.mistakes
+                      ? `Ausgewertet – ${review.mistakes} ${review.mistakes === 1 ? 'Fehler wurde' : 'Fehler wurden'} zu Trainingsaufgaben.`
+                      : 'Ausgewertet – keine groben Fehler gefunden.'
+                    : review.status === 'error'
+                      ? 'Die Auswertung ist fehlgeschlagen – in der Analyse erneut versuchen.'
+                      : ''}
+            </p>
+          )}
+          <div className="col gap-8 sa-full-width">
+            {savedRecord && (
+              <Button variant="primary" size="lg" block onClick={() => navigate(`/review/${savedRecord.id}`)} disabled={lock}>
+                <Icon name="search" /> Partie analysieren
+              </Button>
+            )}
+            {myColor && status !== 'aborted' && !opp?.aiLevel && (
+              <Button block onClick={() => void rematch()}>
+                <Icon name="refresh" /> Revanche
+              </Button>
+            )}
+            <Button block onClick={() => setShowResult(false)}>
+              Brett ansehen
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    </Page>
   );
 }

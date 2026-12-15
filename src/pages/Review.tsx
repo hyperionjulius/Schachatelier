@@ -2,10 +2,10 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Chess } from 'chess.js';
 import type { Key } from '@lichess-org/chessground/types';
 import Board, { type DrawShape } from '../components/Board';
-import Icon from '../components/Icon';
 import MoveStrip from '../components/MoveStrip';
 import { useIsMobile } from '../lib/useMedia';
 import { EvalBar, EvalGraph } from '../components/ui';
+import { Button, EmptyState, Icon, IconButton, Page, PageHeader, Spinner, navigate } from '../design/react/index.ts';
 import { Avatar } from './Play';
 import { gameLink } from './Game';
 import { opponentAvatar } from './Profile';
@@ -14,7 +14,6 @@ import { CLS, CLS_HEX, explainMove } from '../lib/review';
 import { reviewAndStore } from '../lib/autoReview';
 import { formatEval, getEngine, lineToCp, winPercent } from '../lib/engine';
 import { useStore } from '../lib/store';
-import { navigate } from '../lib/router';
 import { formatSan, moveToUci, START_FEN } from '../lib/chess';
 import { moveSound, playSound } from '../lib/sound';
 import type { Classification, ReviewData, ReviewMove } from '../lib/types';
@@ -101,9 +100,16 @@ export default function Review({ id }: { id: string }) {
 
   if (!game) {
     return (
-      <div className="page">
-        <div className="card empty">Partie nicht gefunden.</div>
-      </div>
+      <Page>
+        <PageHeader title="Partieanalyse" back="/games" />
+        <div className="card">
+          <EmptyState
+            icon="search"
+            title="Partie nicht gefunden"
+            action={<Button onClick={() => navigate('/games')}>Zu den Partien</Button>}
+          />
+        </div>
+      </Page>
     );
   }
 
@@ -201,27 +207,35 @@ export default function Review({ id }: { id: string }) {
   const blackName = game.black ?? (game.userColor === 'black' ? 'Du' : bot.name);
 
   const header = (
-    <div className="card" style={{ padding: 12 }}>
-      <div className="row" style={{ alignItems: 'flex-start' }}>
+    <div className="card sa-card-compact">
+      <div className="row sa-align-start">
         <Avatar bot={bot} />
-        <div className="grow">
+        <div className="grow sa-min-0">
           <h3>Partieanalyse</h3>
           <div className="tiny muted">
             {game.source === 'local' ? `${whiteName} – ${blackName}` : `vs. ${game.botName}${game.botElo ? ` (${game.botElo})` : ''}`} · {new Date(game.date).toLocaleDateString('de-DE')} · {game.result.replace('1/2-1/2', '½–½')}
           </div>
-          {(review?.opening || game.opening) && <div className="tiny dim" style={{ marginTop: 2 }}>📖 {review?.opening || game.opening}</div>}
+          {(review?.opening || game.opening) && (
+            <div className="tiny dim row gap-4 sa-mt-4">
+              <Icon name="book" size={12} /> {review?.opening || game.opening}
+            </div>
+          )}
         </div>
         <div className="icon-actions">
-          <button className="btn btn-sm btn-icon" title="Im Analysebrett öffnen" aria-label="Analysebrett" onClick={() => navigate(`/analysis?fen=${encodeURIComponent(game.startFen)}&sans=${encodeURIComponent(game.sans.join(' '))}&ply=${ply}`)}>
-            <Icon name="chart" />
-          </button>
+          <IconButton
+            icon="chart"
+            label="Im Analysebrett öffnen"
+            onClick={() => navigate(`/analysis?fen=${encodeURIComponent(game.startFen)}&sans=${encodeURIComponent(game.sans.join(' '))}&ply=${ply}`)}
+          />
           {isBot && (
-            <button className="btn btn-sm btn-icon" title="Revanche" aria-label="Revanche" onClick={() => navigate(gameLink(game.botId, { color: game.userColor === 'white' ? 'black' : 'white', tc: game.timeControl, assist: true }))}>
-              <Icon name="refresh" />
-            </button>
+            <IconButton
+              icon="refresh"
+              label="Revanche"
+              onClick={() => navigate(gameLink(game.botId, { color: game.userColor === 'white' ? 'black' : 'white', tc: game.timeControl, assist: true }))}
+            />
           )}
           {game.url && (
-            <a className="btn btn-sm btn-icon" title="Original ansehen" aria-label="Original" href={game.url} target="_blank" rel="noreferrer">
+            <a className="icon-btn" title="Original ansehen" aria-label="Original ansehen" href={game.url} target="_blank" rel="noreferrer">
               <Icon name="link" />
             </a>
           )}
@@ -231,18 +245,18 @@ export default function Review({ id }: { id: string }) {
   );
 
   const progressCard = !review && (
-    <div className="card" style={{ padding: 12 }}>
-      <div className="spread small" style={{ marginBottom: 8 }}>
-        <span>
-          <span className="spinner" style={{ width: 14, height: 14, verticalAlign: -2, marginRight: 8 }} />
+    <div className="card sa-card-compact">
+      <div className="spread small sa-mb-8">
+        <span className="row gap-8">
+          <Spinner size="sm" />
           Stockfish analysiert …
         </span>
         <b>{Math.round(progress * 100)}%</b>
       </div>
-      <div className="progress blue">
-        <div style={{ width: `${progress * 100}%` }} />
+      <div className="progress is-info">
+        <div className="progress-fill" style={{ width: `${progress * 100}%` }} />
       </div>
-      <p className="tiny dim" style={{ marginTop: 8 }}>
+      <p className="tiny dim sa-mt-8">
         Jeder Zug wird bewertet. Deine Fehler werden danach automatisch zu persönlichen Trainingsaufgaben.
       </p>
     </div>
@@ -273,49 +287,79 @@ export default function Review({ id }: { id: string }) {
   );
 
   const learnButton = myMistakes > 0 && (
-    <button className="btn btn-primary" onClick={startRetry}>
+    <Button variant="primary" onClick={startRetry}>
       <Icon name="target" /> Aus Fehlern lernen ({myMistakes})
-    </button>
+    </Button>
   );
 
   const retryCard = retry && retryItem && (
-    <div className="card" style={{ padding: 12 }}>
-      <div className="spread" style={{ marginBottom: 8 }}>
-        <span className="badge gold">
+    <div className="card sa-card-compact">
+      <div className="spread sa-mb-8">
+        <span className="badge is-warning">
           Aus Fehlern lernen · {retry.i + 1}/{retry.list.length}
         </span>
-        {checking && <span className="spinner" style={{ width: 14, height: 14 }} />}
+        {checking && <Spinner size="sm" />}
       </div>
       {retry.status === 'try' && (
         <p>
           In der Partie hast du hier <b>{fmt(retryItem.san)}</b> gespielt. <b>Findest du einen besseren Zug?</b>
         </p>
       )}
-      {retry.status === 'wrong' && <div className="feedback bad"><div className="icon">✕</div><div><h3>{fmt(retry.tried!)} ist auch nicht stark</h3><p>Versuch es nochmal oder lass dir die Lösung zeigen.</p></div></div>}
-      {retry.status === 'right' && <div className="feedback good"><div className="icon">✓</div><div><h3>{fmt(retry.tried!)} – sehr gut!</h3><p>{retry.tried === retryItem.bestSan ? 'Genau der Zug der Engine.' : `Auch stark. Die Engine bevorzugt ${fmt(retryItem.bestSan)}.`}</p></div></div>}
-      {retry.status === 'shown' && <div className="feedback warn"><div className="icon">!</div><div><h3>Bester Zug: {fmt(retryItem.bestSan)}</h3><p>Fortsetzung: {retryItem.bestLine.map(fmt).join(' ')}</p></div></div>}
+      {retry.status === 'wrong' && (
+        <div className="feedback bad">
+          <div className="icon">
+            <Icon name="x" size={14} />
+          </div>
+          <div>
+            <h3>{fmt(retry.tried!)} ist auch nicht stark</h3>
+            <p>Versuch es nochmal oder lass dir die Lösung zeigen.</p>
+          </div>
+        </div>
+      )}
+      {retry.status === 'right' && (
+        <div className="feedback good">
+          <div className="icon">
+            <Icon name="check" size={14} />
+          </div>
+          <div>
+            <h3>{fmt(retry.tried!)} – sehr gut!</h3>
+            <p>{retry.tried === retryItem.bestSan ? 'Genau der Zug der Engine.' : `Auch stark. Die Engine bevorzugt ${fmt(retryItem.bestSan)}.`}</p>
+          </div>
+        </div>
+      )}
+      {retry.status === 'shown' && (
+        <div className="feedback warn">
+          <div className="icon">
+            <Icon name="alert" size={14} />
+          </div>
+          <div>
+            <h3>Bester Zug: {fmt(retryItem.bestSan)}</h3>
+            <p>Fortsetzung: {retryItem.bestLine.map(fmt).join(' ')}</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 
   // Kommentar zum aktuellen Zug – in der Ausgangsstellung die Übersicht der Zugbewertungen
   const comment = retry ? null : move ? (
     <div className="comment-box coach" key={ply}>
-      <div className="row" style={{ marginBottom: 4 }}>
+      <div className="row sa-mb-4">
         <ClsIcon cls={move.cls} size={20} />
         <b style={{ color: CLS[move.cls].color }}>{CLS[move.cls].label}</b>
-        <span className="dim small" style={{ marginLeft: 'auto' }}>
+        <span className="dim small sa-ml-auto">
           {formatEval(Math.abs(move.evalAfter) >= 9000 ? { mate: move.mateAfter ?? 0 } : { cp: move.evalAfter })}
         </span>
       </div>
       {explainMove(move, fmt)}
       {move.bestLine.length > 1 && !['best', 'book', 'brilliant', 'great'].includes(move.cls) && (
-        <div className="tiny dim" style={{ marginTop: 6 }}>
+        <div className="tiny dim sa-mt-6">
           Beste Fortsetzung: {move.bestLine.map(fmt).join(' ')}
         </div>
       )}
     </div>
   ) : review ? (
-    <div className="card col" style={{ padding: 12, gap: 10 }}>
+    <div className="card col sa-card-compact gap-12">
       <div className="counts">
         {SHOWN.filter((c) => wc[c] || bc[c]).map((c) => (
           <Fragment key={c}>
@@ -328,18 +372,18 @@ export default function Review({ id }: { id: string }) {
         ))}
       </div>
       {learnButton}
-      <div className="tiny dim" style={{ textAlign: 'center' }}>
+      <div className="tiny dim sa-text-center">
         {mobile ? 'Mit den Pfeilen unten gehst du Zug für Zug durch die Partie.' : 'Mit ← → gehst du Zug für Zug durch die Partie.'}
       </div>
     </div>
   ) : null;
 
   const moveList = !retry && !mobile && (
-    <div className="card fill" style={{ padding: 8 }}>
+    <div className="card fill sa-card-tight">
       <div className="moves" ref={movesRef}>
         <div className="moves-grid">
           {Array.from({ length: Math.ceil(game.sans.length / 2) }, (_, i) => (
-            <div key={i} style={{ display: 'contents' }}>
+            <div key={i} className="sa-contents">
               <div className="num">{i + 1}.</div>
               {[0, 1].map((k) => {
                 const p = i * 2 + k + 1;
@@ -364,40 +408,41 @@ export default function Review({ id }: { id: string }) {
       {retry && retryItem ? (
         <>
           {(retry.status === 'try' || retry.status === 'wrong') && (
-            <button className="btn wide" onClick={() => setRetry({ ...retry, status: 'shown' })}>
+            <Button className="wide" onClick={() => setRetry({ ...retry, status: 'shown' })}>
               <Icon name="eye" /> Lösung zeigen
-            </button>
+            </Button>
           )}
           {(retry.status === 'right' || retry.status === 'shown') && (
-            <button className="btn btn-primary wide" onClick={nextRetry} autoFocus>
+            <Button variant="primary" className="wide" onClick={nextRetry} autoFocus>
               {retry.i + 1 >= retry.list.length ? 'Fertig' : 'Nächster Fehler'} <Icon name="right" />
-            </button>
+            </Button>
           )}
-          <button className="btn" onClick={() => setRetry(null)}>
+          <Button onClick={() => setRetry(null)}>
             <Icon name="x" /> Beenden
-          </button>
+          </Button>
         </>
       ) : (
         <>
-          <button className="btn" onClick={() => go(0)} disabled={ply === 0} aria-label="Zum Anfang">
+          <Button onClick={() => go(0)} disabled={ply === 0} aria-label="Zum Anfang">
             <Icon name="first" />
-          </button>
-          <button className="btn" onClick={() => go(ply - 1)} disabled={ply === 0} aria-label="Zug zurück">
+          </Button>
+          <Button onClick={() => go(ply - 1)} disabled={ply === 0} aria-label="Zug zurück">
             <Icon name="left" />
-          </button>
-          <button className="btn" onClick={() => go(ply + 1)} disabled={ply >= total} aria-label="Zug vor">
+          </Button>
+          <Button onClick={() => go(ply + 1)} disabled={ply >= total} aria-label="Zug vor">
             <Icon name="right" />
-          </button>
-          <button className="btn" onClick={() => go(total)} disabled={ply >= total} aria-label="Zum Ende">
+          </Button>
+          <Button onClick={() => go(total)} disabled={ply >= total} aria-label="Zum Ende">
             <Icon name="last" />
-          </button>
+          </Button>
         </>
       )}
     </div>
   );
 
   return (
-    <div className="page page-wide">
+    <Page width="wide">
+      <PageHeader title="Partieanalyse" back="/games" />
       <div className="board-layout">
         <div className="board-col">
           <div className="board-row">
@@ -442,7 +487,7 @@ export default function Review({ id }: { id: string }) {
           {controls}
         </div>
       </div>
-    </div>
+    </Page>
   );
 
 }
