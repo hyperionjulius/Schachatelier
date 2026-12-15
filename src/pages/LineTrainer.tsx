@@ -66,6 +66,7 @@ interface LineProgress {
   course: string;
   lineId: string;
   side: 'white' | 'black';
+  requestedSide?: string | null;
   ply: number;
   mistakes: number[];
   done: boolean;
@@ -92,6 +93,7 @@ function readProgress(key: string): LineProgress | null {
       course: v.course,
       lineId: v.lineId,
       side: v.side,
+      requestedSide: v.requestedSide,
       ply: v.ply,
       mistakes: v.mistakes.filter((m): m is number => Number.isInteger(m) && m >= 0),
       done: v.done === true,
@@ -117,10 +119,12 @@ interface RestoredSession {
 }
 
 /** Baut die Queue und setzt einen gespeicherten Linien-Stand wieder ein, sofern er noch passt. */
-function restoreSession(courseId: string, lineId: string | null, mode: string): RestoredSession {
+function restoreSession(courseId: string, lineId: string | null, mode: string, side: string | null): RestoredSession {
   const queue = buildQueue(courseId, lineId, mode);
   const saved = readProgress(progressKey(courseId, lineId, mode));
-  if (!saved) return { queue, qi: 0, progress: null };
+  // Ein Seitenwechsel innerhalb der Runde darf beim Neuladen die Variante nicht zurücksetzen.
+  const changedSide = (side === 'white' || side === 'black') && side !== (saved?.requestedSide ?? saved?.side);
+  if (!saved || (saved.done && !lineId) || changedSide) return { queue, qi: 0, progress: null };
   let idx = queue.findIndex((q) => q.course.id === saved.course && q.line.id === saved.lineId);
   let nextQueue = queue;
   if (idx < 0) {
@@ -147,13 +151,13 @@ export default function LineTrainer() {
   const mode = (query.get('mode') ?? 'review') as 'learn' | 'review';
   const notation = useStore((s) => s.settings.notation);
 
+  const sideParam = query.get('side');
   const storageKey = progressKey(courseId, lineId, mode);
-  const [restored] = useState(() => restoreSession(courseId, lineId, mode));
+  const [restored] = useState(() => restoreSession(courseId, lineId, mode, sideParam));
   const [queue, setQueue] = useState<QueueItem[]>(restored.queue);
   const [qi, setQi] = useState(restored.qi);
   const item = queue[qi];
   const parsed = useMemo(() => (item ? parseCoursePgn(item.line.pgn) : null), [item]);
-  const sideParam = query.get('side');
   const [side, setSide] = useState<'white' | 'black'>(() =>
     restored.progress
       ? restored.progress.side
@@ -221,9 +225,9 @@ export default function LineTrainer() {
     const pristine = ply === 0 && mistakes.length === 0 && !done;
     writeProgress(
       storageKey,
-      pristine ? null : { course: item.course.id, lineId: item.line.id, side, ply, mistakes, done },
+      pristine ? null : { course: item.course.id, lineId: item.line.id, side, requestedSide: sideParam, ply, mistakes, done },
     );
-  }, [storageKey, item, side, ply, mistakes, done]);
+  }, [storageKey, item, side, sideParam, ply, mistakes, done]);
 
   // Linie abgeschlossen
   useEffect(() => {
@@ -302,6 +306,15 @@ export default function LineTrainer() {
 
   const handleFlipSide = (nextSide: 'white' | 'black') => {
     if (nextSide === side) return;
+    // Nur einen Direktlink ersetzen. Eine neue Route würde die laufende Runde neu mischen.
+    if (sideParam && lineId && item) {
+      const params = new URLSearchParams(query);
+      params.set('side', nextSide);
+      params.set('line', item.line.id);
+      writeProgress(storageKey, null);
+      navigate(`/openings-train?${params}`, { replace: true });
+      return;
+    }
     setSide(nextSide);
     resetLineState();
   };

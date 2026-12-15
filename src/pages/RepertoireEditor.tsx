@@ -219,7 +219,7 @@ export default function RepertoireEditor({ id }: { id: string }) {
                 <Button size="sm" icon="undo" onClick={() => setMoves((ms) => ms.slice(0, -1))} disabled={!moves.length}>
                   Zurück
                 </Button>
-                <Button variant="ghost" size="sm" onClick={() => setEditing(null)}>
+                <Button variant="ghost" size="sm" onClick={() => { setEditing(null); setMoves([]); }}>
                   Abbrechen
                 </Button>
                 <Button variant="primary" size="sm" icon="check" className="grow" onClick={saveLine} disabled={!moves.length}>

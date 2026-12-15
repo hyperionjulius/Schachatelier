@@ -263,7 +263,7 @@ export default function Game({ botId }: { botId: string }) {
     const started = Date.now();
     const hist = game.current.history();
     void chooseBotMove(fen, hist, bot, courseLines ?? undefined, startFen !== START_FEN).then((uci) => {
-      const minDelay = bot.elo >= 3000 ? 200 : 350 + Math.random() * 650;
+      const minDelay = bot.elo >= 3000 ? 120 : 140 + Math.random() * 160;
       const wait = Math.max(0, minDelay - (Date.now() - started));
       setTimeout(() => {
         if (seq.current !== mySeq || saved.current || !uci) {
@@ -285,15 +285,15 @@ export default function Game({ botId }: { botId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, over, coach?.blocking]);
 
-  // Hintergrundanalyse für Tipps, Warnungen und Remisangebote
+  // Hintergrundanalyse für Tipps, Warnungen und Remisangebote (pausiert, solange der Bot zieht, damit WASM nicht konkurriert)
   useEffect(() => {
-    if (over) return;
+    if (over || turn === botColor) return;
     let alive = true;
-    void evalFen(fen, 12).then((e) => alive && setCurrentEval(e));
+    void evalFen(fen, 10).then((e) => alive && setCurrentEval(e));
     return () => {
       alive = false;
     };
-  }, [fen, over, evalFen]);
+  }, [fen, over, turn, botColor, evalFen]);
 
   useEffect(() => {
     void identifyOpening(fens).then((o) => o && setOpening(o.name));

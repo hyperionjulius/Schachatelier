@@ -199,11 +199,11 @@ export async function chooseBotMove(fen: string, history: string[], bot: Bot, ex
   const engine = getEngine('bot');
   const elo = bot.elo;
   if (elo >= 3000) {
-    const r = await engine.search(fen, { movetime: 1200 });
+    const r = await engine.search(fen, { movetime: 750 });
     return r.bestmove || moveToUci(legal[0]);
   }
   if (elo >= 1500) {
-    const r = await engine.search(fen, { elo, movetime: elo > 2400 ? 900 : 600 });
+    const r = await engine.search(fen, { elo, movetime: elo > 2400 ? 600 : 350 });
     return r.bestmove || moveToUci(legal[0]);
   }
 
@@ -215,8 +215,7 @@ export async function chooseBotMove(fen: string, history: string[], bot: Bot, ex
     const pool = captures.length && Math.random() < 0.5 ? captures : legal;
     return moveToUci(rnd(pool));
   }
-  const depth = Math.max(1, Math.min(10, Math.round(1 + elo / 180)));
-  const r = await engine.search(fen, { depth, multipv: Math.min(6, legal.length) });
+  const r = await engine.search(fen, { movetime: 280, multipv: Math.min(4, legal.length) });
   if (!r.lines.length) return r.bestmove || moveToUci(legal[0]);
   const white = chess.turn() === 'w';
   const scored = r.lines.filter((l) => l.pv.length).map((l: EngineLine) => ({ uci: l.pv[0], cp: (white ? 1 : -1) * lineToCp(l) }));

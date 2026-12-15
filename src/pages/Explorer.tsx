@@ -71,6 +71,7 @@ export default function Explorer() {
     if (source !== 'masters') return;
     let alive = true;
     const ctrl = new AbortController();
+    setMasters(null);
     setMastersLoading(true);
     setMastersErr(null);
     fetch(`/api/lichess/explore?fen=${encodeURIComponent(fen)}&db=masters`, { signal: ctrl.signal })
@@ -111,7 +112,7 @@ export default function Explorer() {
 
   const results = useMemo<OpeningEntry[]>(() => {
     if (!data || search.trim().length < 2) return [];
-    const q = search.toLowerCase();
+    const q = search.trim().toLowerCase();
     return data.list.filter((e) => e.name.toLowerCase().includes(q) || e.en.toLowerCase().includes(q) || e.eco.toLowerCase() === q).slice(0, 30);
   }, [data, search]);
 
