@@ -2031,3 +2031,114 @@ cg-board square.target-sq { box-shadow: inset 0 0 0 4px var(--sa-board-target); 
   40%, 80% { transform: translateX(5px); }
 }
 .confetti { position: fixed; inset: 0; pointer-events: none; z-index: var(--z-toast); }
+
+
+/* ---------- Schachatelier: Obere Navigationsleiste (Desktop >= 1024px) ---------- */
+.sa-topbar {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .app-shell.sa-top-shell {
+    display: flex;
+    flex-direction: column;
+    grid-template-columns: none;
+    padding-left: 0;
+  }
+
+  .app-shell.sa-top-shell > .app-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-left: 0;
+    padding-left: 0;
+    padding-bottom: var(--space-16);
+  }
+
+  .sa-topbar {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-sticky, 30);
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: var(--space-16);
+    height: 52px;
+    padding: 0 var(--space-16);
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    border-bottom: 1px solid var(--border);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+  }
+
+  .sa-topbar-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--text);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .sa-topnav {
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    gap: 4px;
+    height: 52px;
+    min-width: 0;
+  }
+
+  .sa-topnav-link {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 12px;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--muted);
+    text-decoration: none;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 0.14s ease;
+  }
+
+  .sa-topnav-link:hover {
+    color: var(--text);
+  }
+
+  .sa-topnav-link[aria-current='page'] {
+    color: var(--text);
+    font-weight: 650;
+  }
+
+  .sa-topnav-link[aria-current='page']::after {
+    content: '';
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 0;
+    height: 2px;
+    border-radius: 2px 2px 0 0;
+    background: var(--accent);
+  }
+
+  .sa-topbar-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .sa-topbar-status {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+  }
+}

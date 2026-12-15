@@ -242,22 +242,11 @@ describe('SelfChess Rauchtest', () => {
     });
   });
 
-  it('Seitenleiste und Studio-Panels lassen sich einklappen und mobil gibt es eine feste Aktionsleiste', async () => {
+  it('Top-Leiste und Studio-Panels lassen sich bedienen und mobil gibt es eine feste Aktionsleiste', async () => {
     const el = await visit('/puzzles/train');
     const shell = el.querySelector('.app-shell');
     expect(shell).not.toBeNull();
-    const collapseSidebarBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Seitenleiste einklappen"]');
-    expect(collapseSidebarBtn).not.toBeNull();
-    await act(async () => {
-      collapseSidebarBtn!.click();
-    });
-    expect(shell!.hasAttribute('data-sidebar-collapsed')).toBe(true);
-    const reopenSidebarBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Seitenleiste einblenden"]');
-    expect(reopenSidebarBtn).not.toBeNull();
-    await act(async () => {
-      reopenSidebarBtn!.click();
-    });
-    expect(shell!.hasAttribute('data-sidebar-collapsed')).toBe(false);
+    expect(el.querySelector('.sa-topbar')).not.toBeNull();
 
     const desk = el.querySelector('.desk');
     expect(desk).not.toBeNull();

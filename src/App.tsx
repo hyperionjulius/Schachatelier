@@ -1,24 +1,28 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  AppShell,
   Button,
   Dialog,
   EmptyState,
+  Icon,
+  IconButton,
+  Menu,
   Page,
   ToastRegion,
   back,
+  linkProps,
   navigate,
   toast,
   useRoute,
+  type MenuEntry,
 } from './design/react/index.ts';
 import { appearanceStore } from './app/appearance.ts';
-import { FOOTER_NAV, MAIN_NAV, MOBILE_TABS, SIDEBAR_GROUPS } from './app/navigation.ts';
+import { MOBILE_TABS, SIDEBAR_GROUPS } from './app/navigation.ts';
 import { KEEP_ALIVE_ROUTES, resolveRoute, routeTitle } from './app/routes.tsx';
 import GameSetupModal from './components/GameSetupModal';
 import { applyBoardAppearance } from './lib/appearance';
 import { playSound } from './lib/sound';
 import { useEngineStatus } from './lib/engine';
-import { toggleZenLayout, useBoardLayout, useIsTabletDesktop } from './lib/useBoardLayout';
+import { toggleZenLayout } from './lib/useBoardLayout';
 import {
   onLichessEvent,
   startLichess,
@@ -106,8 +110,6 @@ export default function App() {
   const pieceSet = useStore((s) => s.settings.pieceSet);
   const engineStatus = useEngineStatus();
   const fairPlayLock = useLichess((s) => s.live.lock);
-  const { sidebarPref, setSidebarCollapsed } = useBoardLayout();
-  const isTabletDesktop = useIsTabletDesktop();
   const [setupOpen, setSetupOpen] = useState(false);
   const [incoming, setIncoming] = useState<ChallengeInfo | null>(null);
 
@@ -291,36 +293,107 @@ export default function App() {
         : 'Stockfish 19 bereit';
 
   const isFocus = Boolean(resolved?.route.focus);
-  // Auf iPad-Querformat (1024–1359 px) startet die Seitenleiste bei Fokus-Brettseiten eingeklappt,
-  // sofern der Nutzer sie nicht ausdrücklich aufgeklappt hat.
-  const sidebarCollapsed = sidebarPref === null ? isFocus && isTabletDesktop : sidebarPref === 'collapsed';
   const notFound = !resolved && !locked;
+
+  const TOP_TABS = [
+    { to: '/play', label: 'Spielen', match: (p: string) => p === '/play' || p.startsWith('/play/') || p === '/local' },
+    { to: '/openings', label: 'Eröffnungen', match: (p: string) => p.startsWith('/openings') || p.startsWith('/repertoire') || p === '/explorer' },
+    { to: '/puzzles', label: 'Training', match: (p: string) => p.startsWith('/puzzles') || p.startsWith('/endgames') || p === '/storm' || p === '/mistakes' || p === '/coordinates' || p === '/blindfold' },
+    { to: '/analysis', label: 'Analyse', match: (p: string) => p === '/analysis' || p.startsWith('/review/') },
+    { to: '/lichess', label: 'Lichess', match: (p: string) => p.startsWith('/lichess') },
+  ] as const;
+
+  const moreEntries: MenuEntry[] = useMemo(() => {
+    const out: MenuEntry[] = [];
+    const topPaths = new Set(['/analysis', '/lichess']);
+    for (const group of SIDEBAR_GROUPS) {
+      const items = group.items.filter((i) => !topPaths.has(i.to));
+      if (!items.length) continue;
+      if (out.length) out.push({ type: 'sep' });
+      out.push({ type: 'label', label: group.label });
+      for (const item of items) {
+        out.push({
+          type: 'item',
+          label: item.label,
+          icon: item.icon,
+          onSelect: () => navigate(item.to),
+        });
+      }
+    }
+    return out;
+  }, []);
+
+  const toggleSettings = () => {
+    if (isSettings) {
+      if (preserved?.url) navigate(preserved.url);
+      else back('/');
+    } else {
+      navigate('/einstellungen');
+    }
+  };
 
   return (
     <>
-      <AppShell
-        brand={{ name: 'Schachatelier', logo: <BrandLogo /> }}
-        path={path}
-        nav={MAIN_NAV}
-        tabs={MOBILE_TABS}
-        sidebarAction={
-          <Button variant="primary" icon="plus" onClick={() => setSetupOpen(true)}>
-            Neue Partie
-          </Button>
-        }
-        sidebarGroups={SIDEBAR_GROUPS}
-        footer={FOOTER_NAV}
-        status={
-          <>
-            <span className={statusDotClass} aria-hidden="true" />
-            <span>{statusText}</span>
-          </>
-        }
-        focus={isFocus}
-        sidebarCollapsible
-        sidebarCollapsed={sidebarCollapsed}
-        onSidebarCollapsedChange={setSidebarCollapsed}
-      >
+      <div className="app-shell sa-top-shell" data-focus={isFocus ? '' : undefined}>
+        <header className="sa-topbar">
+          <a className="sa-topbar-brand" {...linkProps('/')}>
+            <span className="app-brand-logo" aria-hidden="true">
+              <BrandLogo />
+            </span>
+            <span>Schachatelier</span>
+          </a>
+
+          <nav className="sa-topnav" aria-label="Hauptnavigation">
+            {TOP_TABS.map((item) => {
+              const active = item.match(path);
+              return (
+                <a
+                  key={item.to}
+                  className="sa-topnav-link"
+                  aria-current={active ? 'page' : undefined}
+                  {...linkProps(item.to)}
+                >
+                  {item.label}
+                </a>
+              );
+            })}
+            <Menu
+              label="Weitere Bereiche"
+              items={moreEntries}
+              trigger={(props) => (
+                <button type="button" className="sa-topnav-link sa-topnav-more" {...props}>
+                  Mehr
+                  <Icon name="down" size={14} />
+                </button>
+              )}
+            />
+          </nav>
+
+          <div className="sa-topbar-actions">
+            <span className="sa-topbar-status" title={statusText} aria-label={statusText}>
+              <span className={statusDotClass} aria-hidden="true" />
+            </span>
+            <Button variant="primary" size="sm" icon="plus" onClick={() => setSetupOpen(true)}>
+              Neu
+            </Button>
+            <IconButton
+              icon="user"
+              size="sm"
+              label="Profil"
+              aria-current={path === '/profile' ? 'page' : undefined}
+              onClick={() => navigate('/profile')}
+            />
+            <IconButton
+              icon="settings"
+              size="sm"
+              label={isSettings ? 'Einstellungen schließen' : 'Einstellungen'}
+              aria-pressed={isSettings}
+              onClick={toggleSettings}
+            />
+          </div>
+        </header>
+
+        <main className="app-main">
         {KEEP_ALIVE_ROUTES.map((r) =>
           mounted.has(r.path) || r.path === path ? (
             <div
@@ -368,7 +441,25 @@ export default function App() {
             />
           </Page>
         ) : null}
-      </AppShell>
+        </main>
+
+        <nav className="app-tabbar" aria-label="Hauptnavigation">
+          {MOBILE_TABS.map((item) => {
+            const active = item.match ? item.match(path) : item.to === '/' ? path === '/' : path === item.to || path.startsWith(`${item.to}/`);
+            return (
+              <a
+                key={item.to}
+                className="app-tab"
+                aria-current={active ? 'page' : undefined}
+                {...linkProps(item.to)}
+              >
+                <Icon name={item.icon} size={22} />
+                <span className="app-tab-label">{item.label}</span>
+              </a>
+            );
+          })}
+        </nav>
+      </div>
 
       {setupOpen ? <GameSetupModal open={setupOpen} onClose={() => setSetupOpen(false)} /> : null}
 
