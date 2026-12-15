@@ -172,4 +172,68 @@ describe('Geräte-Sync', () => {
     await d.sync.startSync();
     expect(d.sync.useSync.getState().available).toBe(false);
   });
+
+  it('ausgeblendete Partie wandert in unterbrochene Partien, kommt beim Sync nicht zurück und endgültiges Löschen bleibt bestehen', async () => {
+    const pc = await device({});
+    const g = {
+      id: 'gpaused1',
+      botId: 'lina',
+      botElo: 950,
+      userColor: 'white' as const,
+      tc: 'none',
+      assist: true,
+      startFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      sans: ['e4', 'e5'],
+      updatedAt: Date.now(),
+    };
+    pc.store.useStore.getState().setActiveGame(g);
+    await pc.sync.startSync();
+    await pc.sync.syncNow();
+    const pcStorage = pc.snapshot();
+
+    // Handy blendet die Partie über × aus
+    const phone = await device({});
+    await phone.sync.startSync();
+    expect(phone.store.useStore.getState().activeGame?.id).toBe('gpaused1');
+    await tick();
+    phone.store.useStore.getState().dismissActiveGame();
+    expect(phone.store.useStore.getState().activeGame).toBeNull();
+    expect(phone.store.useStore.getState().pausedGames.map((p) => p.id)).toContain('gpaused1');
+    await phone.sync.syncNow();
+
+    // PC synchronisiert: Banner bleibt weg, Partie ist unter pausierten Partien
+    const pc2 = await device(pcStorage);
+    await pc2.sync.startSync();
+    expect(pc2.store.useStore.getState().activeGame).toBeNull();
+    expect(pc2.store.useStore.getState().pausedGames.map((p) => p.id)).toContain('gpaused1');
+
+    // Endgültiges Löschen unter „Meine Partien“ entfernt sie dauerhaft
+    await tick();
+    pc2.store.useStore.getState().deletePausedGame('gpaused1');
+    expect(pc2.store.useStore.getState().pausedGames.map((p) => p.id)).not.toContain('gpaused1');
+    await pc2.sync.syncNow();
+
+    await phone.sync.syncNow();
+    expect(phone.store.useStore.getState().activeGame).toBeNull();
+    expect(phone.store.useStore.getState().pausedGames.map((p) => p.id)).not.toContain('gpaused1');
+  });
+
+  it('Eröffnungs-Schnellzugriff merkt Kurse vor und entfernt sie per × dauerhaft über Sync', async () => {
+    const pc = await device({});
+    pc.store.useStore.getState().markCourseLearning('italienisch');
+    expect(pc.store.useStore.getState().learningCourseIds).toContain('italienisch');
+    await pc.sync.startSync();
+    await pc.sync.syncNow();
+
+    const phone = await device({});
+    await phone.sync.startSync();
+    expect(phone.store.useStore.getState().learningCourseIds).toContain('italienisch');
+    await tick();
+    phone.store.useStore.getState().dismissLearningCourse('italienisch');
+    expect(phone.store.useStore.getState().dismissedLearningCourseIds).toContain('italienisch');
+    await phone.sync.syncNow();
+
+    await pc.sync.syncNow();
+    expect(pc.store.useStore.getState().dismissedLearningCourseIds).toContain('italienisch');
+  });
 });

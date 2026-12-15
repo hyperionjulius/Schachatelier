@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Icon, Page, PageHeader, Seg, navigate } from '../design/react/index.ts';
+import { Button, Icon, IconButton, Page, PageHeader, Seg, navigate } from '../design/react/index.ts';
 import { LEVELS } from '../data/courses';
 import { allCourses } from '../lib/openings';
 import { lineKey, useStore } from '../lib/store';
@@ -87,26 +87,25 @@ function CourseRow({ c, recommended }: { c: Course; recommended?: boolean }) {
       </div>
 
       <div className="list-body sa-course-body">
-        <div className="cluster">
-          <span className="sa-semibold">{c.name}</span>
-          {c.eco ? <span className="text-xs muted num">{c.eco}</span> : null}
-          <span className="badge">{c.side === 'white' ? 'Weiß' : 'Schwarz'}</span>
-          {!c.custom ? <span className={`badge ${LEVEL_BADGE[LEVELS[c.level].color] ?? ''}`}>{LEVELS[c.level].name}</span> : null}
-          {c.custom ? <span className="badge is-warning">Eigenes</span> : null}
-          {recommended ? <span className="badge is-accent">Empfohlen</span> : null}
+        <div className="sa-course-title-row">
+          <span className="sa-semibold sa-ellipsis">{c.name}</span>
+          <span className="sa-side-chip" title={c.side === 'white' ? 'Weiß' : 'Schwarz'}>
+            {c.side === 'white' ? '♔' : '♚'}
+          </span>
+          {c.eco ? <span className="text-xs muted num sa-course-eco">{c.eco}</span> : null}
+          {!c.custom ? <span className={`badge sa-course-desk-only ${LEVEL_BADGE[LEVELS[c.level].color] ?? ''}`}>{LEVELS[c.level].name}</span> : null}
+          {c.custom ? <span className="badge is-warning sa-course-desk-only">Eigenes</span> : null}
+          {recommended ? <span className="badge is-accent sa-course-desk-only">Empfohlen</span> : null}
         </div>
-        <div className="list-meta">{c.tagline}</div>
-      </div>
-
-      <div className="sa-course-progress">
-        <div className="spread text-xs">
-          <span className="muted num">
+        <div className="list-meta sa-course-tagline">{c.tagline}</div>
+        <div className="sa-course-progress">
+          <div className="progress sa-course-bar">
+            <span style={{ width: `${pct}%`, background: c.color }} />
+          </div>
+          <span className="text-xs muted num sa-shrink-0">
             {p.learned}/{p.total}
           </span>
-          {p.due > 0 ? <span className="badge is-warning">{p.due} fällig</span> : null}
-        </div>
-        <div className="progress">
-          <span style={{ width: `${pct}%`, background: c.color }} />
+          {p.due > 0 ? <span className="badge is-warning sa-shrink-0">{p.due} fällig</span> : null}
         </div>
       </div>
 
@@ -115,6 +114,7 @@ function CourseRow({ c, recommended }: { c: Course; recommended?: boolean }) {
           size="sm"
           variant={hasUnlearned && !p.due ? 'primary' : 'secondary'}
           disabled={!hasUnlearned}
+          className={p.due > 0 ? 'sa-course-desk-only' : ''}
           onClick={() => navigate(`/openings-train?course=${c.id}&mode=learn`)}
         >
           Lernen
@@ -123,11 +123,12 @@ function CourseRow({ c, recommended }: { c: Course; recommended?: boolean }) {
           size="sm"
           variant={p.due > 0 ? 'primary' : 'secondary'}
           disabled={!hasLearned}
+          className={p.due > 0 || !hasUnlearned ? '' : 'sa-course-desk-only'}
           onClick={() => navigate(`/openings-train?course=${c.id}&mode=review`)}
         >
           Abruf
         </Button>
-        <Button variant="ghost" size="sm" onClick={() => navigate(`/openings/${c.id}`)}>
+        <Button variant="ghost" size="sm" className="sa-course-desk-only" onClick={() => navigate(`/openings/${c.id}`)}>
           Details
         </Button>
       </div>
@@ -138,6 +139,8 @@ function CourseRow({ c, recommended }: { c: Course; recommended?: boolean }) {
 export default function Openings() {
   const rating = useStore((s) => s.puzzleRating.r);
   const lines = useStore((s) => s.lines);
+  const learningCourseIds = useStore((s) => s.learningCourseIds);
+  const dismissedLearningCourseIds = useStore((s) => s.dismissedLearningCourseIds);
   useStore((s) => s.customCourses);
   const [side, setSide] = useState<'all' | 'white' | 'black'>('all');
 
@@ -145,6 +148,15 @@ export default function Openings() {
   const rec = recommendedLevel(rating);
   const builtin = courses.filter((c) => !c.custom && (side === 'all' || c.side === side));
   const custom = courses.filter((c) => c.custom && (side === 'all' || c.side === side));
+  const activeLearning = courses
+    .map((c) => ({ c, p: courseProgress(c, lines) }))
+    .filter(
+      ({ c, p }) =>
+        p.total > 0 &&
+        p.learned < p.total &&
+        (p.learned > 0 || learningCourseIds.includes(c.id)) &&
+        !dismissedLearningCourseIds.includes(c.id),
+    );
   const recommendedIds = new Set(
     courses
       .filter((c) => !c.custom && (c.level === rec || c.level === rec + 1) && courseProgress(c, lines).learned < c.lines.length)
@@ -158,7 +170,7 @@ export default function Openings() {
     <Page>
       <PageHeader
         title="Eröffnungen"
-        subtitle={`${totalLearned} Linien gelernt · ${totalDue ? `${totalDue} fällig` : 'Alles aktuell'} · Empfohlen: ${LEVELS[rec].name} (${LEVELS[rec].range})`}
+        subtitle={`${totalLearned} Linien gelernt · ${totalDue ? `${totalDue} fällig` : 'Alles aktuell'} · Empfohlen: ${LEVELS[rec].name}`}
         actions={
           <Button
             variant={totalDue > 0 ? 'primary' : 'secondary'}
@@ -171,6 +183,63 @@ export default function Openings() {
           </Button>
         }
       />
+
+      {activeLearning.length > 0 && (
+        <section className="sa-mb-16" aria-label="Aktuell im Training">
+          <div className="section-head sa-mb-6">
+            <span className="eyebrow">Aktuell im Training</span>
+            <span className="text-xs muted">{activeLearning.length} aktiv</span>
+          </div>
+          <div className="list is-boxed sa-learning-list">
+            {activeLearning.map(({ c, p }) => {
+              const pct = (p.learned / Math.max(1, p.total)) * 100;
+              return (
+                <div
+                  key={c.id}
+                  role="button"
+                  tabIndex={0}
+                  className="list-row sa-learning-row"
+                  onClick={() => navigate(`/openings-train?course=${c.id}&mode=learn`)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      navigate(`/openings-train?course=${c.id}&mode=learn`);
+                    }
+                  }}
+                >
+                  <span className="sa-learning-dot" style={{ background: c.color }} aria-hidden="true" />
+                  <div className="grow sa-min-0">
+                    <div className="sa-learning-head">
+                      <span className="sa-semibold sa-ellipsis">{c.name}</span>
+                      <span className="text-xs muted num sa-shrink-0">
+                        {p.learned}/{p.total}
+                      </span>
+                    </div>
+                    <div className="progress sa-learning-bar">
+                      <span style={{ width: `${pct}%`, background: c.color }} />
+                    </div>
+                  </div>
+                  <div className="row gap-4 sa-shrink-0" onClick={(e) => e.stopPropagation()}>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={() => navigate(`/openings-train?course=${c.id}&mode=learn`)}
+                    >
+                      Weiter
+                    </Button>
+                    <IconButton
+                      icon="x"
+                      size="sm"
+                      label={`${c.name} aus Schnellzugriff entfernen`}
+                      onClick={() => useStore.getState().dismissLearningCourse(c.id)}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <div className="cluster sa-mb-16">
         <Seg

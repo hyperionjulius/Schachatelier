@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Icon, Page, PageHeader, navigate, type IconName } from '../design/react/index.ts';
+import { Button, Icon, IconButton, Page, PageHeader, back, navigate, type IconName } from '../design/react/index.ts';
 import Board from '../components/Board';
 import { usePuzzle } from '../components/usePuzzle';
 import { pickPuzzle, loadBand } from '../lib/puzzles';
 import { useStore } from '../lib/store';
+import { useBoardLayout } from '../lib/useBoardLayout';
 import type { Puzzle } from '../lib/types';
 import { LEVELS, startLevel } from '../lib/path';
 import { COURSES, LEVELS as COURSE_LEVELS } from '../data/courses';
@@ -20,6 +21,7 @@ const TEST_LEN = 10;
 
 export default function Onboarding() {
   const profile = useStore((s) => s.profile);
+  const { panelCollapsed, togglePanel } = useBoardLayout();
   const [step, setStep] = useState(0);
   const [name, setName] = useState(profile.name);
   const [self, setSelf] = useState<(typeof SELF)[number] | null>(null);
@@ -148,12 +150,49 @@ export default function Onboarding() {
 
   if (step === 2) {
     return (
-      <Page width="wide">
-        <PageHeader title="Einstufungstest" back="/" />
-        <div className="board-layout">
+      <Page width="wide" className="sa-board-page">
+        <header className="sa-mobile-topbar">
+          <IconButton icon="left" size="sm" label="Zurück" onClick={() => back('/')} />
+          <div className="sa-mobile-top-main">
+            <span aria-hidden className={`sa-turn-dot ${pz.userColor === 'white' ? 'is-white' : 'is-black'}`} />
+            <span className="sa-mobile-top-title sa-tnum">
+              {Math.min(count + 1, TEST_LEN)}/{TEST_LEN}
+            </span>
+            {lastResult !== null && (
+              <span className={`badge ${lastResult ? 'is-success' : 'is-danger'}`}>
+                {lastResult ? 'Richtig' : 'Falsch'}
+              </span>
+            )}
+          </div>
+        </header>
+
+        <PageHeader
+          title="Einstufungstest"
+          back="/"
+          actions={
+            <IconButton
+              icon="panelRight"
+              size="sm"
+              label={panelCollapsed ? 'Status-Leiste einblenden' : 'Status-Leiste einklappen'}
+              active={!panelCollapsed}
+              onClick={togglePanel}
+            />
+          }
+        />
+
+        <div className="board-layout" data-panel-collapsed={panelCollapsed ? '' : undefined}>
           <div className="board-col">
-            <div className="board-size no-eval">
-              <Board fen={pz.fen} orientation={pz.userColor} movable={pz.movable} lastMove={pz.lastMove} check={pz.check} onMove={pz.onMove} />
+            <div className="only-mobile sa-full-width">
+              <div className="progress">
+                <span style={{ width: `${(count / TEST_LEN) * 100}%` }} />
+              </div>
+            </div>
+            <div className="sa-board-fit">
+              <div className="board-row">
+                <div className="board-size no-eval">
+                  <Board fen={pz.fen} orientation={pz.userColor} movable={pz.movable} lastMove={pz.lastMove} check={pz.check} onMove={pz.onMove} />
+                </div>
+              </div>
             </div>
           </div>
           <div className="side-panel">

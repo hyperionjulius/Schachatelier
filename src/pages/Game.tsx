@@ -7,8 +7,8 @@ import { Captured, EvalBar } from '../components/ui';
 import MoveFeedbackCard from '../components/MoveFeedbackCard';
 import TutorDrawer from '../components/TutorDrawer';
 import { Avatar } from './Play';
-import { Button, Dialog, Icon, IconButton, PageHeader, Spinner, navigate, useRoute } from '../design/react/index.ts';
-import { botById, chooseBotMove, say } from '../lib/bots';
+import { Button, Dialog, Icon, IconButton, Spinner, back, navigate, useRoute } from '../design/react/index.ts';
+import { botById, chooseBotMove, say, type Bot } from '../lib/bots';
 import { formatEval, getEngine, lineToCp, winPercent, type EngineLine } from '../lib/engine';
 import { classifyMoveFeedback, type MoveFeedbackData } from '../lib/moveFeedback';
 import { uciLineToSan } from '../lib/chess';
@@ -18,19 +18,8 @@ import { useStore } from '../lib/store';
 import { formatSan, gameOverReason, opposite, parseUci, START_FEN, turnColor, type Color } from '../lib/chess';
 import { moveSound, playSound } from '../lib/sound';
 import { checkAchievements } from '../lib/achievements';
+import { useBoardLayout, useBoardShortcuts, useIsWideStudio } from '../lib/useBoardLayout';
 import type { GameRecord } from '../lib/types';
-
-type DeskFocus = 'balanced' | 'chat' | 'moves';
-
-function readDeskFocus(): DeskFocus {
-  try {
-    const v = localStorage.getItem('atelier-desk-focus');
-    if (v === 'balanced' || v === 'chat' || v === 'moves') return v;
-  } catch {
-    // ignore storage errors
-  }
-  return 'balanced';
-}
 
 interface Eval {
   cp: number;
@@ -70,12 +59,17 @@ export function parseTc(tc: string): { base: number; inc: number } | null {
 }
 
 /** Link zu einer Bot-Partie mit sauber kodierten Parametern */
-export function gameLink(botId: string, o: { color: string; tc: string; assist: boolean; course?: string | null; fen?: string; resume?: boolean }) {
+export function gameLink(
+  botId: string,
+  o: { color: string; tc: string; assist: boolean; course?: string | null; fen?: string; resume?: boolean; resumeId?: string },
+) {
   const q = new URLSearchParams({ color: o.color, tc: o.tc, assist: o.assist ? '1' : '0' });
   if (o.course) q.set('course', o.course);
   if (o.fen) q.set('fen', o.fen);
-  if (o.resume) q.set('resume', '1');
-  else q.set('r', Date.now().toString(36));
+  if (o.resume) {
+    q.set('resume', '1');
+    if (o.resumeId) q.set('resumeId', o.resumeId);
+  } else q.set('r', Date.now().toString(36));
   return `/play/${botId}?${q.toString()}`;
 }
 
@@ -85,6 +79,53 @@ function fmtClock(ms: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+function GamePlayerStrip({
+  color,
+  isBot,
+  bot,
+  playerName,
+  playerElo,
+  thinking,
+  boardFen,
+  clockMs,
+  clockActive,
+  clockLow,
+}: {
+  color: Color;
+  isBot: boolean;
+  bot: Bot;
+  playerName: string;
+  playerElo: number;
+  thinking: boolean;
+  boardFen: string;
+  clockMs: number | null;
+  clockActive: boolean;
+  clockLow: boolean;
+}) {
+  return (
+    <div className="player-strip">
+      {isBot ? (
+        <Avatar bot={bot} />
+      ) : (
+        <div className="avatar sa-avatar-neutral">
+          <Icon name="user" size={16} />
+        </div>
+      )}
+      <div className="grow sa-min-0">
+        <div className="row gap-6">
+          <span className="name sa-ellipsis">{isBot ? bot.name : playerName}</span>
+          <span className="sub sa-tnum">({isBot ? bot.elo : playerElo})</span>
+          {isBot && thinking && <Spinner size="sm" />}
+        </div>
+        <Captured fen={boardFen} color={color} />
+      </div>
+      {clockMs !== null && (
+        <div className={`clock ${clockActive ? 'active' : ''} ${clockLow ? 'low' : ''}`}>{fmtClock(clockMs)}</div>
+      )}
+    </div>
+  );
+}
+
 export default function Game({ botId }: { botId: string }) {
   const { query } = useRoute();
   const courseId = query.get('course');
@@ -92,10 +133,22 @@ export default function Game({ botId }: { botId: string }) {
   const tc = (query.get('tc') ?? 'none').replace(' ', '+');
   const assist = query.get('assist') === '1' || !!course;
   const notation = useStore((s) => s.settings.notation);
-  // Unterbrochene Partie fortsetzen
+  const profileName = useStore((s) => s.profile.name || 'Du');
+  const playElo = useStore((s) => Math.round(s.playElo.r));
+  const wideStudio = useIsWideStudio();
+  const { deskFocus, setDeskFocus, tutorCollapsed, toggleTutor, panelCollapsed, togglePanel, zenActive, toggleZen } = useBoardLayout();
+
+  // Unterbrochene Partie fortsetzen (aktiv oder aus „Meine Partien“)
   const [resume] = useState(() => {
-    const a = useStore.getState().activeGame;
-    return query.get('resume') === '1' && a && a.botId === botId ? a : null;
+    if (query.get('resume') !== '1') return null;
+    const st = useStore.getState();
+    const rid = query.get('resumeId');
+    if (rid) {
+      if (st.activeGame?.id === rid) return st.activeGame;
+      return st.pausedGames.find((g) => g.id === rid) ?? null;
+    }
+    const a = st.activeGame;
+    return a && a.botId === botId ? a : null;
   });
   const [bot] = useState(() => botById(botId, resume?.botElo ?? useStore.getState().playElo.r));
   // Optional: Partie ab einer beliebigen Stellung (aus Analyse oder Aufgaben)
@@ -144,18 +197,11 @@ export default function Game({ botId }: { botId: string }) {
   const [feedbackLoading, setFeedbackLoading] = useState(false);
   const [deeperLoading, setDeeperLoading] = useState(false);
   const [tutorOpen, setTutorOpen] = useState(false);
+  const [movesSheetOpen, setMovesSheetOpen] = useState(false);
+  const [feedbackSheetOpen, setFeedbackSheetOpen] = useState(false);
   const [tutorPrompt, setTutorPrompt] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [drill, setDrill] = useState<DrillState | null>(null);
-  const [deskFocus, setDeskFocus] = useState<DeskFocus>(readDeskFocus);
-  const setFocus = (v: DeskFocus) => {
-    setDeskFocus(v);
-    try {
-      localStorage.setItem('atelier-desk-focus', v);
-    } catch {
-      // ignore storage errors
-    }
-  };
   const [confirmResign, setConfirmResign] = useState(false);
   const [eloChange, setEloChange] = useState<{ before: number; after: number } | null>(null);
   const [gameId] = useState(() => resume?.id ?? `g${Date.now()}`);
@@ -166,7 +212,10 @@ export default function Game({ botId }: { botId: string }) {
   const lastTick = useRef(Date.now());
   const [, setTick] = useState(0);
 
-  const history = useMemo(() => game.current.history({ verbose: true }) as Move[], [version]);
+  const history = useMemo(() => {
+    void version;
+    return game.current.history({ verbose: true }) as Move[];
+  }, [version]);
   const fens = useMemo(() => [startFen, ...history.map((m) => m.after)], [history, startFen]);
   const sans = history.map((m) => m.san);
   const fen = fens[fens.length - 1];
@@ -186,7 +235,7 @@ export default function Game({ botId }: { botId: string }) {
     return e;
   }, []);
 
-  const myWin = (cp: number) => (myColor === 'white' ? winPercent(cp) : 100 - winPercent(cp));
+  const myWin = useCallback((cp: number) => (myColor === 'white' ? winPercent(cp) : 100 - winPercent(cp)), [myColor]);
 
   const finish = useCallback(
     (result: GameRecord['result'], reason: string) => {
@@ -343,9 +392,11 @@ export default function Game({ botId }: { botId: string }) {
   // ---------- Zwischenstand speichern, damit die Partie nach dem Verlassen weitergeht ----------
   const saveActive = useCallback(() => {
     if (saved.current) return;
+    const st = useStore.getState();
+    if (st.deletedIds.includes(gameId)) return;
     const sansNow = game.current.history();
     if (!sansNow.length) return;
-    useStore.getState().setActiveGame({
+    st.setActiveGame({
       id: gameId,
       botId: bot.id,
       botElo: bot.elo,
@@ -369,6 +420,8 @@ export default function Game({ botId }: { botId: string }) {
     document.addEventListener('visibilitychange', onHide);
     return () => {
       document.removeEventListener('visibilitychange', onHide);
+      seq.current++;
+      getEngine('bot').stop();
       saveActive();
     };
   }, [saveActive]);
@@ -388,6 +441,7 @@ export default function Game({ botId }: { botId: string }) {
       }
       setCoach(null);
 
+      let deviated = false;
       // Repertoire-Abgleich im Kursmodus
       if (courseLines) {
         const ply = histBefore.length;
@@ -395,16 +449,28 @@ export default function Game({ botId }: { botId: string }) {
         if (matching.length) {
           const expected = [...new Set(matching.map((l) => l[ply]))];
           if (!expected.includes(mv.san)) {
-            setCoach({ kind: 'deviation', title: 'Repertoire verlassen', text: `Vorgesehen war ${expected.map((e) => formatSan(e, notation)).join(' oder ')}. Willst du den Zug zurücknehmen?` });
+            deviated = true;
+            setCoach({
+              kind: 'deviation',
+              title: 'Repertoire verlassen',
+              text: `Vorgesehen war ${expected.map((e) => formatSan(e, notation)).join(' oder ')}. Willst du den Zug zurücknehmen?`,
+              blocking: true,
+            });
           } else {
             const cont = matching.filter((l) => l[ply] === mv.san && l.length > ply + 1);
-            if (!cont.length) setCoach({ kind: 'info', title: 'Ende deiner Vorbereitung', text: 'Bis hierhin hast du perfekt nach Repertoire gespielt. Ab jetzt bist du auf dich gestellt!' });
+            if (!cont.length) {
+              setCoach({
+                kind: 'info',
+                title: 'Ende deiner Vorbereitung',
+                text: 'Bis hierhin hast du perfekt nach Repertoire gespielt. Ab jetzt bist du auf dich gestellt!',
+              });
+            }
           }
         }
       }
 
       const blockingCheck = assist && !gameOverReason(game.current);
-      if (blockingCheck) {
+      if (blockingCheck && !deviated) {
         // Bot wartet, bis die Fehlerprüfung durch ist
         setCoach((c) => c ?? { kind: 'info', title: '', text: '', blocking: true });
       }
@@ -438,14 +504,15 @@ export default function Game({ botId }: { botId: string }) {
       });
       setMoveFeedback(fb);
       setFeedbackLoading(false);
+      if (deviated) return;
       const drop = myWin(b.cp) - myWin(a.cp);
       if (drop >= 18 && myWin(a.cp) < 75) {
         playSound('error');
         const reply = a.pv[0];
         setCoach({
           kind: 'blunder',
-          title: drop >= 30 ? 'Vorsicht – das ist ein grober Fehler!' : 'Hm, dieser Zug hat ein Problem.',
-          text: reply ? 'Der rote Pfeil zeigt, wie der Gegner das ausnutzen kann. Möchtest du den Zug zurücknehmen?' : 'Möchtest du den Zug zurücknehmen?',
+          title: drop >= 30 ? 'Grober Fehler!' : 'Problematischer Zug',
+          text: reply ? 'Der rote Pfeil zeigt die Gegendrohung. Zug zurücknehmen?' : 'Möchtest du den Zug zurücknehmen?',
           arrow: reply,
           blocking: true,
         });
@@ -454,12 +521,14 @@ export default function Game({ botId }: { botId: string }) {
         if (drop < 1 && b.best && b.best.slice(0, 4) === from + to && Math.random() < 0.25 && game.current.history().length > 10) setChat(say(bot.onGood));
       }
     },
-    [over, viewPly, coach, myColor, courseLines, assist, afterMove, evalFen, notation, bot],
+    [over, viewPly, coach, myColor, courseLines, assist, afterMove, evalFen, myWin, notation, bot],
   );
 
   // ---------- Nicht-destruktiver "Stellung selbst lösen" Drill ----------
   const startDrill = useCallback((fb: MoveFeedbackData) => {
     setPreview(null);
+    setFeedbackSheetOpen(false);
+    setMovesSheetOpen(false);
     setDrill({
       fen: fb.beforeFen,
       bestUci: fb.bestUci,
@@ -549,6 +618,8 @@ export default function Game({ botId }: { botId: string }) {
         }
         if (pFens.length <= 1) return;
         setDrill(null);
+        setFeedbackSheetOpen(false);
+        setMovesSheetOpen(false);
         setPreview({
           fens: pFens,
           sans: pSans,
@@ -635,7 +706,7 @@ export default function Game({ botId }: { botId: string }) {
 
   const coachShapes: DrawShape[] = coach?.arrow ? [{ orig: coach.arrow.slice(0, 2) as Key, dest: coach.arrow.slice(2, 4) as Key, brush: 'threat' }] : [];
   const userWon = over && over.result !== '1/2-1/2' && (over.result === '1-0') === (myColor === 'white');
-  const lowTime = (c: Color) => tcParsed && clocks.current[c] < 20_000;
+  const lowTime = (c: Color) => Boolean(tcParsed && clocks.current[c] < 20_000);
 
   const boardFen = drill ? (drill.triedFen ?? drill.fen) : preview ? preview.fens[preview.idx] : shownFen;
   const boardLast = drill ? (drill.triedLast ?? null) : preview ? preview.lastMoves[preview.idx] : shownLast;
@@ -651,31 +722,81 @@ export default function Game({ botId }: { botId: string }) {
   const boardShapes = drill || preview ? [] : [...hintShapes, ...coachShapes];
   const positionLabel = sans.length ? `Nach ${formatSan(sans[sans.length - 1], notation)}` : 'Startstellung';
 
-  const Strip = ({ color, isBot }: { color: Color; isBot: boolean }) => (
-    <div className="player-strip">
-      {isBot ? (
-        <Avatar bot={bot} />
-      ) : (
-        <div className="avatar sa-avatar-neutral">
-          <Icon name="user" size={16} />
-        </div>
-      )}
-      <div className="grow">
-        <div className="row gap-8">
-          <span className="name">{isBot ? bot.name : useStore.getState().profile.name || 'Du'}</span>
-          <span className="sub">({isBot ? bot.elo : Math.round(useStore.getState().playElo.r)})</span>
-          {isBot && thinking && <Spinner size="sm" />}
-        </div>
-        <Captured fen={boardFen} color={color} />
+  const openTutorQuestion = (fb: MoveFeedbackData) => {
+    setTutorPrompt(`Warum war ${fb.playedSan} ${fb.label.toLowerCase()} und was spricht für ${fb.bestSan || 'die Alternative'}?`);
+    setFeedbackSheetOpen(false);
+    setMovesSheetOpen(false);
+    if (!wideStudio) setTutorOpen(true);
+    else if (tutorCollapsed) toggleTutor();
+  };
+
+  useBoardShortcuts({
+    onHint: () => {
+      if (assist && !over && !preview && !drill) void showHint();
+    },
+    onTutor: () => {
+      if (wideStudio) toggleTutor();
+      else setTutorOpen((v) => !v);
+    },
+  });
+
+  const renderMoveTable = (closeSheetOnPick = false) => (
+    <div className="moves sa-flex-fill">
+      <div className="moves-grid">
+        <div className="num tiny dim moves-head">Nr.</div>
+        <div className="tiny dim moves-head">Weiß</div>
+        <div className="tiny dim moves-head">Schwarz</div>
+        {Array.from({ length: Math.ceil(sans.length / 2) }, (_, i) => (
+          <div key={i} className="sa-contents">
+            <div className="num">{i + 1}.</div>
+            {[0, 1].map((k) => {
+              const ply = i * 2 + k + 1;
+              if (ply > sans.length) return <div key={k} />;
+              return (
+                <div
+                  key={k}
+                  className={`mv ${!preview && !drill && shownPly === ply ? 'active' : ''}`}
+                  onClick={() => {
+                    setPreview(null);
+                    setDrill(null);
+                    setViewPly(ply === fens.length - 1 ? null : ply);
+                    if (closeSheetOnPick) setMovesSheetOpen(false);
+                  }}
+                >
+                  {formatSan(sans[ply - 1], notation)}
+                </div>
+              );
+            })}
+          </div>
+        ))}
       </div>
-      {tcParsed && <div className={`clock ${turn === color && !over ? 'active' : ''} ${lowTime(color) ? 'low' : ''}`}>{fmtClock(clocks.current[color])}</div>}
+      {!sans.length && <div className="small dim sa-pad-10">{myColor === 'white' ? 'Du beginnst – viel Erfolg!' : `${bot.name} beginnt …`}</div>}
     </div>
   );
 
   return (
     <div className="page-studio">
-      <PageHeader className="only-mobile sa-studio-header" title={bot.name} back="/play" />
-      <div className="desk" data-focus={deskFocus}>
+      {/* Kompakte einzeilige Kopfzeile für Handy & Hochformat-iPad (< 1024 px) */}
+      <header className="sa-mobile-topbar">
+        <IconButton icon="left" size="sm" label="Zurück" onClick={() => back('/play')} />
+        <div className="sa-mobile-top-main">
+          <span className="sa-mobile-top-title">{bot.name}</span>
+          <span className="tiny muted sa-tnum">{bot.elo}</span>
+          {opening && <span className="tiny dim sa-ellipsis">· {opening}</span>}
+        </div>
+        <div className="sa-mobile-top-actions">
+          <IconButton icon="sparkle" size="sm" label="KI-Tutor" onClick={() => setTutorOpen(true)} />
+          <IconButton icon="list" size="sm" label="Züge und Details" onClick={() => setMovesSheetOpen(true)} />
+        </div>
+      </header>
+
+      <div
+        className="desk"
+        data-focus={deskFocus}
+        data-tutor-collapsed={tutorCollapsed ? '' : undefined}
+        data-panel-collapsed={panelCollapsed ? '' : undefined}
+      >
+        {/* Spalte 1: KI-Tutor (einklappbar ab 1360 px) */}
         <div className="desk-tutor">
           <TutorDrawer
             mode="docked"
@@ -687,7 +808,8 @@ export default function Game({ botId }: { botId: string }) {
             moveComparison={moveFeedback}
             sessionKey={gameId}
             focused={deskFocus === 'chat'}
-            onToggleFocus={() => setFocus(deskFocus === 'chat' ? 'balanced' : 'chat')}
+            onToggleFocus={() => setDeskFocus(deskFocus === 'chat' ? 'balanced' : 'chat')}
+            onCollapse={toggleTutor}
             hasMove={sans.length > 0}
             positionLabel={positionLabel}
             onPreviewLine={(uci, label) => startPreview(uci, label || 'Tutor-Variante', shownFen)}
@@ -696,13 +818,39 @@ export default function Game({ botId }: { botId: string }) {
           />
         </div>
 
+        {/* Spalte 2: Brett-Bühne */}
         <div className="desk-stage">
           <div className="desk-stage-inner">
+            {/* Desktop/iPad-Querformat Panel-Umschalter */}
+            <div className="sa-stage-topbar">
+              <div className="row gap-8 sa-min-0">
+                {wideStudio && tutorCollapsed && (
+                  <IconButton icon="panelLeft" size="sm" label="KI-Tutor einblenden" onClick={toggleTutor} />
+                )}
+                {!wideStudio && (
+                  <IconButton icon="sparkle" size="sm" label="KI-Tutor öffnen" onClick={() => setTutorOpen(true)} />
+                )}
+                {opening && <span className="tiny muted sa-ellipsis">{opening}</span>}
+              </div>
+              <div className="row gap-6 sa-shrink-0">
+                <IconButton
+                  icon="expand"
+                  size="sm"
+                  label={zenActive ? 'Fokusmodus beenden (Z)' : 'Fokusmodus (Z)'}
+                  active={zenActive}
+                  onClick={toggleZen}
+                />
+                {panelCollapsed && (
+                  <IconButton icon="panelRight" size="sm" label="Zugleiste einblenden" onClick={togglePanel} />
+                )}
+              </div>
+            </div>
+
             {preview && (
               <div className="return-line">
                 <div className="row gap-8 sa-min-0">
                   <span className="small sa-semibold sa-ellipsis">
-                    Variante am Brett: {preview.label}
+                    Variante: {preview.label}
                   </span>
                   <span className="tiny muted sa-tnum sa-shrink-0">
                     {preview.idx}/{preview.fens.length - 1}
@@ -712,18 +860,20 @@ export default function Game({ botId }: { botId: string }) {
                 <div className="row gap-4 sa-shrink-0">
                   <IconButton
                     icon="left"
+                    size="sm"
                     label="Vorheriger Variantenzug"
                     disabled={preview.idx <= 0}
                     onClick={() => setPreview((p) => (p ? { ...p, idx: Math.max(0, p.idx - 1) } : null))}
                   />
                   <IconButton
                     icon="right"
+                    size="sm"
                     label="Nächster Variantenzug"
                     disabled={preview.idx >= preview.fens.length - 1}
                     onClick={() => setPreview((p) => (p ? { ...p, idx: Math.min(p.fens.length - 1, p.idx + 1) } : null))}
                   />
                   <Button size="sm" onClick={() => setPreview(null)}>
-                    Zurück zur Partie (Esc)
+                    Zurück
                   </Button>
                 </div>
               </div>
@@ -731,8 +881,8 @@ export default function Game({ botId }: { botId: string }) {
 
             {drill && (
               <div className="return-line">
-                <span className="small sa-semibold">
-                  Stellung selbst lösen · {drill.note || 'Finde den besseren Zug'}
+                <span className="small sa-semibold sa-ellipsis">
+                  {drill.note || 'Finde den besseren Zug'}
                 </span>
                 <div className="row gap-6 sa-shrink-0">
                   {drill.status === 'retry' && (
@@ -749,71 +899,173 @@ export default function Game({ botId }: { botId: string }) {
                     </Button>
                   )}
                   <Button size="sm" onClick={() => setDrill(null)}>
-                    Zurück zur Partie (Esc)
+                    Zurück
                   </Button>
                 </div>
               </div>
             )}
 
-            <Strip color={botColor} isBot />
-            <div className="board-row">
-              {showEval && assist && <EvalBar line={currentEval ? { cp: currentEval.cp } : undefined} orientation={myColor} />}
-              <div className={`board-size ${showEval && assist ? '' : 'no-eval'}`}>
-                <Board
-                  fen={boardFen}
-                  orientation={myColor}
-                  movable={boardMovable}
-                  lastMove={boardLast}
-                  check={new Chess(boardFen).inCheck()}
-                  onMove={drill ? (f, t, p) => void onDrillMove(f, t, p) : onMove}
-                  onNavigate={(d) => {
-                    if (preview) {
-                      setPreview((p) =>
-                        p
-                          ? {
-                              ...p,
-                              idx: d === 'prev' ? Math.max(0, p.idx - 1) : Math.min(p.fens.length - 1, p.idx + 1),
-                            }
-                          : null,
-                      );
-                      return;
-                    }
-                    if (drill) return;
-                    setViewPly(d === 'prev' ? Math.max(0, shownPly - 1) : shownPly + 1 >= fens.length - 1 ? null : shownPly + 1);
-                  }}
-                  premovable={!assist && !preview && !drill}
-                  shapes={boardShapes}
-                />
+            <GamePlayerStrip
+              color={botColor}
+              isBot
+              bot={bot}
+              playerName={profileName}
+              playerElo={playElo}
+              thinking={thinking}
+              boardFen={boardFen}
+              clockMs={tcParsed ? clocks.current[botColor] : null}
+              clockActive={turn === botColor && !over}
+              clockLow={lowTime(botColor)}
+            />
+
+            <div className="sa-board-fit">
+              <div className="board-row">
+                {showEval && assist && <EvalBar line={currentEval ? { cp: currentEval.cp } : undefined} orientation={myColor} />}
+                <div className={`board-size ${showEval && assist ? '' : 'no-eval'}`}>
+                  <Board
+                    fen={boardFen}
+                    orientation={myColor}
+                    movable={boardMovable}
+                    lastMove={boardLast}
+                    check={new Chess(boardFen).inCheck()}
+                    onMove={drill ? (f, t, p) => void onDrillMove(f, t, p) : onMove}
+                    onNavigate={(d) => {
+                      if (preview) {
+                        setPreview((p) =>
+                          p
+                            ? {
+                                ...p,
+                                idx: d === 'prev' ? Math.max(0, p.idx - 1) : Math.min(p.fens.length - 1, p.idx + 1),
+                              }
+                            : null,
+                        );
+                        return;
+                      }
+                      if (drill) return;
+                      setViewPly(d === 'prev' ? Math.max(0, shownPly - 1) : shownPly + 1 >= fens.length - 1 ? null : shownPly + 1);
+                    }}
+                    premovable={!assist && !preview && !drill}
+                    shapes={boardShapes}
+                  />
+                </div>
               </div>
             </div>
-            <Strip color={myColor} isBot={false} />
-            <MoveStrip
-              className="only-mobile"
-              startFen={startFen}
-              sans={sans}
-              shown={shownPly}
-              onSelect={(i) => {
-                setPreview(null);
-                setDrill(null);
-                setViewPly(i >= fens.length - 1 ? null : Math.max(0, i));
-              }}
+
+            <GamePlayerStrip
+              color={myColor}
+              isBot={false}
+              bot={bot}
+              playerName={profileName}
+              playerElo={playElo}
+              thinking={false}
+              boardFen={boardFen}
+              clockMs={tcParsed ? clocks.current[myColor] : null}
+              clockActive={turn === myColor && !over}
+              clockLow={lowTime(myColor)}
             />
+
+            {/* Mobil: kompakte Zugleiste + einzeilige Fehler-/Feedback-Zeile (ohne Scrollen) */}
+            {sans.length > 0 && (
+              <MoveStrip
+                className="only-mobile"
+                startFen={startFen}
+                sans={sans}
+                shown={shownPly}
+                onSelect={(i) => {
+                  setPreview(null);
+                  setDrill(null);
+                  setViewPly(i >= fens.length - 1 ? null : Math.max(0, i));
+                }}
+                arrows={false}
+              />
+            )}
+
+            {coach && coach.title && (coach.kind === 'blunder' || coach.kind === 'deviation') && (
+              <div className={`only-mobile sa-inline-bar ${coach.kind === 'blunder' ? 'is-bad' : 'is-warn'}`}>
+                <span className="sa-semibold sa-ellipsis">{coach.title}</span>
+                <div className="row gap-4 sa-shrink-0">
+                  <Button size="sm" variant="primary" onClick={takeback}>
+                    Zurück
+                  </Button>
+                  <Button size="sm" onClick={continueAnyway}>
+                    Weiter
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {assist && moveFeedback && !(coach && coach.blocking) && (
+              <button
+                type="button"
+                className={`only-mobile sa-inline-bar ${moveFeedback.quality === 'good' ? 'is-good' : moveFeedback.quality === 'blunder' ? 'is-bad' : 'is-warn'}`}
+                onClick={() => setFeedbackSheetOpen(true)}
+              >
+                <span className="sa-semibold sa-ellipsis">
+                  {moveFeedback.playedSan} · {moveFeedback.label}
+                  {moveFeedback.quality !== 'good' && moveFeedback.bestSan ? ` (Besser: ${moveFeedback.bestSan})` : ''}
+                </span>
+                <Icon name="right" size={14} />
+              </button>
+            )}
+
+            {/* Kompakt-Aktionen am Desktop/iPad-Querformat, wenn rechte Leiste eingeklappt ist */}
+            {panelCollapsed && (
+              <div className="sa-stage-quickbar">
+                {!over ? (
+                  <>
+                    {assist && (
+                      <>
+                        <Button size="sm" onClick={() => void showHint()} disabled={turn !== myColor}>
+                          <Icon name="bulb" size={14} /> Tipp
+                        </Button>
+                        <Button size="sm" onClick={takeback} disabled={!history.length}>
+                          <Icon name="undo" size={14} /> Zurück
+                        </Button>
+                        <Button size="sm" variant={showEval ? 'primary' : 'secondary'} onClick={() => setShowEval((v) => !v)}>
+                          <Icon name="chart" size={14} /> Eval
+                        </Button>
+                      </>
+                    )}
+                    <Button size="sm" onClick={() => void offerDraw()}>
+                      <Icon name="handshake" size={14} /> Remis
+                    </Button>
+                    <Button size="sm" variant="danger" onClick={() => setConfirmResign(true)}>
+                      <Icon name="flag" size={14} /> Aufgeben
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button variant="primary" size="sm" onClick={() => navigate(`/review/${gameId}`)}>
+                      <Icon name="search" size={14} /> Analysieren
+                    </Button>
+                    <Button size="sm" onClick={() => navigate(gameLink(bot.id, { color: myColor === 'white' ? 'black' : 'white', tc, assist, course: courseId }))}>
+                      <Icon name="refresh" size={14} /> Revanche
+                    </Button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
+        {/* Spalte 3: Züge & Steuerung (Desktop/iPad-Querformat, einklappbar) */}
         <div className="desk-moves">
           <div className="side-heading">
             <div className="col sa-min-0">
               <h3 className="sa-desk-title">Züge</h3>
               {opening && <span className="tiny muted sa-ellipsis">{opening}</span>}
             </div>
-            <IconButton
-              className="sa-desk-focus-btn"
-              icon="expand"
-              label={deskFocus === 'moves' ? 'Zugliste verkleinern' : 'Zugliste vergrößern'}
-              active={deskFocus === 'moves'}
-              onClick={() => setFocus(deskFocus === 'moves' ? 'balanced' : 'moves')}
-            />
+            <div className="row gap-4 sa-shrink-0">
+              <IconButton
+                className="sa-desk-focus-btn"
+                icon="expand"
+                size="sm"
+                label={deskFocus === 'moves' ? 'Zugliste verkleinern' : 'Zugliste vergrößern'}
+                active={deskFocus === 'moves'}
+                onClick={() => setDeskFocus(deskFocus === 'moves' ? 'balanced' : 'moves')}
+              />
+              <IconButton icon="panelRight" size="sm" label="Zugleiste einklappen" onClick={togglePanel} />
+            </div>
           </div>
 
           {assist && (moveFeedback || feedbackLoading) && (
@@ -822,10 +1074,7 @@ export default function Game({ botId }: { botId: string }) {
               loading={feedbackLoading}
               deeperLoading={deeperLoading}
               onRetryPosition={moveFeedback ? () => startDrill(moveFeedback) : undefined}
-              onAskWhy={(fb) => {
-                setTutorPrompt(`Warum war ${fb.playedSan} ${fb.label.toLowerCase()} und was spricht für ${fb.bestSan || 'die Alternative'}?`);
-                if (window.innerWidth < 1360) setTutorOpen(true);
-              }}
+              onAskWhy={openTutorQuestion}
               onDeeper={() => void checkDeeper()}
               onPreviewLine={(uci, label, baseFen) => startPreview(uci, label, baseFen)}
             />
@@ -856,36 +1105,7 @@ export default function Game({ botId }: { botId: string }) {
           )}
 
           <div className="only-desktop fill sa-moves-col">
-            <div className="moves sa-flex-fill">
-              <div className="moves-grid">
-                <div className="num tiny dim moves-head">Nr.</div>
-                <div className="tiny dim moves-head">Weiß</div>
-                <div className="tiny dim moves-head">Schwarz</div>
-                {Array.from({ length: Math.ceil(sans.length / 2) }, (_, i) => (
-                  <div key={i} className="sa-contents">
-                    <div className="num">{i + 1}.</div>
-                    {[0, 1].map((k) => {
-                      const ply = i * 2 + k + 1;
-                      if (ply > sans.length) return <div key={k} />;
-                      return (
-                        <div
-                          key={k}
-                          className={`mv ${!preview && !drill && shownPly === ply ? 'active' : ''}`}
-                          onClick={() => {
-                            setPreview(null);
-                            setDrill(null);
-                            setViewPly(ply === fens.length - 1 ? null : ply);
-                          }}
-                        >
-                          {formatSan(sans[ply - 1], notation)}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-              {!sans.length && <div className="small dim sa-pad-10">{myColor === 'white' ? 'Du beginnst – viel Erfolg!' : `${bot.name} beginnt …`}</div>}
-            </div>
+            {renderMoveTable(false)}
             <div className="nav-buttons sa-mt-8">
               <Button
                 size="sm"
@@ -949,7 +1169,7 @@ export default function Game({ botId }: { botId: string }) {
               </span>
             </div>
           )}
-          {opening && <div className="tiny dim only-mobile">{opening}</div>}
+
           {!over ? (
             <div className="board-controls">
               {assist && (
@@ -966,7 +1186,7 @@ export default function Game({ botId }: { botId: string }) {
                 </>
               )}
               <Button className="only-narrow" onClick={() => setTutorOpen(true)}>
-                <Icon name="bulb" /> KI-Tutor
+                <Icon name="sparkle" /> KI-Tutor
               </Button>
               <Button onClick={() => void offerDraw()}>
                 <Icon name="handshake" /> Remis
@@ -990,6 +1210,152 @@ export default function Game({ botId }: { botId: string }) {
           )}
         </div>
       </div>
+
+      {/* Kompakte feste Aktionsleiste unten für Handy & Hochformat-iPad (< 1024 px): kein Scrollen */}
+      <div className="sa-mobile-dock" role="toolbar" aria-label="Partie-Steuerung">
+        {!over ? (
+          <>
+            <div className="sa-dock-group">
+              {assist && (
+                <>
+                  <button
+                    type="button"
+                    className="sa-dock-btn"
+                    onClick={() => void showHint()}
+                    disabled={turn !== myColor}
+                    aria-label="Tipp"
+                    title="Tipp"
+                  >
+                    <Icon name="bulb" size={20} />
+                    <span className="sa-dock-label">Tipp</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="sa-dock-btn"
+                    onClick={takeback}
+                    disabled={!history.length}
+                    aria-label="Zug zurücknehmen"
+                    title="Zug zurücknehmen"
+                  >
+                    <Icon name="undo" size={20} />
+                    <span className="sa-dock-label">Zurück</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`sa-dock-btn ${showEval ? 'is-active' : ''}`}
+                    onClick={() => setShowEval((v) => !v)}
+                    aria-label="Bewertungsbalken umschalten"
+                    title="Bewertungsbalken"
+                  >
+                    <Icon name="chart" size={20} />
+                    <span className="sa-dock-label">Eval</span>
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                className="sa-dock-btn"
+                onClick={() => setTutorOpen(true)}
+                aria-label="KI-Tutor"
+                title="KI-Tutor"
+              >
+                <Icon name="sparkle" size={20} />
+                <span className="sa-dock-label">Tutor</span>
+              </button>
+            </div>
+            <div className="sa-dock-group">
+              <button
+                type="button"
+                className="sa-dock-btn"
+                onClick={() => void offerDraw()}
+                aria-label="Remis anbieten"
+                title="Remis anbieten"
+              >
+                <Icon name="handshake" size={20} />
+                <span className="sa-dock-label">Remis</span>
+              </button>
+              <button
+                type="button"
+                className="sa-dock-btn is-danger"
+                onClick={() => setConfirmResign(true)}
+                aria-label="Aufgeben"
+                title="Aufgeben"
+              >
+                <Icon name="flag" size={20} />
+                <span className="sa-dock-label">Aufgeben</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="sa-dock-group">
+              <button
+                type="button"
+                className="sa-dock-btn"
+                onClick={() => navigate(gameLink(bot.id, { color: myColor === 'white' ? 'black' : 'white', tc, assist, course: courseId }))}
+                aria-label="Revanche"
+                title="Revanche"
+              >
+                <Icon name="refresh" size={20} />
+                <span className="sa-dock-label">Revanche</span>
+              </button>
+              <button
+                type="button"
+                className="sa-dock-btn"
+                onClick={() => navigate('/play')}
+                aria-label="Anderer Gegner"
+                title="Anderer Gegner"
+              >
+                <Icon name="bot" size={20} />
+                <span className="sa-dock-label">Gegner</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              className="sa-dock-btn is-primary"
+              onClick={() => navigate(`/review/${gameId}`)}
+              aria-label="Partie analysieren"
+            >
+              <Icon name="search" size={18} />
+              <span>Analysieren</span>
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* Zusatzfenster für Züge & Bot-Chat (Handy/Tablet) */}
+      <Dialog open={movesSheetOpen} onClose={() => setMovesSheetOpen(false)} title={opening ? `Züge · ${opening}` : 'Züge & Partie'}>
+        <div className="col gap-12">
+          <div className="chat">
+            <Avatar bot={bot} />
+            <div className="bubble">{chat}</div>
+          </div>
+          {course && (
+            <div className="card-flat small row gap-6">
+              <Icon name="book" size={14} />
+              <span>
+                Repertoire-Test: <b>{course.name}</b>
+              </span>
+            </div>
+          )}
+          {renderMoveTable(true)}
+        </div>
+      </Dialog>
+
+      {/* Zusatzfenster für detailliertes Zug-Feedback (Handy/Tablet im Lernmodus) */}
+      <Dialog open={feedbackSheetOpen && Boolean(moveFeedback)} onClose={() => setFeedbackSheetOpen(false)} title="Zugbewertung">
+        {moveFeedback && (
+          <MoveFeedbackCard
+            feedback={moveFeedback}
+            loading={feedbackLoading}
+            deeperLoading={deeperLoading}
+            onRetryPosition={() => startDrill(moveFeedback)}
+            onAskWhy={openTutorQuestion}
+            onDeeper={() => void checkDeeper()}
+            onPreviewLine={(uci, label, baseFen) => startPreview(uci, label, baseFen)}
+          />
+        )}
+      </Dialog>
 
       <Dialog
         open={confirmResign}

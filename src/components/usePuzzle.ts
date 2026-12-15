@@ -26,24 +26,26 @@ export function usePuzzle(puzzle: Puzzle | null, opts: Options = {}) {
   const [lastMove, setLastMove] = useState<string[] | null>(null);
   const [hintLevel, setHintLevel] = useState(0);
   const [failed, setFailed] = useState(false);
+  const [waitingReply, setWaitingReply] = useState(false);
   const [history, setHistory] = useState<{ fen: string; lastMove: string[] | null; san: string }[]>([]);
   // Index im Zugverlauf, der gerade angesehen wird (null = aktuelle Stellung)
   const [view, setView] = useState<number | null>(null);
   const chess = useRef(new Chess());
   const reported = useRef(false);
+  const usedHintRef = useRef(false);
   const timers = useRef<number[]>([]);
   const optsRef = useRef(opts);
   optsRef.current = opts;
 
   const userColor: Color = puzzle ? (puzzle.fen.split(' ')[1] === 'w' ? 'black' : 'white') : 'white';
 
-  const clearTimers = () => {
+  const clearTimers = useCallback(() => {
     timers.current.forEach((t) => clearTimeout(t));
     timers.current = [];
-  };
-  const later = (fn: () => void, ms: number) => {
+  }, []);
+  const later = useCallback((fn: () => void, ms: number) => {
     timers.current.push(window.setTimeout(fn, ms));
-  };
+  }, []);
 
   const apply = useCallback((uci: string) => {
     const m = playUci(chess.current, uci);
@@ -59,20 +61,22 @@ export function usePuzzle(puzzle: Puzzle | null, opts: Options = {}) {
   const report = useCallback((win: boolean) => {
     if (reported.current) return;
     reported.current = true;
-    optsRef.current.onResult?.(win, hintLevel > 0);
-  }, [hintLevel]);
+    optsRef.current.onResult?.(win, usedHintRef.current);
+  }, []);
 
   useEffect(() => {
     clearTimers();
     if (!puzzle) return;
     chess.current = new Chess(puzzle.fen);
     reported.current = false;
+    usedHintRef.current = false;
     setFen(puzzle.fen);
     setIdx(0);
     setStatus('intro');
     setLastMove(null);
     setHintLevel(0);
     setFailed(false);
+    setWaitingReply(false);
     setHistory([{ fen: puzzle.fen, lastMove: null, san: '' }]);
     setView(null);
     later(() => {
@@ -86,7 +90,7 @@ export function usePuzzle(puzzle: Puzzle | null, opts: Options = {}) {
 
   const onMove = useCallback(
     (from: string, to: string, promotion?: string) => {
-      if (!puzzle || (status !== 'playing' && status !== 'wrong')) return;
+      if (!puzzle || waitingReply || (status !== 'playing' && status !== 'wrong')) return;
       const expected = puzzle.moves[idx];
       const test = new Chess(chess.current.fen());
       let mv;
@@ -100,7 +104,7 @@ export function usePuzzle(puzzle: Puzzle | null, opts: Options = {}) {
       if (!ok) {
         playSound('error');
         setFailed(true);
-        setStatus('wrong');
+        setStatus(optsRef.current.failFast ? 'solved' : 'wrong');
         // das Brett springt von selbst zurück, weil sich die Stellung nicht ändert
         report(false);
         return;
@@ -118,14 +122,21 @@ export function usePuzzle(puzzle: Puzzle | null, opts: Options = {}) {
       }
       setStatus('playing');
       setHintLevel(0);
-      setIdx(next + 1);
-      later(() => apply(puzzle.moves[next]), optsRef.current.replyDelay ?? 380);
+      setIdx(next);
+      setWaitingReply(true);
+      later(() => {
+        apply(puzzle.moves[next]);
+        setIdx(next + 1);
+        setWaitingReply(false);
+      }, optsRef.current.replyDelay ?? 380);
     },
-    [puzzle, status, idx, failed, apply, report],
+    [puzzle, waitingReply, status, idx, failed, apply, report, later],
   );
 
   const showSolution = useCallback(() => {
     if (!puzzle || status === 'solved' || status === 'viewing') return;
+    clearTimers();
+    setWaitingReply(false);
     setFailed(true);
     report(false);
     setStatus('viewing');
@@ -141,9 +152,13 @@ export function usePuzzle(puzzle: Puzzle | null, opts: Options = {}) {
       later(step, 650);
     };
     step();
-  }, [puzzle, status, idx, apply, report]);
+  }, [puzzle, status, idx, apply, report, clearTimers, later]);
 
-  const hint = useCallback(() => setHintLevel((h) => Math.min(2, h + 1)), []);
+  const hint = useCallback(() => {
+    if (waitingReply || (status !== 'playing' && status !== 'wrong')) return;
+    usedHintRef.current = true;
+    setHintLevel((h) => Math.min(2, h + 1));
+  }, [waitingReply, status]);
 
   const last = history.length - 1;
   const shown = view ?? last;
@@ -163,7 +178,7 @@ export function usePuzzle(puzzle: Puzzle | null, opts: Options = {}) {
     [shown, last, history],
   );
 
-  const expectedMove = puzzle && (status === 'playing' || status === 'wrong') ? puzzle.moves[idx] : undefined;
+  const expectedMove = puzzle && !waitingReply && (status === 'playing' || status === 'wrong') ? puzzle.moves[idx] : undefined;
   const shapes = useMemo<DrawShape[]>(() => {
     if (!expectedMove || hintLevel < 2) return [];
     const { from, to } = parseUci(expectedMove);
@@ -194,7 +209,7 @@ export function usePuzzle(puzzle: Puzzle | null, opts: Options = {}) {
     onMove,
     hint,
     showSolution,
-    movable: !viewing && (status === 'playing' || status === 'wrong') ? userColor : null,
+    movable: !viewing && !waitingReply && (status === 'playing' || status === 'wrong') ? userColor : null,
     check: viewing ? new Chess(shownFen).inCheck() : chess.current.inCheck(),
     progress: puzzle ? Math.max(0, Math.floor((idx - 1) / 2)) / Math.max(1, Math.floor(puzzle.moves.length / 2)) : 0,
   };

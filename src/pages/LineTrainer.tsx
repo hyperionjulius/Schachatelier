@@ -3,7 +3,7 @@ import { Chess } from 'chess.js';
 import type { Key } from '@lichess-org/chessground/types';
 import Board, { type DrawShape } from '../components/Board';
 import TutorDrawer from '../components/TutorDrawer';
-import { Button, EmptyState, Icon, IconButton, Page, PageHeader, Seg, Spinner, navigate, useRoute } from '../design/react/index.ts';
+import { Button, Dialog, EmptyState, Icon, IconButton, Page, PageHeader, Seg, Spinner, back, navigate, useRoute } from '../design/react/index.ts';
 import { allCourses, findCourse, identifyOpening } from '../lib/openings';
 import { parseCoursePgn } from '../lib/coursePgn';
 import { lineKey, useStore } from '../lib/store';
@@ -11,19 +11,8 @@ import { isDue } from '../lib/srs';
 import { formatSan, moveToUci, START_FEN } from '../lib/chess';
 import { moveSound, playSound } from '../lib/sound';
 import { checkAchievements } from '../lib/achievements';
+import { useBoardLayout, useBoardShortcuts, useIsWideStudio } from '../lib/useBoardLayout';
 import type { Course, CourseLine } from '../lib/types';
-
-type DeskFocus = 'balanced' | 'chat' | 'moves';
-
-function readDeskFocus(): DeskFocus {
-  try {
-    const v = localStorage.getItem('atelier-desk-focus');
-    if (v === 'balanced' || v === 'chat' || v === 'moves') return v;
-  } catch {
-    // ignore storage errors
-  }
-  return 'balanced';
-}
 
 interface QueueItem {
   course: Course;
@@ -150,6 +139,8 @@ export default function LineTrainer() {
   const lineId = query.get('line');
   const mode = (query.get('mode') ?? 'review') as 'learn' | 'review';
   const notation = useStore((s) => s.settings.notation);
+  const wideStudio = useIsWideStudio();
+  const { deskFocus, setDeskFocus, tutorCollapsed, toggleTutor, panelCollapsed, togglePanel, zenActive, toggleZen } = useBoardLayout();
 
   const sideParam = query.get('side');
   const storageKey = progressKey(courseId, lineId, mode);
@@ -166,17 +157,8 @@ export default function LineTrainer() {
         : (restored.queue[restored.qi]?.course.side ?? 'white'),
   );
 
-  const [deskFocus, setDeskFocus] = useState<DeskFocus>(readDeskFocus);
-  const setFocus = useCallback((next: DeskFocus) => {
-    setDeskFocus(next);
-    try {
-      localStorage.setItem('atelier-desk-focus', next);
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
-
   const [tutorOpen, setTutorOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [ply, setPly] = useState(restored.progress?.ply ?? 0); // Anzahl gespielter Züge
   const [mistakes, setMistakes] = useState<number[]>(restored.progress?.mistakes ?? []);
   const [wrong, setWrong] = useState<{ san: string } | null>(null);
@@ -205,6 +187,13 @@ export default function LineTrainer() {
     setShowHint(false);
     setDone(false);
   }, []);
+
+  // Kurs beim Lernen oben im Schnellzugriff vormerken
+  useEffect(() => {
+    if (mode === 'learn' && item) {
+      useStore.getState().markCourseLearning(item.course.id);
+    }
+  }, [mode, item]);
 
   // Gegnerzüge automatisch spielen
   useEffect(() => {
@@ -331,6 +320,20 @@ export default function LineTrainer() {
 
   const backPath = courseId === 'all' ? '/openings' : `/openings/${courseId}`;
 
+  useBoardShortcuts({
+    onHint: () => {
+      if (!done && mode !== 'learn' && userTurn && !finished && !showHint) triggerHint();
+    },
+    onRestart: () => {
+      if (item) restart();
+    },
+    onTutor: () => {
+      if (!item || (mode !== 'learn' && !done)) return;
+      if (wideStudio) toggleTutor();
+      else setTutorOpen((v) => !v);
+    },
+  });
+
   if (!item || !parsed) {
     return (
       <Page>
@@ -375,11 +378,40 @@ export default function LineTrainer() {
   const completedUserPlies = userPlies.filter((p) => ply > p).length;
   const playedMoves = moves.slice(0, ply);
 
+  const startReviewNow = () => {
+    writeProgress(progressKey(item.course.id, item.line.id, 'review'), null);
+    navigate(`/openings-train?course=${item.course.id}&mode=review&line=${item.line.id}&r=${Date.now()}`);
+  };
+
+  const playVsStockfish = () => {
+    navigate('/play/coach?fen=' + encodeURIComponent(fen) + '&color=' + side + '&assist=1&tc=none');
+  };
+
   return (
     <div className="page-studio">
-      <PageHeader className="only-mobile sa-studio-header" title={item.course.name} back={backPath} />
-      <div className="desk" data-focus={deskFocus}>
-        {/* Col 1: KI-Tutor oder Abruf-Schutz */}
+      {/* Kompakte einzeilige Kopfzeile für Handy & Hochformat-iPad (< 1024 px) */}
+      <header className="sa-mobile-topbar">
+        <IconButton icon="left" size="sm" label="Zurück" onClick={() => back(backPath)} />
+        <div className="sa-mobile-top-main">
+          <span className="sa-mobile-top-title">{item.line.name}</span>
+          <span className="badge sa-tnum">
+            {completedUserPlies}/{userPlies.length}
+          </span>
+          {done && <span className={`badge ${uniqueMistakes ? 'is-warning' : 'is-success'}`}>{uniqueMistakes ? `${uniqueMistakes}×` : '✓'}</span>}
+        </div>
+        <div className="sa-mobile-top-actions">
+          {tutorAllowed && <IconButton icon="sparkle" size="sm" label="KI-Tutor" onClick={() => setTutorOpen(true)} />}
+          <IconButton icon="list" size="sm" label="Varianten und Züge" onClick={() => setDetailsOpen(true)} />
+        </div>
+      </header>
+
+      <div
+        className="desk"
+        data-focus={deskFocus}
+        data-tutor-collapsed={tutorCollapsed ? '' : undefined}
+        data-panel-collapsed={panelCollapsed ? '' : undefined}
+      >
+        {/* Col 1: KI-Tutor oder Abruf-Schutz (einklappbar ab 1360 px) */}
         <div className="desk-tutor">
           {isBlindRecall ? (
             <div className="sa-tutor-paused">
@@ -388,7 +420,10 @@ export default function LineTrainer() {
                   <Icon name="bulb" size={16} />
                   <h3 className="sa-desk-title">KI-Tutor</h3>
                 </div>
-                <span className="badge">Pausiert</span>
+                <div className="row gap-4">
+                  <span className="badge">Pausiert</span>
+                  <IconButton icon="panelLeft" size="sm" label="Tutor einklappen" onClick={toggleTutor} />
+                </div>
               </div>
               <div className="sa-tutor-paused-body">
                 <div className="sa-tutor-paused-icon">
@@ -412,7 +447,8 @@ export default function LineTrainer() {
               opening={opening || item.course.name}
               sessionKey={`opening-${item.course.id}-${item.line.id}`}
               focused={deskFocus === 'chat'}
-              onToggleFocus={() => setFocus(deskFocus === 'chat' ? 'balanced' : 'chat')}
+              onToggleFocus={() => setDeskFocus(deskFocus === 'chat' ? 'balanced' : 'chat')}
+              onCollapse={toggleTutor}
               hasMove={ply > 0}
               positionLabel={positionLabel}
             />
@@ -422,47 +458,113 @@ export default function LineTrainer() {
         {/* Col 2: Brett + segmentierter Zug-Fortschritt */}
         <div className="desk-stage">
           <div className="desk-stage-inner">
-            <div className="sa-line-progress">
-              <div className="spread gap-8">
-                <div className="row gap-8 sa-min-0">
-                  <span className="small sa-semibold sa-ellipsis">{item.line.name}</span>
-                  {opening && <span className="tiny dim sa-ellipsis">· {opening}</span>}
-                </div>
-                <span className="tiny muted sa-tnum sa-shrink-0">
+            <div className="sa-stage-topbar">
+              <div className="row gap-8 sa-min-0">
+                {wideStudio && tutorCollapsed && (
+                  <IconButton icon="panelLeft" size="sm" label="KI-Tutor einblenden" onClick={toggleTutor} />
+                )}
+                {!wideStudio && tutorAllowed && (
+                  <IconButton icon="sparkle" size="sm" label="KI-Tutor öffnen" onClick={() => setTutorOpen(true)} />
+                )}
+                <span className="small sa-semibold sa-ellipsis">{item.line.name}</span>
+                {opening && <span className="tiny dim sa-ellipsis">· {opening}</span>}
+              </div>
+              <div className="row gap-8 sa-shrink-0">
+                <span className="tiny muted sa-tnum">
                   {completedUserPlies} / {userPlies.length} Züge
                 </span>
+                <IconButton
+                  icon="expand"
+                  size="sm"
+                  label={zenActive ? 'Fokusmodus beenden (Z)' : 'Fokusmodus (Z)'}
+                  active={zenActive}
+                  onClick={toggleZen}
+                />
+                {panelCollapsed && (
+                  <IconButton icon="panelRight" size="sm" label="Steuerleiste einblenden" onClick={togglePanel} />
+                )}
               </div>
-              <div aria-label="Fortschritt der Variante" className="sa-seg-bar">
+            </div>
+
+            <div aria-label="Fortschritt der Variante" className="sa-line-progress">
+              <div className="sa-seg-bar">
                 {userPlies.map((p) => {
                   const isCompleted = ply > p;
                   const isActive = !done && ply === p;
-                  return (
-                    <div
-                      key={p}
-                      className={`sa-seg-step ${isCompleted ? 'is-done' : isActive ? 'is-active' : ''}`}
-                    />
-                  );
+                  return <div key={p} className={`sa-seg-step ${isCompleted ? 'is-done' : isActive ? 'is-active' : ''}`} />;
                 })}
               </div>
             </div>
 
-            <div className="board-row">
-              <div className="board-size no-eval">
-                <Board
-                  fen={fen}
-                  orientation={side}
-                  movable={userTurn && !finished ? side : null}
-                  lastMove={lastMove}
-                  onMove={onMove}
-                  shapes={shapes}
-                  className={wrong ? 'shake' : ''}
-                />
+            {/* Mobil: kompakte 1-Zeilen-Status/Kommentar-Zeile (antippbar für Volltext) */}
+            {!done && wrong && (
+              <div className="only-mobile sa-inline-bar is-warn">
+                <span className="sa-semibold sa-ellipsis">{formatSan(wrong.san, notation)} weicht ab</span>
+                <span className="tiny">Nochmal</span>
+              </div>
+            )}
+            {commentNow && !(wrong && !done) && (
+              <button type="button" className="only-mobile sa-inline-bar" onClick={() => setDetailsOpen(true)}>
+                <span className="sa-ellipsis" style={{ textAlign: 'left' }}>
+                  {commentNow.ply >= 0 && <b className="sa-text-main">{formatSan(moves[commentNow.ply].san, notation)}: </b>}
+                  <span className="muted">{commentNow.text}</span>
+                </span>
+                <Icon name="right" size={14} />
+              </button>
+            )}
+
+            <div className="sa-board-fit">
+              <div className="board-row">
+                <div className="board-size no-eval">
+                  <Board
+                    fen={fen}
+                    orientation={side}
+                    movable={userTurn && !finished ? side : null}
+                    lastMove={lastMove}
+                    onMove={onMove}
+                    shapes={shapes}
+                    className={wrong ? 'shake' : ''}
+                  />
+                </div>
               </div>
             </div>
+
+            {panelCollapsed && (
+              <div className="sa-stage-quickbar">
+                {done ? (
+                  <>
+                    {!isLast ? (
+                      <Button variant="primary" size="sm" onClick={nextItem}>
+                        Nächste Linie <Icon name="right" size={14} />
+                      </Button>
+                    ) : mode === 'learn' ? (
+                      <Button variant="primary" size="sm" onClick={startReviewNow}>
+                        <Icon name="repeat" size={14} /> Abrufen
+                      </Button>
+                    ) : null}
+                    <Button size="sm" onClick={playVsStockfish}>
+                      <Icon name="bot" size={14} /> Ausspielen
+                    </Button>
+                    <Button size="sm" onClick={restart}>
+                      <Icon name="refresh" size={14} /> Wiederholen
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button size="sm" onClick={triggerHint} disabled={mode === 'learn' || !userTurn || finished || showHint}>
+                      <Icon name="bulb" size={14} /> Tipp
+                    </Button>
+                    <Button size="sm" onClick={restart}>
+                      <Icon name="refresh" size={14} /> Neustart
+                    </Button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Col 3: Studio-Steuerung, Kommentar, Zugtabelle & Aktionen */}
+        {/* Col 3: Studio-Steuerung, Kommentar, Zugtabelle & Aktionen (Desktop / iPad-Querformat, einklappbar) */}
         <div className="desk-moves">
           <div className="side-heading">
             <div className="col sa-min-0">
@@ -473,14 +575,16 @@ export default function LineTrainer() {
               </span>
             </div>
             <div className="row gap-4 sa-shrink-0">
-              <IconButton icon="x" label="Zur Übersicht" onClick={() => navigate(backPath)} />
+              <IconButton icon="x" size="sm" label="Zur Übersicht" onClick={() => navigate(backPath)} />
               <IconButton
                 className="sa-desk-focus-btn"
                 icon="expand"
+                size="sm"
                 label={deskFocus === 'moves' ? 'Zugliste verkleinern' : 'Zugliste vergrößern'}
                 active={deskFocus === 'moves'}
-                onClick={() => setFocus(deskFocus === 'moves' ? 'balanced' : 'moves')}
+                onClick={() => setDeskFocus(deskFocus === 'moves' ? 'balanced' : 'moves')}
               />
+              <IconButton icon="panelRight" size="sm" label="Steuerleiste einklappen" onClick={togglePanel} />
             </div>
           </div>
 
@@ -618,32 +722,22 @@ export default function LineTrainer() {
             </div>
           )}
 
-          {/* Flush Aktionen: feste Fußleiste, wird nie von der Zugtabelle überdeckt */}
+          {/* Flush Aktionen: feste Fußleiste */}
           <div className="desk-footer desk-actions">
             {done && (
-              <Button
-                variant="primary"
-                block
-                onClick={() => navigate('/play/coach?fen=' + encodeURIComponent(fen) + '&color=' + side + '&assist=1&tc=none')}
-              >
+              <Button variant="primary" block onClick={playVsStockfish}>
                 <Icon name="bot" size={15} /> Gegen Stockfish weiterspielen
               </Button>
             )}
 
             {done && !isLast && (
-              <Button block onClick={nextItem} autoFocus>
+              <Button block onClick={nextItem}>
                 Nächste Linie <Icon name="right" size={15} />
               </Button>
             )}
 
             {done && isLast && mode === 'learn' && (
-              <Button
-                block
-                onClick={() => {
-                  writeProgress(progressKey(item.course.id, item.line.id, 'review'), null);
-                  navigate(`/openings-train?course=${item.course.id}&mode=review&line=${item.line.id}&r=${Date.now()}`);
-                }}
-              >
+              <Button block onClick={startReviewNow}>
                 <Icon name="repeat" size={14} /> Gleich abrufen
               </Button>
             )}
@@ -664,12 +758,189 @@ export default function LineTrainer() {
 
             {tutorAllowed && (
               <Button className="only-narrow" block onClick={() => setTutorOpen(true)}>
-                <Icon name="bulb" size={15} /> KI-Tutor
+                <Icon name="sparkle" size={15} /> KI-Tutor
               </Button>
             )}
           </div>
         </div>
       </div>
+
+      {/* Kompakte feste Aktionsleiste unten für Handy & Hochformat-iPad (< 1024 px): kein Scrollen */}
+      <div className="sa-mobile-dock" role="toolbar" aria-label="Eröffnungstraining-Steuerung">
+        {!done ? (
+          <>
+            <div className="sa-dock-group">
+              <button
+                type="button"
+                className="sa-dock-btn"
+                onClick={triggerHint}
+                disabled={mode === 'learn' || !userTurn || finished || showHint}
+                aria-label="Hinweis"
+                title="Hinweis"
+              >
+                <Icon name="bulb" size={20} />
+                <span className="sa-dock-label">Hinweis</span>
+              </button>
+              <button
+                type="button"
+                className="sa-dock-btn"
+                onClick={restart}
+                aria-label="Linie wiederholen"
+                title="Wiederholen"
+              >
+                <Icon name="refresh" size={20} />
+                <span className="sa-dock-label">Neustart</span>
+              </button>
+            </div>
+            <div className="sa-dock-group">
+              {tutorAllowed && (
+                <button
+                  type="button"
+                  className="sa-dock-btn"
+                  onClick={() => setTutorOpen(true)}
+                  aria-label="KI-Tutor"
+                  title="KI-Tutor"
+                >
+                  <Icon name="sparkle" size={20} />
+                  <span className="sa-dock-label">Tutor</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="sa-dock-btn"
+                onClick={() => setDetailsOpen(true)}
+                aria-label="Varianten und Erklärung"
+                title="Varianten und Erklärung"
+              >
+                <Icon name="list" size={20} />
+                <span className="sa-dock-label">Varianten</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="sa-dock-group">
+              <button
+                type="button"
+                className="sa-dock-btn"
+                onClick={restart}
+                aria-label="Wiederholen"
+                title="Wiederholen"
+              >
+                <Icon name="refresh" size={20} />
+                <span className="sa-dock-label">Neustart</span>
+              </button>
+              <button
+                type="button"
+                className="sa-dock-btn"
+                onClick={playVsStockfish}
+                aria-label="Gegen Stockfish ausspielen"
+                title="Gegen Stockfish"
+              >
+                <Icon name="bot" size={20} />
+                <span className="sa-dock-label">Bot</span>
+              </button>
+              {tutorAllowed && (
+                <button
+                  type="button"
+                  className="sa-dock-btn"
+                  onClick={() => setTutorOpen(true)}
+                  aria-label="KI-Tutor"
+                  title="KI-Tutor"
+                >
+                  <Icon name="sparkle" size={20} />
+                  <span className="sa-dock-label">Tutor</span>
+                </button>
+              )}
+            </div>
+            {!isLast ? (
+              <button type="button" className="sa-dock-btn is-primary" onClick={nextItem} aria-label="Nächste Linie">
+                <span>Weiter</span>
+                <Icon name="right" size={18} />
+              </button>
+            ) : mode === 'learn' ? (
+              <button type="button" className="sa-dock-btn is-primary" onClick={startReviewNow} aria-label="Gleich abrufen">
+                <Icon name="repeat" size={18} />
+                <span>Abrufen</span>
+              </button>
+            ) : (
+              <button type="button" className="sa-dock-btn is-primary" onClick={playVsStockfish} aria-label="Weiterspielen">
+                <Icon name="bot" size={18} />
+                <span>Ausspielen</span>
+              </button>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Zusatzfenster für Varianten, Kommentar & Zugtabelle (Handy/Tablet) */}
+      <Dialog open={detailsOpen} onClose={() => setDetailsOpen(false)} title={item.course.name}>
+        <div className="col gap-12">
+          <div className="spread gap-8">
+            <span className={`badge ${mode === 'learn' ? 'is-info' : 'is-warning'}`}>
+              {mode === 'learn' ? 'Lernen' : 'Abruf'}
+            </span>
+            <Seg<'white' | 'black'>
+              label="Seite"
+              value={side}
+              options={[
+                { value: 'white', label: 'Weiß' },
+                { value: 'black', label: 'Schwarz' },
+              ]}
+              onChange={(s) => {
+                handleFlipSide(s);
+                setDetailsOpen(false);
+              }}
+            />
+          </div>
+          <label className="col gap-4">
+            <span className="tiny dim">Variante</span>
+            <select
+              className="input sa-select-sm"
+              value={item.line.id}
+              onChange={(e) => {
+                handleSelectLine(e.target.value);
+                setDetailsOpen(false);
+              }}
+            >
+              {item.course.lines.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {commentNow && (
+            <div className="comment-box">
+              {commentNow.ply >= 0 && <b>{formatSan(moves[commentNow.ply].san, notation)}: </b>}
+              {commentNow.text}
+            </div>
+          )}
+          {playedMoves.length > 0 && (
+            <div className="moves">
+              <div className="moves-grid">
+                <div className="num tiny dim moves-head">Nr.</div>
+                <div className="tiny dim moves-head">Weiß</div>
+                <div className="tiny dim moves-head">Schwarz</div>
+                {Array.from({ length: Math.ceil(playedMoves.length / 2) }, (_, i) => (
+                  <div key={i} className="sa-contents">
+                    <div className="num">{i + 1}.</div>
+                    {[0, 1].map((k) => {
+                      const idx = i * 2 + k;
+                      if (idx >= playedMoves.length) return <div key={k} />;
+                      return (
+                        <div key={k} className={`mv sa-mv-static ${idx === playedMoves.length - 1 ? 'active' : ''}`}>
+                          {formatSan(playedMoves[idx].san, notation)}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </Dialog>
 
       {tutorAllowed && (
         <TutorDrawer

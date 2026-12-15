@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chess, type Move } from 'chess.js';
 import type { Key } from '@lichess-org/chessground/types';
-import { Button, EmptyState, Icon, Page, PageHeader, Spinner, navigate } from '../design/react/index.ts';
+import { Button, Dialog, EmptyState, Icon, IconButton, Page, PageHeader, Spinner, back, navigate } from '../design/react/index.ts';
 import Board, { type DrawShape } from '../components/Board';
 import MiniBoard from '../components/MiniBoard';
 import { ENDGAMES, type EndgameLesson } from '../data/endgames';
@@ -10,6 +10,7 @@ import { getEngine } from '../lib/engine';
 import { parseUci, turnColor } from '../lib/chess';
 import { moveSound, playSound } from '../lib/sound';
 import { checkAchievements } from '../lib/achievements';
+import { useBoardLayout } from '../lib/useBoardLayout';
 
 const LEVEL_NAMES = ['', 'Einsteiger', 'Fortgeschritten', 'Erfahren', 'Experte'];
 
@@ -77,6 +78,7 @@ function hasMatingMaterial(chess: Chess, color: 'w' | 'b'): boolean {
 
 export function EndgamePlay({ id }: { id: string }) {
   const lesson = ENDGAMES.find((e) => e.id === id) as EndgameLesson | undefined;
+  const { panelCollapsed, togglePanel } = useBoardLayout();
   const game = useRef(new Chess(lesson?.fen));
   const [fen, setFen] = useState(lesson?.fen ?? '');
   const [lastMove, setLastMove] = useState<string[] | null>(null);
@@ -85,6 +87,7 @@ export function EndgamePlay({ id }: { id: string }) {
   const [thinking, setThinking] = useState(false);
   const [hint, setHint] = useState<DrawShape[]>([]);
   const [tipIdx, setTipIdx] = useState(0);
+  const [infoOpen, setInfoOpen] = useState(false);
   const seq = useRef(0);
   const userColor = lesson ? turnColor(lesson.fen) : 'white';
   const uc = userColor === 'white' ? 'w' : 'b';
@@ -164,7 +167,12 @@ export function EndgamePlay({ id }: { id: string }) {
     setThinking(false);
     if (!r.bestmove) return;
     const { from, to, promotion } = parseUci(r.bestmove);
-    const m = game.current.move({ from, to, promotion });
+    let m: Move;
+    try {
+      m = game.current.move({ from, to, promotion });
+    } catch {
+      return;
+    }
     moveSound(m.san);
     setFen(game.current.fen());
     setLastMove([m.from, m.to]);
@@ -173,6 +181,10 @@ export function EndgamePlay({ id }: { id: string }) {
 
   useEffect(() => {
     if (lesson && turnColor(lesson.fen) !== userColor) void engineReply();
+    return () => {
+      seq.current++;
+      getEngine('bot').stop();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -203,6 +215,7 @@ export function EndgamePlay({ id }: { id: string }) {
 
   const restart = () => {
     seq.current++;
+    getEngine('bot').stop();
     game.current = new Chess(lesson.fen);
     setFen(lesson.fen);
     setLastMove(null);
@@ -213,22 +226,75 @@ export function EndgamePlay({ id }: { id: string }) {
   };
 
   const showHint = async () => {
+    const mySeq = seq.current;
     const r = await getEngine('analysis').search(game.current.fen(), { depth: 18, movetime: 1200 });
-    if (!r.bestmove) return;
+    if (mySeq !== seq.current || !r.bestmove) return;
     setHint([{ orig: r.bestmove.slice(0, 2) as Key, dest: r.bestmove.slice(2, 4) as Key, brush: 'paleGreen' }]);
   };
 
   const goalText = { mate: 'Setze matt', promote: 'Bringe einen Bauern zur Dame', hold: 'Halte remis', win: 'Gewinne die Stellung' }[lesson.goal];
 
   return (
-    <Page width="wide">
-      <PageHeader title={lesson.name} back="/endgames" />
-      <div className="board-layout">
-        <div className="board-col">
-          <div className="board-size no-eval">
-            <Board fen={fen} orientation={userColor} movable={status === 'play' && !thinking ? userColor : null} lastMove={lastMove} check={game.current.inCheck()} onMove={onMove} shapes={hint} />
-          </div>
+    <Page width="wide" className="sa-board-page">
+      {/* Kompakte mobile Kopfzeile (< 1024 px) */}
+      <header className="sa-mobile-topbar">
+        <IconButton icon="left" size="sm" label="Zurück" onClick={() => back('/endgames')} />
+        <div className="sa-mobile-top-main">
+          <span className="sa-mobile-top-title">{lesson.name}</span>
+          <span className="badge sa-tnum">
+            {userMoves}/{lesson.maxMoves}
+          </span>
+          {thinking && <Spinner size="sm" />}
         </div>
+        <div className="sa-mobile-top-actions">
+          <IconButton icon="info" size="sm" label="Tipps und Ziel" onClick={() => setInfoOpen(true)} />
+        </div>
+      </header>
+
+      <PageHeader
+        title={lesson.name}
+        back="/endgames"
+        actions={
+          <IconButton
+            icon="panelRight"
+            size="sm"
+            label={panelCollapsed ? 'Info-Leiste einblenden' : 'Info-Leiste einklappen'}
+            active={!panelCollapsed}
+            onClick={togglePanel}
+          />
+        }
+      />
+
+      <div className="board-layout" data-panel-collapsed={panelCollapsed ? '' : undefined}>
+        <div className="board-col">
+          {status !== 'play' && (
+            <div className={`only-mobile sa-inline-bar ${status === 'won' ? 'is-good' : 'is-bad'}`}>
+              <span className="sa-semibold sa-ellipsis">
+                {status === 'won' ? 'Geschafft!' : 'Nicht ganz:'} {reason}
+              </span>
+            </div>
+          )}
+
+          <div className="sa-board-fit">
+            <div className="board-row">
+              <div className="board-size no-eval">
+                <Board fen={fen} orientation={userColor} movable={status === 'play' && !thinking ? userColor : null} lastMove={lastMove} check={game.current.inCheck()} onMove={onMove} shapes={hint} />
+              </div>
+            </div>
+          </div>
+
+          {panelCollapsed && (
+            <div className="sa-stage-quickbar">
+              <Button size="sm" icon="bulb" onClick={() => void showHint()} disabled={status !== 'play' || thinking}>
+                Bester Zug
+              </Button>
+              <Button variant={status !== 'play' ? 'primary' : 'secondary'} size="sm" icon="refresh" onClick={restart}>
+                Neustart
+              </Button>
+            </div>
+          )}
+        </div>
+
         <div className="side-panel">
           <div className="card stack">
             <p className="text-sm muted">{lesson.desc}</p>
@@ -261,7 +327,7 @@ export function EndgamePlay({ id }: { id: string }) {
               <strong>Tipp {tipIdx + 1}/{lesson.tips.length}: </strong>
               {lesson.tips[tipIdx]}
               {lesson.tips.length > 1 && (
-                <Button variant="ghost" size="sm" onClick={() => setTipIdx((i) => (i + 1) % lesson.tips.length)}>
+                <Button variant="ghost" size="sm" onClick={() => setTipIdx((idx) => (idx + 1) % lesson.tips.length)}>
                   Weiter
                 </Button>
               )}
@@ -290,6 +356,55 @@ export function EndgamePlay({ id }: { id: string }) {
           </div>
         </div>
       </div>
+
+      {/* Kompakte feste Aktionsleiste unten (< 1024 px): kein Scrollen */}
+      <div className="sa-mobile-dock" role="toolbar" aria-label="Endspiel-Steuerung">
+        <div className="sa-dock-group">
+          <button
+            type="button"
+            className="sa-dock-btn"
+            onClick={() => void showHint()}
+            disabled={status !== 'play' || thinking}
+            aria-label="Bester Zug"
+            title="Bester Zug"
+          >
+            <Icon name="bulb" size={20} />
+            <span className="sa-dock-label">Tipp</span>
+          </button>
+          <button type="button" className="sa-dock-btn" onClick={() => setInfoOpen(true)} aria-label="Tipps und Ziel" title="Tipps">
+            <Icon name="book" size={20} />
+            <span className="sa-dock-label">Tipps</span>
+          </button>
+        </div>
+        <button
+          type="button"
+          className={`sa-dock-btn ${status !== 'play' ? 'is-primary' : ''}`}
+          onClick={restart}
+          aria-label="Neustart"
+          title="Neustart"
+        >
+          <Icon name="refresh" size={18} />
+          <span className={status !== 'play' ? undefined : 'sa-dock-label'}>Neustart</span>
+        </button>
+      </div>
+
+      <Dialog open={infoOpen} onClose={() => setInfoOpen(false)} title={lesson.name}>
+        <div className="col gap-12">
+          <p className="text-sm muted">{lesson.desc}</p>
+          <div className="small sa-semibold">
+            Ziel: {goalText} {lesson.goal === 'hold' ? `(${lesson.maxMoves} Züge)` : `in max. ${lesson.maxMoves} Zügen`}
+          </div>
+          <div className="comment-box">
+            <strong>Tipp {tipIdx + 1}/{lesson.tips.length}: </strong>
+            {lesson.tips[tipIdx]}
+            {lesson.tips.length > 1 && (
+              <Button variant="ghost" size="sm" onClick={() => setTipIdx((idx) => (idx + 1) % lesson.tips.length)}>
+                Nächster Tipp
+              </Button>
+            )}
+          </div>
+        </div>
+      </Dialog>
     </Page>
   );
 }

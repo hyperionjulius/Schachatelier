@@ -204,13 +204,15 @@ export function LichessRatingPill({ withPuzzle = false }: { withPuzzle?: boolean
   if (!ready || !account) return null;
   const keys = [...mainPerfs(account), ...(withPuzzle ? ['puzzle'] : [])];
   return (
-    <div className="card-flat row" style={{ padding: '10px 16px', gap: 18, cursor: 'pointer' }} onClick={() => navigate('/lichess')} title={`Lichess-Wertungen von ${account.username} – „?“ = noch vorläufig`}>
+    <div
+      className="kpi-strip sa-clickable"
+      onClick={() => navigate('/lichess')}
+      title={`Lichess-Wertungen von ${account.username} – „?“ = noch vorläufig`}
+    >
       {keys.map((k) => (
         <div key={k} className="stat">
-          <span className="v" style={{ fontSize: 22 }}>
-            {ratingText(account.perfs?.[k])}
-          </span>
           <span className="l">Lichess {PERF_LABEL[k]}</span>
+          <span className="v">{ratingText(account.perfs?.[k])}</span>
         </div>
       ))}
     </div>

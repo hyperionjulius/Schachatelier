@@ -8,9 +8,10 @@ import { THEMES } from '../lib/themes';
 import { currentLevel, isDone, LEVELS, startLevel } from '../lib/path';
 import { botById } from '../lib/bots';
 import { Avatar } from './Play';
+import { gameLink } from './Game';
 import { LichessSummaryCard } from '../components/LichessConnect';
 import { useLichessReady } from '../lib/lichess';
-import type { GameRecord } from '../lib/types';
+import type { ActiveGame, GameRecord } from '../lib/types';
 
 const SOURCE: Record<string, { emoji: string; color: string; label: string }> = {
   local: { emoji: '2P', color: '#26c2a3', label: 'Zu zweit' },
@@ -98,14 +99,22 @@ export function PathPage() {
 
 export function Games() {
   const games = useStore((s) => s.games);
+  const activeGame = useStore((s) => s.activeGame);
+  const pausedGames = useStore((s) => s.pausedGames);
   const [filter, setFilter] = useState<'all' | 'bot' | 'other'>('all');
   const [del, setDel] = useState<GameRecord | null>(null);
+  const [delPaused, setDelPaused] = useState<ActiveGame | null>(null);
+  const resumable = [
+    ...(activeGame ? [activeGame] : []),
+    ...pausedGames.filter((p) => p.id !== activeGame?.id),
+  ];
   const shown = games.filter((g) => filter === 'all' || (filter === 'bot') === isBotGame(g));
+  const totalCount = games.length + resumable.length;
   return (
     <Page width="narrow">
       <PageHeader
         title="Partien & Review"
-        subtitle={`${games.length} Partien. Tippe eine Partie an, um sie analysieren zu lassen.`}
+        subtitle={`${totalCount} ${totalCount === 1 ? 'Partie' : 'Partien'}. Tippe eine abgeschlossene Partie an, um sie analysieren zu lassen.`}
         back="/mehr"
         actions={
           <div className="btn-row">
@@ -118,6 +127,66 @@ export function Games() {
           </div>
         }
       />
+      {resumable.length > 0 && filter !== 'other' && (
+        <section className="section sa-mb-16">
+          <div className="section-head">
+            <h2>Unterbrochene Partien</h2>
+            <span className="text-xs muted">{resumable.length} offen</span>
+          </div>
+          <div className="list is-boxed">
+            {resumable.map((g) => {
+              const bot = botById(g.botId, g.botElo);
+              const moves = Math.ceil(g.sans.length / 2);
+              const resumeHref = gameLink(g.botId, {
+                color: g.userColor,
+                tc: g.tc,
+                assist: g.assist,
+                course: g.courseId,
+                resume: true,
+                resumeId: g.id,
+              });
+              return (
+                <div key={g.id} className="list-row sa-clickable" onClick={() => navigate(resumeHref)}>
+                  <Avatar bot={bot} />
+                  <span className="list-body">
+                    <span className="list-title">
+                      {bot.name} <span className="muted num">({bot.elo})</span>{' '}
+                      <span className="text-xs muted">· du mit {g.userColor === 'white' ? 'Weiß' : 'Schwarz'}</span>
+                    </span>
+                    <span className="list-meta">
+                      {new Date(g.updatedAt).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })} · {moves}{' '}
+                      {moves === 1 ? 'Zug' : 'Züge'}
+                      {g.tc && g.tc !== 'none' ? ` · ${g.tc}` : ''}
+                    </span>
+                  </span>
+                  <span className="list-trail">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon="play"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate(resumeHref);
+                      }}
+                    >
+                      Weiter
+                    </Button>
+                    <IconButton
+                      icon="trash"
+                      size="sm"
+                      label="Unterbrochene Partie löschen"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDelPaused(g);
+                      }}
+                    />
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
       {games.some((g) => !isBotGame(g)) && (
         <div className="sa-mb-12">
           <Seg
@@ -177,7 +246,7 @@ export function Games() {
             );
           })}
         </div>
-      ) : (
+      ) : !resumable.length ? (
         <div className="card">
           <EmptyState
             icon="grid"
@@ -190,7 +259,7 @@ export function Games() {
             }
           />
         </div>
-      )}
+      ) : null}
       <Dialog
         open={Boolean(del)}
         onClose={() => setDel(null)}
@@ -218,7 +287,46 @@ export function Games() {
           Die Partie und die daraus entstandenen Fehler-Aufgaben werden entfernt. Deine Spielstärke bleibt unverändert.
         </p>
       </Dialog>
+      <Dialog
+        open={Boolean(delPaused)}
+        onClose={() => setDelPaused(null)}
+        title="Unterbrochene Partie löschen?"
+        actions={
+          delPaused ? (
+            <>
+              <Button variant="ghost" onClick={() => setDelPaused(null)}>
+                Abbrechen
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  useStore.getState().deletePausedGame(delPaused.id);
+                  setDelPaused(null);
+                }}
+              >
+                Endgültig löschen
+              </Button>
+            </>
+          ) : null
+        }
+      >
+        <p className="muted">
+          Diese abgebrochene Partie wird endgültig entfernt und kann nicht mehr fortgesetzt werden.
+        </p>
+      </Dialog>
     </Page>
+  );
+}
+
+function ThemeBar({ theme, rate, att }: { theme: string; rate: number; att: number }) {
+  return (
+    <div className="bar-row sa-clickable" onClick={() => navigate(`/puzzles/train?mode=theme&theme=${theme}`)} title={`${att} Versuche`}>
+      <span>{THEMES[theme]?.name}</span>
+      <div className="bar">
+        <div style={{ width: `${rate * 100}%`, background: rate >= 0.7 ? 'var(--accent)' : rate >= 0.5 ? 'var(--warning)' : 'var(--danger)' }} />
+      </div>
+      <strong className="num sa-text-right">{Math.round(rate * 100)} %</strong>
+    </div>
   );
 }
 
@@ -235,16 +343,6 @@ export default function Profile() {
   const avgAcc = reviewed.length ? reviewed.reduce((n, g) => n + userAccuracy(g)!, 0) / reviewed.length : 0;
   const totalXp = Object.values(s.days).reduce((n, d) => n + d.xp, 0);
   const lichessReady = useLichessReady();
-
-  const Bar = ({ theme, rate, att }: { theme: string; rate: number; att: number }) => (
-    <div className="bar-row sa-clickable" onClick={() => navigate(`/puzzles/train?mode=theme&theme=${theme}`)} title={`${att} Versuche`}>
-      <span>{THEMES[theme]?.name}</span>
-      <div className="bar">
-        <div style={{ width: `${rate * 100}%`, background: rate >= 0.7 ? 'var(--accent)' : rate >= 0.5 ? 'var(--warning)' : 'var(--danger)' }} />
-      </div>
-      <strong className="num sa-text-right">{Math.round(rate * 100)} %</strong>
-    </div>
-  );
 
   return (
     <Page>
@@ -313,7 +411,7 @@ export default function Profile() {
               <span className="card-title">Stärken</span>
             </div>
           </div>
-          {best.length ? best.map((b) => <Bar key={b.theme} {...b} />) : <p className="text-sm muted">Löse mehr Aufgaben, um deine Stärken zu sehen.</p>}
+          {best.length ? best.map((b) => <ThemeBar key={b.theme} {...b} />) : <p className="text-sm muted">Löse mehr Aufgaben, um deine Stärken zu sehen.</p>}
         </div>
         <div className="card">
           <div className="card-head">
@@ -322,7 +420,7 @@ export default function Profile() {
               <span className="card-title">Baustellen</span>
             </div>
           </div>
-          {worst.length ? worst.map((b) => <Bar key={b.theme} {...b} />) : <p className="text-sm muted">Noch nicht genug Daten.</p>}
+          {worst.length ? worst.map((b) => <ThemeBar key={b.theme} {...b} />) : <p className="text-sm muted">Noch nicht genug Daten.</p>}
         </div>
       </div>
 

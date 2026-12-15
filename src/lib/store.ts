@@ -83,6 +83,14 @@ interface State {
   achievements: Record<string, number>;
   lastPlaced?: number;
   activeGame: ActiveGame | null;
+  /** Abgebrochene/ausgeblendete Bot-Partien, die unter „Meine Partien“ noch fortgesetzt oder gelöscht werden können */
+  pausedGames: ActiveGame[];
+  /** IDs von Partien, die per × aus dem Fortsetzen-Banner ausgeblendet wurden */
+  dismissedActiveIds: string[];
+  /** Eröffnungskurse im Schnellzugriff „Aktuell im Training“ */
+  learningCourseIds: string[];
+  /** Kurse, die der Nutzer per × aus dem Schnellzugriff entfernt hat */
+  dismissedLearningCourseIds: string[];
   /** Zeitpunkt des letzten Zurücksetzens/Backup-Imports – dieser Stand gewinnt beim Sync komplett */
   resetAt: number;
   /** Gelöschte Partien/Repertoires, damit der Sync sie nicht von anderen Geräten zurückholt */
@@ -111,6 +119,10 @@ interface Actions {
   coordResult: (score: number) => void;
   unlock: (id: string) => boolean;
   setActiveGame: (g: ActiveGame | null) => void;
+  dismissActiveGame: () => void;
+  deletePausedGame: (id: string) => void;
+  markCourseLearning: (courseId: string) => void;
+  dismissLearningCourse: (courseId: string) => void;
   addGames: (g: GameRecord[]) => number;
   deleteGame: (id: string) => void;
   /** Backup einspielen: ersetzt den Stand auf allen Geräten */
@@ -161,6 +173,10 @@ const initial: State = {
   coordBest: 0,
   achievements: {},
   activeGame: null,
+  pausedGames: [],
+  dismissedActiveIds: [],
+  learningCourseIds: [],
+  dismissedLearningCourseIds: [],
   resetAt: 0,
   deletedIds: [],
 };
@@ -319,11 +335,18 @@ export const useStore = create<State & Actions>()(
 
       lineLearned: (courseId, lineId, mistakes) => {
         const key = `${courseId}/${lineId}`;
-        const cur = get().lines[key] ?? { learned: false, mistakes: {}, reps: 0 };
+        const s = get();
+        const cur = s.lines[key] ?? { learned: false, mistakes: {}, reps: 0 };
         const m = { ...cur.mistakes };
         for (const ply of mistakes) m[ply] = (m[ply] || 0) + 1;
         const card = cur.card ?? review(newCard(), mistakes.length ? 1 : 2);
-        set({ lines: { ...get().lines, [key]: { ...cur, learned: true, card, mistakes: m, reps: cur.reps + 1 } } });
+        const learningCourseIds = [courseId, ...s.learningCourseIds.filter((id) => id !== courseId)].slice(0, 30);
+        const dismissedLearningCourseIds = s.dismissedLearningCourseIds.filter((id) => id !== courseId);
+        set({
+          lines: { ...s.lines, [key]: { ...cur, learned: true, card, mistakes: m, reps: cur.reps + 1 } },
+          learningCourseIds,
+          dismissedLearningCourseIds,
+        });
         get().addXp(15, 'lines');
       },
 
@@ -366,6 +389,7 @@ export const useStore = create<State & Actions>()(
           playElo: { r: Math.max(100, r), games: s.playElo.games + 1 },
           botResults: { ...s.botResults, [g.botId]: nbr },
           activeGame: s.activeGame?.id === g.id ? null : s.activeGame,
+          pausedGames: s.pausedGames.filter((p) => p.id !== g.id),
         });
         get().addXp(25, 'games');
       },
@@ -401,7 +425,53 @@ export const useStore = create<State & Actions>()(
         set({ achievements: { ...get().achievements, [id]: Date.now() } });
         return true;
       },
-      setActiveGame: (g) => set({ activeGame: g }),
+      setActiveGame: (g) => {
+        const s = get();
+        if (!g) {
+          set({ activeGame: null });
+          return;
+        }
+        if (s.deletedIds.includes(g.id)) return;
+        set({
+          activeGame: g,
+          pausedGames: s.pausedGames.filter((p) => p.id !== g.id),
+          dismissedActiveIds: s.dismissedActiveIds.filter((id) => id !== g.id),
+        });
+      },
+      dismissActiveGame: () => {
+        const s = get();
+        const cur = s.activeGame;
+        if (!cur) return;
+        const pausedGames = [cur, ...s.pausedGames.filter((p) => p.id !== cur.id)].slice(0, 15);
+        const dismissedActiveIds = [cur.id, ...s.dismissedActiveIds.filter((id) => id !== cur.id)].slice(0, 120);
+        set({ activeGame: null, pausedGames, dismissedActiveIds });
+        flushStorage();
+      },
+      deletePausedGame: (id) => {
+        const s = get();
+        set({
+          activeGame: s.activeGame?.id === id ? null : s.activeGame,
+          pausedGames: s.pausedGames.filter((p) => p.id !== id),
+          dismissedActiveIds: [id, ...s.dismissedActiveIds.filter((x) => x !== id)].slice(0, 120),
+          deletedIds: [id, ...s.deletedIds.filter((x) => x !== id)].slice(0, 500),
+        });
+        flushStorage();
+      },
+      markCourseLearning: (courseId) => {
+        const s = get();
+        set({
+          learningCourseIds: [courseId, ...s.learningCourseIds.filter((id) => id !== courseId)].slice(0, 30),
+          dismissedLearningCourseIds: s.dismissedLearningCourseIds.filter((id) => id !== courseId),
+        });
+      },
+      dismissLearningCourse: (courseId) => {
+        const s = get();
+        set({
+          learningCourseIds: s.learningCourseIds.filter((id) => id !== courseId),
+          dismissedLearningCourseIds: [courseId, ...s.dismissedLearningCourseIds.filter((id) => id !== courseId)].slice(0, 100),
+        });
+        flushStorage();
+      },
       addGames: (list) => {
         const s = get();
         const have = new Set(s.games.map((g) => g.id));

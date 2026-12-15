@@ -28,6 +28,7 @@ export interface TutorDrawerProps {
   onConsumeInitialQuestion?: () => void;
   focused?: boolean;
   onToggleFocus?: () => void;
+  onCollapse?: () => void;
   hasMove?: boolean;
   positionLabel?: string;
 }
@@ -105,6 +106,7 @@ export default function TutorDrawer({
   onConsumeInitialQuestion,
   focused = false,
   onToggleFocus,
+  onCollapse,
   hasMove = true,
   positionLabel,
 }: TutorDrawerProps) {
@@ -161,8 +163,17 @@ export default function TutorDrawer({
     };
   }, [isActive]);
 
-  // Load history when sessionKey changes
+  // Load history when sessionKey changes (and reset stale messages from previous session)
+  const prevSessionRef = useRef(sessionKey);
   useEffect(() => {
+    if (prevSessionRef.current !== sessionKey) {
+      prevSessionRef.current = sessionKey;
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setLoading(false);
+      messagesRef.current = [];
+      setMessages([]);
+    }
     if (!isActive) return;
     let alive = true;
     void getTutorHistory(sessionKey).then((hist) => {
@@ -461,6 +472,9 @@ export default function TutorDrawer({
               active={focused}
               onClick={onToggleFocus}
             />
+          ) : null}
+          {isDocked && onCollapse ? (
+            <IconButton icon="panelLeft" size="sm" label="Tutor einklappen" onClick={onCollapse} />
           ) : null}
           {!isDocked ? <IconButton icon="x" size="sm" label="Schließen" onClick={onClose} /> : null}
         </div>

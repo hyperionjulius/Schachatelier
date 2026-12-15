@@ -241,4 +241,141 @@ describe('SelfChess Rauchtest', () => {
       accent: 'theme',
     });
   });
+
+  it('Seitenleiste und Studio-Panels lassen sich einklappen und mobil gibt es eine feste Aktionsleiste', async () => {
+    const el = await visit('/puzzles/train');
+    const shell = el.querySelector('.app-shell');
+    expect(shell).not.toBeNull();
+    const collapseSidebarBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Seitenleiste einklappen"]');
+    expect(collapseSidebarBtn).not.toBeNull();
+    await act(async () => {
+      collapseSidebarBtn!.click();
+    });
+    expect(shell!.hasAttribute('data-sidebar-collapsed')).toBe(true);
+    const reopenSidebarBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Seitenleiste einblenden"]');
+    expect(reopenSidebarBtn).not.toBeNull();
+    await act(async () => {
+      reopenSidebarBtn!.click();
+    });
+    expect(shell!.hasAttribute('data-sidebar-collapsed')).toBe(false);
+
+    const desk = el.querySelector('.desk');
+    expect(desk).not.toBeNull();
+    const collapsePanelBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Steuerleiste einklappen"]');
+    expect(collapsePanelBtn).not.toBeNull();
+    await act(async () => {
+      collapsePanelBtn!.click();
+    });
+    expect(desk!.hasAttribute('data-panel-collapsed')).toBe(true);
+
+    const dock = el.querySelector('.sa-mobile-dock');
+    expect(dock).not.toBeNull();
+    expect(dock!.querySelector('button[aria-label="Hinweis"]')).not.toBeNull();
+    expect(dock!.querySelector('button[aria-label="Lösung zeigen"]')).not.toBeNull();
+    expect(errors).toEqual([]);
+  });
+
+  it('usePuzzle behält usedHint über mehrzügige Aufgaben bei', async () => {
+    const { usePuzzle } = await import('../src/components/usePuzzle');
+    const results: { win: boolean; usedHint: boolean }[] = [];
+    let latest: ReturnType<typeof usePuzzle> | null = null;
+    const multiMovePuzzle = {
+      id: 'multi-hint-test',
+      fen: '6k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 1',
+      // Schwarz spielt h7-h6, Weiß spielt d1-d8+, Schwarz spielt g8-h7, Weiß spielt d8-h8#? Nein, nehmen wir eine echte 2-Zug-Folge:
+      // g8h7 ist legal, dann d8d7 etc.
+      moves: ['h7h6', 'd1d8', 'g8h7', 'd8d7'],
+      rating: 1200,
+      themes: ['fork'],
+      openings: [],
+    };
+    function Harness() {
+      latest = usePuzzle(multiMovePuzzle, {
+        startDelay: 10,
+        replyDelay: 10,
+        onResult: (win, usedHint) => results.push({ win, usedHint }),
+      });
+      return null;
+    }
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    await act(async () => {
+      root = createRoot(el);
+      root.render(<Harness />);
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    expect(latest!.status).toBe('playing');
+    await act(async () => {
+      latest!.hint();
+    });
+    await act(async () => {
+      latest!.onMove('d1', 'd8');
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    await act(async () => {
+      latest!.onMove('d8', 'd7');
+    });
+    expect(latest!.status).toBe('solved');
+    expect(results).toEqual([{ win: true, usedHint: true }]);
+    expect(errors).toEqual([]);
+  });
+
+  it('Verlassen von Taktik entfernt Fokus-Lock und ausgeblendete Partie bleibt in Meine Partien', async () => {
+    const { navigate } = await import('../src/design/react/index.ts');
+    const { useStore } = await import('../src/lib/store');
+    const el = await visit('/puzzles/train', 300);
+    expect(el.querySelector('.app-shell')?.hasAttribute('data-focus')).toBe(true);
+    expect(el.querySelector('.page-studio')).not.toBeNull();
+
+    // Wechsel zurück auf Startseite: Fokus und preserved .page-studio müssen sauber weg sein
+    await act(async () => {
+      navigate('/');
+      await new Promise((r) => setTimeout(r, 150));
+    });
+    expect(el.querySelector('.app-shell')?.hasAttribute('data-focus')).toBe(false);
+    expect(el.querySelector('.page-studio')).toBeNull();
+
+    // Ausgeblendete Partie verschwindet aus dem Banner und taucht unter /games auf
+    await act(async () => {
+      useStore.getState().setActiveGame({
+        id: 'gdismiss',
+        botId: 'lina',
+        botElo: 950,
+        userColor: 'white',
+        tc: 'none',
+        assist: true,
+        startFen: new Chess().fen(),
+        sans: ['e4', 'e5'],
+        updatedAt: Date.now(),
+      });
+      useStore.getState().dismissActiveGame();
+      navigate('/games');
+      await new Promise((r) => setTimeout(r, 150));
+    });
+    expect(useStore.getState().activeGame).toBeNull();
+    expect(el.textContent).toContain('Unterbrochene Partien');
+    expect(el.textContent).toContain('Lina');
+
+    // Endgültig löschen entfernt sie vollständig
+    await act(async () => {
+      useStore.getState().deletePausedGame('gdismiss');
+      await new Promise((r) => setTimeout(r, 100));
+    });
+    expect(useStore.getState().pausedGames.some((g) => g.id === 'gdismiss')).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
+  it('Zen-Modus klappt alle Leisten ein und stellt vorherigen Stand wieder her', async () => {
+    const layout = await import('../src/lib/useBoardLayout');
+    if (layout.isZenState()) layout.toggleZenLayout();
+    expect(layout.isZenState()).toBe(false);
+    layout.toggleZenLayout();
+    expect(layout.isZenState()).toBe(true);
+    layout.toggleZenLayout();
+    expect(layout.isZenState()).toBe(false);
+  });
 });

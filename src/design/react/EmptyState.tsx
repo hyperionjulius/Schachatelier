@@ -1,4 +1,4 @@
-// Automatisch kopiert aus Designregeln/kit (Version 1.0.0) – nicht hier bearbeiten
+// Automatisch kopiert aus Designregeln/kit (Version 1.1.0) – nicht hier bearbeiten
 import type { ReactNode } from 'react';
 import { Icon, type IconName } from './Icon.tsx';
 

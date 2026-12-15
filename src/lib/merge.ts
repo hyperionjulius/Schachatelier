@@ -1,7 +1,7 @@
 // Führt zwei Spielstände (z. B. Handy und PC) zusammen, ohne Fortschritt zu verlieren.
 // Listen werden vereinigt, Zähler wachsen nur, Wertungen kommen vom Gerät mit der jüngsten Aktivität.
 import { normalizeState, type StoreData } from './store';
-import type { GameRecord, LineProgress, MistakeCard } from './types';
+import type { ActiveGame, GameRecord, LineProgress, MistakeCard } from './types';
 
 type S = StoreData;
 
@@ -27,7 +27,15 @@ function mergeRecord<T>(a: Record<string, T>, b: Record<string, T>, pick: (x: T,
 
 /** Hat dieser Stand überhaupt Fortschritt? (frisches Gerät = nein) */
 export function hasProgress(s: S): boolean {
-  return s.profile.onboarded || s.puzzleLog.length > 0 || s.games.length > 0 || Object.keys(s.lines).length > 0;
+  return (
+    s.profile.onboarded ||
+    s.puzzleLog.length > 0 ||
+    s.games.length > 0 ||
+    Object.keys(s.lines).length > 0 ||
+    Boolean(s.activeGame) ||
+    s.pausedGames.length > 0 ||
+    s.learningCourseIds.length > 0
+  );
 }
 
 /**
@@ -63,8 +71,27 @@ export function mergeStates(aIn: Partial<S>, bIn: Partial<S>, aAt: number, bAt: 
 
   const pickLine = (x: LineProgress, y: LineProgress) => (y.reps > x.reps || (y.reps === x.reps && (y.card?.due ?? 0) > (x.card?.due ?? 0)) ? y : x);
 
-  const activeGame = !a.activeGame ? b.activeGame : !b.activeGame ? a.activeGame : a.activeGame.updatedAt >= b.activeGame.updatedAt ? a.activeGame : b.activeGame;
-  const finished = activeGame && games.some((g) => g.id === activeGame.id);
+  const dismissedActive = new Set([...a.dismissedActiveIds, ...b.dismissedActiveIds]);
+  const finishedIds = new Set(games.map((g) => g.id));
+  const rawActive = !a.activeGame ? b.activeGame : !b.activeGame ? a.activeGame : a.activeGame.updatedAt >= b.activeGame.updatedAt ? a.activeGame : b.activeGame;
+  const activeDismissedOrGone = !rawActive || finishedIds.has(rawActive.id) || deleted.has(rawActive.id) || dismissedActive.has(rawActive.id);
+  const activeGame = activeDismissedOrGone ? null : rawActive;
+
+  const extraPaused: ActiveGame[] =
+    rawActive && dismissedActive.has(rawActive.id) && !deleted.has(rawActive.id) && !finishedIds.has(rawActive.id)
+      ? [rawActive]
+      : [];
+  const mergedPaused = unionBy<ActiveGame>(a.pausedGames, b.pausedGames, (g) => g.id, (x, y) => (y.updatedAt > x.updatedAt ? y : x));
+  const pausedGames = unionBy<ActiveGame>(mergedPaused, extraPaused, (g) => g.id, (x, y) => (y.updatedAt > x.updatedAt ? y : x))
+    .filter((g) => !deleted.has(g.id) && !finishedIds.has(g.id) && g.id !== activeGame?.id)
+    .sort((x, y) => y.updatedAt - x.updatedAt)
+    .slice(0, 15);
+
+  const dismissedLearning = new Set(newer.dismissedLearningCourseIds);
+  for (const id of older.dismissedLearningCourseIds) {
+    if (!newer.learningCourseIds.includes(id)) dismissedLearning.add(id);
+  }
+  const learningCourseIds = [...new Set([...newer.learningCourseIds, ...older.learningCourseIds])].filter((id) => !dismissedLearning.has(id)).slice(0, 30);
 
   return {
     ...older,
@@ -91,7 +118,11 @@ export function mergeStates(aIn: Partial<S>, bIn: Partial<S>, aAt: number, bAt: 
     coordBest: Math.max(a.coordBest, b.coordBest),
     achievements: mergeRecord(a.achievements, b.achievements, (x, y) => Math.min(x, y)),
     lastPlaced: Math.max(a.lastPlaced ?? 0, b.lastPlaced ?? 0) || undefined,
-    activeGame: finished ? null : activeGame,
+    activeGame,
+    pausedGames,
+    dismissedActiveIds: [...dismissedActive].slice(-120),
+    learningCourseIds,
+    dismissedLearningCourseIds: [...dismissedLearning].slice(-100),
     resetAt: Math.max(a.resetAt, b.resetAt),
     deletedIds: [...deleted].slice(-500),
   };

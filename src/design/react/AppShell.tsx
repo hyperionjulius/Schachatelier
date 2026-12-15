@@ -1,5 +1,6 @@
-// Automatisch kopiert aus Designregeln/kit (Version 1.0.0) – nicht hier bearbeiten
-import { useEffect, type ReactNode } from 'react';
+// Automatisch kopiert aus Designregeln/kit (Version 1.1.0) – nicht hier bearbeiten
+import { useEffect, useState, type ReactNode } from 'react';
+import { IconButton } from './Button.tsx';
 import { Icon, type IconName } from './Icon.tsx';
 import { linkProps } from './router.ts';
 
@@ -34,6 +35,11 @@ export interface AppShellProps {
   status?: ReactNode;
   dock?: ReactNode;
   focus?: boolean;
+  /** Erlaubt am Desktop/iPad (≥ 1024 px) das Einklappen der linken Seitenleiste. */
+  sidebarCollapsible?: boolean;
+  /** Gesteuerter Zustand der Seitenleiste (optional; sonst intern verwaltet). */
+  sidebarCollapsed?: boolean;
+  onSidebarCollapsedChange?: (collapsed: boolean) => void;
   children: ReactNode;
 }
 
@@ -70,8 +76,18 @@ export function AppShell({
   status,
   dock,
   focus = false,
+  sidebarCollapsible = false,
+  sidebarCollapsed,
+  onSidebarCollapsedChange,
   children,
 }: AppShellProps) {
+  const [internalCollapsed, setInternalCollapsed] = useState(false);
+  const collapsed = sidebarCollapsible ? (sidebarCollapsed ?? internalCollapsed) : false;
+  const setCollapsed = (next: boolean) => {
+    if (sidebarCollapsed === undefined) setInternalCollapsed(next);
+    onSidebarCollapsedChange?.(next);
+  };
+
   useEffect(() => {
     const isDev = (import.meta as { env?: { DEV?: boolean } }).env?.DEV !== false;
     if (isDev && tabs.length > 5) {
@@ -87,14 +103,26 @@ export function AppShell({
       className="app-shell"
       data-focus={focus ? '' : undefined}
       data-dock={dock ? '' : undefined}
+      data-sidebar-collapsed={collapsed ? '' : undefined}
     >
       <aside className="app-sidebar">
-        <a className="app-brand" {...linkProps(brand.to ?? '/')}>
-          <span className="app-brand-logo" aria-hidden="true">
-            {brand.logo}
-          </span>
-          <span>{brand.name}</span>
-        </a>
+        <div className="app-sidebar-head">
+          <a className="app-brand" {...linkProps(brand.to ?? '/')}>
+            <span className="app-brand-logo" aria-hidden="true">
+              {brand.logo}
+            </span>
+            <span>{brand.name}</span>
+          </a>
+          {sidebarCollapsible ? (
+            <IconButton
+              icon="panelLeft"
+              size="sm"
+              label="Seitenleiste einklappen"
+              className="app-sidebar-toggle"
+              onClick={() => setCollapsed(true)}
+            />
+          ) : null}
+        </div>
 
         {sidebarAction ? <div className="app-sidebar-action">{sidebarAction}</div> : null}
 
@@ -136,7 +164,17 @@ export function AppShell({
         ) : null}
       </aside>
 
-      <main className="app-main">{children}</main>
+      <main className="app-main">
+        {collapsed ? (
+          <IconButton
+            icon="panelLeft"
+            label="Seitenleiste einblenden"
+            className="app-sidebar-reopen"
+            onClick={() => setCollapsed(false)}
+          />
+        ) : null}
+        {children}
+      </main>
 
       {dock ? <div className="app-dock">{dock}</div> : null}
 

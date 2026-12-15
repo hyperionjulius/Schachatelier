@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Chess } from 'chess.js';
-import { Button, IconButton, Page, PageHeader, Seg, navigate, toast } from '../design/react/index.ts';
+import { Button, Dialog, Icon, IconButton, Page, PageHeader, Seg, back, navigate, toast } from '../design/react/index.ts';
 import Board from '../components/Board';
 import { findCourse, identifyOpening } from '../lib/openings';
 import { parseCoursePgn } from '../lib/coursePgn';
 import { useStore } from '../lib/store';
+import { useBoardLayout } from '../lib/useBoardLayout';
 import { formatSan, START_FEN } from '../lib/chess';
 import { moveSound } from '../lib/sound';
 import type { Course, CourseLine } from '../lib/types';
@@ -28,6 +29,7 @@ const EMOJIS = ['📘', '⚡', '🛡️', '🔥', '🎯', '🌟', '🐉', '🏰'
 export default function RepertoireEditor({ id }: { id: string }) {
   const existing = id !== 'new' ? findCourse(id) : undefined;
   const notation = useStore((s) => s.settings.notation);
+  const { panelCollapsed, togglePanel } = useBoardLayout();
   const [name, setName] = useState(existing?.name ?? '');
   const [side, setSide] = useState<'white' | 'black'>(existing?.side ?? 'white');
   const [desc, setDesc] = useState(existing?.description ?? '');
@@ -38,6 +40,7 @@ export default function RepertoireEditor({ id }: { id: string }) {
   const [moves, setMoves] = useState<DraftMove[]>([]);
   const [opening, setOpening] = useState('');
   const [pgnText, setPgnText] = useState('');
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   const fens = useMemo(() => {
     const c = new Chess();
@@ -64,6 +67,7 @@ export default function RepertoireEditor({ id }: { id: string }) {
       setLineName('');
       setMoves([]);
     }
+    setSheetOpen(false);
   };
 
   const onMove = (from: string, to: string, promotion?: string) => {
@@ -99,6 +103,7 @@ export default function RepertoireEditor({ id }: { id: string }) {
   const saveCourse = () => {
     if (!name.trim() || !lines.length) {
       toast({ icon: 'info', title: 'Fast fertig', text: 'Gib einen Namen ein und füge mindestens eine Linie hinzu.' });
+      setSheetOpen(true);
       return;
     }
     const course: Course = {
@@ -121,119 +126,190 @@ export default function RepertoireEditor({ id }: { id: string }) {
   };
 
   const last = moves[moves.length - 1];
+  const backPath = existing ? `/openings/${existing.id}` : '/openings';
 
-  return (
-    <Page width="wide">
-      <PageHeader title={existing ? 'Repertoire bearbeiten' : 'Neues Repertoire'} back={existing ? `/openings/${existing.id}` : '/openings'} />
-      <div className="board-layout">
-        <div className="board-col">
-          <div className="board-size no-eval">
-            <Board fen={fen} orientation={side} movable={editing !== null ? 'both' : null} lastMove={lastMove} onMove={onMove} />
+  const editorForm = (
+    <div className="col gap-12">
+      <div className="card stack">
+        <div className="cluster">
+          <select className="select sa-emoji-select" value={emoji} onChange={(e) => setEmoji(e.target.value)} aria-label="Symbol">
+            {EMOJIS.map((e) => (
+              <option key={e}>{e}</option>
+            ))}
+          </select>
+          <input className="input grow" placeholder="Name, z. B. „Mein Sizilianisch“" value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div className="spread">
+          <span className="text-sm muted">Ich spiele</span>
+          <Seg label="Farbe" value={side} options={[{ value: 'white', label: '♔ Weiß' }, { value: 'black', label: '♚ Schwarz' }]} onChange={setSide} />
+        </div>
+        <textarea className="textarea" rows={2} placeholder="Beschreibung (optional)" value={desc} onChange={(e) => setDesc(e.target.value)} />
+      </div>
+
+      {editing === null ? (
+        <div className="card stack">
+          <div className="card-head">
+            <span className="card-title">Linien ({lines.length})</span>
+            <Button size="sm" icon="plus" onClick={() => startLine(-1)}>
+              Linie
+            </Button>
+          </div>
+          <div className="list is-boxed">
+            {lines.map((l, idx) => (
+              <div key={l.id} className="list-row sa-clickable" onClick={() => startLine(idx)}>
+                <span className="list-body">
+                  <span className="list-title">{l.name}</span>
+                  <span className="list-meta">{parseCoursePgn(l.pgn).moves.length} Halbzüge</span>
+                </span>
+                <span className="list-trail">
+                  <IconButton
+                    icon="trash"
+                    size="sm"
+                    label="Linie entfernen"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setLines((ls) => ls.filter((_, k) => k !== idx));
+                    }}
+                  />
+                </span>
+              </div>
+            ))}
+            {!lines.length && <div className="text-sm muted sa-setting-pad">Noch keine Linien. Füge die erste hinzu.</div>}
           </div>
         </div>
-        <div className="side-panel">
-          <div className="card stack">
-            <div className="cluster">
-              <select className="select sa-emoji-select" value={emoji} onChange={(e) => setEmoji(e.target.value)} aria-label="Symbol">
-                {EMOJIS.map((e) => (
-                  <option key={e}>{e}</option>
-                ))}
-              </select>
-              <input className="input grow" placeholder="Name, z. B. „Mein Sizilianisch“" value={name} onChange={(e) => setName(e.target.value)} />
-            </div>
-            <div className="spread">
-              <span className="text-sm muted">Ich spiele</span>
-              <Seg label="Farbe" value={side} options={[{ value: 'white', label: '♔ Weiß' }, { value: 'black', label: '♚ Schwarz' }]} onChange={setSide} />
-            </div>
-            <textarea className="textarea" rows={2} placeholder="Beschreibung (optional)" value={desc} onChange={(e) => setDesc(e.target.value)} />
+      ) : (
+        <div className="card stack">
+          <div className="spread">
+            <h3>{editing >= 0 ? 'Linie bearbeiten' : 'Neue Linie'}</h3>
+            {opening ? <span className="text-xs muted">{opening}</span> : null}
           </div>
-
-          {editing === null ? (
-            <div className="card stack">
-              <div className="card-head">
-                <span className="card-title">Linien ({lines.length})</span>
-                <Button size="sm" icon="plus" onClick={() => startLine(-1)}>
-                  Linie
-                </Button>
-              </div>
-              <div className="list is-boxed">
-                {lines.map((l, i) => (
-                  <div key={l.id} className="list-row sa-clickable" onClick={() => startLine(i)}>
-                    <span className="list-body">
-                      <span className="list-title">{l.name}</span>
-                      <span className="list-meta">{parseCoursePgn(l.pgn).moves.length} Halbzüge</span>
-                    </span>
-                    <span className="list-trail">
-                      <IconButton
-                        icon="trash"
-                        size="sm"
-                        label="Linie entfernen"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setLines((ls) => ls.filter((_, k) => k !== i));
-                        }}
-                      />
-                    </span>
-                  </div>
-                ))}
-                {!lines.length && <div className="text-sm muted sa-setting-pad">Noch keine Linien. Füge die erste hinzu.</div>}
-              </div>
+          <input className="input" placeholder={opening || 'Name der Linie'} value={lineName} onChange={(e) => setLineName(e.target.value)} />
+          <div className="text-sm muted">Spiele die Züge beider Seiten auf dem Brett.</div>
+          <div className="moves sa-editor-moves">
+            <div className="cluster">
+              {moves.map((m, idx) => (
+                <span key={idx} className="mv-inline" title={m.comment}>
+                  {idx % 2 === 0 && <span className="muted">{idx / 2 + 1}.</span>}
+                  {formatSan(m.san, notation)}
+                </span>
+              ))}
+              {!moves.length && <span className="text-sm muted">–</span>}
             </div>
-          ) : (
-            <div className="card stack">
-              <div className="spread">
-                <h3>{editing >= 0 ? 'Linie bearbeiten' : 'Neue Linie'}</h3>
-                {opening ? <span className="text-xs muted">{opening}</span> : null}
-              </div>
-              <input className="input" placeholder={opening || 'Name der Linie'} value={lineName} onChange={(e) => setLineName(e.target.value)} />
-              <div className="text-sm muted">Spiele die Züge beider Seiten auf dem Brett.</div>
-              <div className="moves sa-editor-moves">
-                <div className="cluster">
-                  {moves.map((m, i) => (
-                    <span key={i} className="mv-inline" title={m.comment}>
-                      {i % 2 === 0 && <span className="muted">{i / 2 + 1}.</span>}
-                      {formatSan(m.san, notation)}
-                    </span>
-                  ))}
-                  {!moves.length && <span className="text-sm muted">–</span>}
-                </div>
-              </div>
-              {last && (
-                <textarea
-                  className="textarea"
-                  rows={2}
-                  placeholder={`Erklärung zu ${formatSan(last.san, notation)} (optional)`}
-                  value={last.comment}
-                  onChange={(e) => setMoves((ms) => ms.map((m, i) => (i === ms.length - 1 ? { ...m, comment: e.target.value } : m)))}
-                />
-              )}
-              {!moves.length && (
-                <div className="cluster">
-                  <input className="input grow" placeholder="…oder Züge einfügen: 1. e4 c5 2. Nf3" value={pgnText} onChange={(e) => setPgnText(e.target.value)} />
-                  <Button size="sm" onClick={importPgn}>
-                    Übernehmen
-                  </Button>
-                </div>
-              )}
-              <div className="btn-row">
-                <Button size="sm" icon="undo" onClick={() => setMoves((ms) => ms.slice(0, -1))} disabled={!moves.length}>
-                  Zurück
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => { setEditing(null); setMoves([]); }}>
-                  Abbrechen
-                </Button>
-                <Button variant="primary" size="sm" icon="check" className="grow" onClick={saveLine} disabled={!moves.length}>
-                  Linie übernehmen
-                </Button>
-              </div>
+          </div>
+          {last && (
+            <textarea
+              className="textarea"
+              rows={2}
+              placeholder={`Erklärung zu ${formatSan(last.san, notation)} (optional)`}
+              value={last.comment}
+              onChange={(e) => setMoves((ms) => ms.map((m, idx) => (idx === ms.length - 1 ? { ...m, comment: e.target.value } : m)))}
+            />
+          )}
+          {!moves.length && (
+            <div className="cluster">
+              <input className="input grow" placeholder="…oder Züge einfügen: 1. e4 c5 2. Nf3" value={pgnText} onChange={(e) => setPgnText(e.target.value)} />
+              <Button size="sm" onClick={importPgn}>
+                Übernehmen
+              </Button>
+            </div>
+          )}
+          <div className="btn-row">
+            <Button size="sm" icon="undo" onClick={() => setMoves((ms) => ms.slice(0, -1))} disabled={!moves.length}>
+              Zurück
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => { setEditing(null); setMoves([]); }}>
+              Abbrechen
+            </Button>
+            <Button variant="primary" size="sm" icon="check" className="grow" onClick={saveLine} disabled={!moves.length}>
+              Linie übernehmen
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <Button variant="primary" size="lg" block icon="check" onClick={saveCourse} disabled={editing !== null}>
+        Repertoire speichern
+      </Button>
+    </div>
+  );
+
+  return (
+    <Page width="wide" className="sa-board-page">
+      <header className="sa-mobile-topbar">
+        <IconButton icon="left" size="sm" label="Zurück" onClick={() => back(backPath)} />
+        <div className="sa-mobile-top-main">
+          <span className="sa-mobile-top-title">{name || (existing ? 'Repertoire' : 'Neues Repertoire')}</span>
+          <span className="badge sa-tnum">{lines.length}</span>
+        </div>
+        <div className="sa-mobile-top-actions">
+          <IconButton icon="edit" size="sm" label="Linien und Details" onClick={() => setSheetOpen(true)} />
+        </div>
+      </header>
+
+      <PageHeader
+        title={existing ? 'Repertoire bearbeiten' : 'Neues Repertoire'}
+        back={backPath}
+        actions={
+          <IconButton
+            icon="panelRight"
+            size="sm"
+            label={panelCollapsed ? 'Editor-Leiste einblenden' : 'Editor-Leiste einklappen'}
+            active={!panelCollapsed}
+            onClick={togglePanel}
+          />
+        }
+      />
+
+      <div className="board-layout" data-panel-collapsed={panelCollapsed ? '' : undefined}>
+        <div className="board-col">
+          {opening && (
+            <div className="only-mobile sa-inline-bar">
+              <span className="sa-ellipsis muted">{opening}</span>
+              <span className="tiny sa-tnum">{moves.length} Züge</span>
             </div>
           )}
 
-          <Button variant="primary" size="lg" block icon="check" onClick={saveCourse} disabled={editing !== null}>
-            Repertoire speichern
-          </Button>
+          <div className="sa-board-fit">
+            <div className="board-row">
+              <div className="board-size no-eval">
+                <Board fen={fen} orientation={side} movable={editing !== null ? 'both' : null} lastMove={lastMove} onMove={onMove} />
+              </div>
+            </div>
+          </div>
         </div>
+
+        <div className="side-panel">{editorForm}</div>
       </div>
+
+      <div className="sa-mobile-dock" role="toolbar" aria-label="Repertoire-Editor-Steuerung">
+        <div className="sa-dock-group">
+          {editing !== null && (
+            <button type="button" className="sa-dock-btn" onClick={() => setMoves((ms) => ms.slice(0, -1))} disabled={!moves.length} aria-label="Zug zurück">
+              <Icon name="undo" size={20} />
+              <span className="sa-dock-label">Zurück</span>
+            </button>
+          )}
+          <button type="button" className="sa-dock-btn" onClick={() => setSheetOpen(true)} aria-label="Details und Linien">
+            <Icon name="list" size={20} />
+            <span className="sa-dock-label">Linien</span>
+          </button>
+        </div>
+        {editing !== null ? (
+          <button type="button" className="sa-dock-btn is-primary" onClick={saveLine} disabled={!moves.length} aria-label="Linie übernehmen">
+            <Icon name="check" size={18} />
+            <span>Übernehmen</span>
+          </button>
+        ) : (
+          <button type="button" className="sa-dock-btn is-primary" onClick={saveCourse} aria-label="Repertoire speichern">
+            <Icon name="check" size={18} />
+            <span>Speichern</span>
+          </button>
+        )}
+      </div>
+
+      <Dialog open={sheetOpen} onClose={() => setSheetOpen(false)} title="Repertoire & Linien">
+        {editorForm}
+      </Dialog>
     </Page>
   );
 }

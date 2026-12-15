@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Chess, type Move } from 'chess.js';
-import { Button, Dialog, Icon, Page, PageHeader, Seg, Switch, navigate } from '../design/react/index.ts';
+import { Button, Dialog, Icon, IconButton, Page, PageHeader, Seg, Switch, back, navigate } from '../design/react/index.ts';
 import Board from '../components/Board';
 import MoveStrip from '../components/MoveStrip';
 import { Captured } from '../components/ui';
@@ -8,6 +8,7 @@ import { gameOverReason, START_FEN, turnColor, type Color } from '../lib/chess';
 import { moveSound, playSound } from '../lib/sound';
 import { useStore } from '../lib/store';
 import { identifyOpening } from '../lib/openings';
+import { useBoardLayout } from '../lib/useBoardLayout';
 import type { GameRecord } from '../lib/types';
 import { parseTc } from './Game';
 import { TIME_CONTROLS } from './Play';
@@ -20,6 +21,38 @@ interface Setup {
   black: string;
   tc: string;
   flip: boolean;
+}
+
+function LocalPlayerStrip({
+  color,
+  playerName,
+  isTurn,
+  shownFen,
+  clockMs,
+}: {
+  color: Color;
+  playerName: string;
+  isTurn: boolean;
+  shownFen: string;
+  clockMs: number | null;
+}) {
+  return (
+    <div className="player-strip">
+      <div className={`avatar ${color === 'white' ? 'sa-side-w' : 'sa-side-b'}`}>
+        {color === 'white' ? '♔' : '♚'}
+      </div>
+      <div className="grow sa-min-0">
+        <div className="row gap-6">
+          <span className="name sa-ellipsis">{playerName}</span>
+          {isTurn && <span className="badge is-success">●</span>}
+        </div>
+        <Captured fen={shownFen} color={color} />
+      </div>
+      {clockMs !== null && (
+        <div className={`clock ${isTurn ? 'active' : ''} ${clockMs < 20_000 ? 'low' : ''}`}>{fmtClock(clockMs)}</div>
+      )}
+    </div>
+  );
 }
 
 export default function LocalGame() {
@@ -73,6 +106,7 @@ export default function LocalGame() {
 }
 
 function LocalBoard({ setup, onNew }: { setup: Setup; onNew: () => void }) {
+  const { panelCollapsed, togglePanel } = useBoardLayout();
   const game = useRef(new Chess());
   const [version, setVersion] = useState(0);
   const [viewPly, setViewPly] = useState<number | null>(null);
@@ -86,7 +120,10 @@ function LocalBoard({ setup, onNew }: { setup: Setup; onNew: () => void }) {
   const [, setTick] = useState(0);
   const savedRef = useRef(false);
 
-  const history = useMemo(() => game.current.history({ verbose: true }) as Move[], [version]);
+  const history = useMemo(() => {
+    void version;
+    return game.current.history({ verbose: true }) as Move[];
+  }, [version]);
   const fens = useMemo(() => [START_FEN, ...history.map((m) => m.after)], [history]);
   const fen = fens[fens.length - 1];
   const turn = turnColor(fen);
@@ -96,6 +133,7 @@ function LocalBoard({ setup, onNew }: { setup: Setup; onNew: () => void }) {
   const base: Color = setup.flip ? turn : 'white';
   const orientation: Color = manualFlip ? (base === 'white' ? 'black' : 'white') : base;
   const top: Color = orientation === 'white' ? 'black' : 'white';
+  const bottom: Color = top === 'white' ? 'black' : 'white';
 
   const finish = (result: GameRecord['result'], reason: string) => {
     if (savedRef.current) return;
@@ -170,43 +208,110 @@ function LocalBoard({ setup, onNew }: { setup: Setup; onNew: () => void }) {
   };
 
   const name = (c: Color) => (c === 'white' ? setup.white : setup.black);
-  const Strip = ({ color }: { color: Color }) => (
-    <div className="player-strip">
-      <div className={`avatar ${color === 'white' ? 'sa-side-w' : 'sa-side-b'}`}>
-        {color === 'white' ? '♔' : '♚'}
-      </div>
-      <div className="grow">
-        <div className="cluster">
-          <span className="name">{name(color)}</span>
-          {!over && turn === color && <span className="badge is-success">am Zug</span>}
-        </div>
-        <Captured fen={shownFen} color={color} />
-      </div>
-      {tcParsed && <div className={`clock ${turn === color && !over ? 'active' : ''} ${clocks.current[color] < 20_000 ? 'low' : ''}`}>{fmtClock(clocks.current[color])}</div>}
-    </div>
-  );
-
   const resultText = over ? (over.result === '1/2-1/2' ? 'Remis' : `${over.result === '1-0' ? setup.white : setup.black} gewinnt`) : '';
 
   return (
-    <Page width="wide">
-      <PageHeader title={`${setup.white} – ${setup.black}`} back="/play" />
-      <div className="board-layout">
+    <Page width="wide" className="sa-board-page">
+      {/* Kompakte mobile Kopfzeile (< 1024 px) */}
+      <header className="sa-mobile-topbar">
+        <IconButton icon="left" size="sm" label="Zurück" onClick={() => back('/play')} />
+        <div className="sa-mobile-top-main">
+          <span className="sa-mobile-top-title">
+            {setup.white} – {setup.black}
+          </span>
+          {over && <span className="badge is-accent">{over.result.replace('1/2-1/2', '½–½')}</span>}
+        </div>
+      </header>
+
+      <PageHeader
+        title={`${setup.white} – ${setup.black}`}
+        back="/play"
+        actions={
+          <IconButton
+            icon="panelRight"
+            size="sm"
+            label={panelCollapsed ? 'Steuerleiste einblenden' : 'Steuerleiste einklappen'}
+            active={!panelCollapsed}
+            onClick={togglePanel}
+          />
+        }
+      />
+
+      <div className="board-layout" data-panel-collapsed={panelCollapsed ? '' : undefined}>
         <div className="board-col">
-          <Strip color={top} />
-          <div className="board-size no-eval">
-            <Board
-              fen={shownFen}
-              orientation={orientation}
-              movable={over || viewPly !== null ? null : turn}
-              lastMove={shownLast}
-              check={new Chess(shownFen).inCheck()}
-              onMove={onMove}
-              onNavigate={(d) => setViewPly(d === 'prev' ? Math.max(0, shownPly - 1) : shownPly + 1 >= fens.length - 1 ? null : shownPly + 1)}
-            />
+          <LocalPlayerStrip
+            color={top}
+            playerName={name(top)}
+            isTurn={!over && turn === top}
+            shownFen={shownFen}
+            clockMs={tcParsed ? clocks.current[top] : null}
+          />
+
+          <div className="sa-board-fit">
+            <div className="board-row">
+              <div className="board-size no-eval">
+                <Board
+                  fen={shownFen}
+                  orientation={orientation}
+                  movable={over || viewPly !== null ? null : turn}
+                  lastMove={shownLast}
+                  check={new Chess(shownFen).inCheck()}
+                  onMove={onMove}
+                  onNavigate={(d) => setViewPly(d === 'prev' ? Math.max(0, shownPly - 1) : shownPly + 1 >= fens.length - 1 ? null : shownPly + 1)}
+                />
+              </div>
+            </div>
           </div>
-          <Strip color={top === 'white' ? 'black' : 'white'} />
-          <MoveStrip startFen={START_FEN} sans={history.map((m) => m.san)} shown={shownPly} onSelect={(i) => setViewPly(i >= fens.length - 1 ? null : Math.max(0, i))} />
+
+          <LocalPlayerStrip
+            color={bottom}
+            playerName={name(bottom)}
+            isTurn={!over && turn === bottom}
+            shownFen={shownFen}
+            clockMs={tcParsed ? clocks.current[bottom] : null}
+          />
+
+          {history.length > 0 && (
+            <MoveStrip
+              startFen={START_FEN}
+              sans={history.map((m) => m.san)}
+              shown={shownPly}
+              onSelect={(i) => setViewPly(i >= fens.length - 1 ? null : Math.max(0, i))}
+              arrows={false}
+            />
+          )}
+
+          {panelCollapsed && (
+            <div className="sa-stage-quickbar">
+              {over ? (
+                <>
+                  {history.length >= 2 && (
+                    <Button variant="primary" size="sm" icon="search" onClick={() => navigate(`/review/${gameId}`)}>
+                      Analysieren
+                    </Button>
+                  )}
+                  <Button size="sm" icon="refresh" onClick={onNew}>
+                    Neue Partie
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button size="sm" icon="undo" onClick={takeback} disabled={!history.length}>
+                    Zurück
+                  </Button>
+                  <Button size="sm" icon="flip" onClick={() => setManualFlip((f) => !f)}>
+                    Drehen
+                  </Button>
+                  <Button size="sm" icon="handshake" onClick={() => setConfirm('draw')} disabled={history.length < 2}>
+                    Remis
+                  </Button>
+                  <Button size="sm" variant="danger" icon="flag" onClick={() => setConfirm('resign')}>
+                    Aufgeben
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="side-panel">
@@ -248,6 +353,49 @@ function LocalBoard({ setup, onNew }: { setup: Setup; onNew: () => void }) {
           )}
           <p className="text-xs muted">Wischen über das Brett blättert durch die Züge. Partien zu zweit zählen nicht für deine Spielstärke.</p>
         </div>
+      </div>
+
+      {/* Kompakte mobile Aktionsleiste unten (< 1024 px): kein Scrollen */}
+      <div className="sa-mobile-dock" role="toolbar" aria-label="Partie-Steuerung">
+        {over ? (
+          <>
+            <div className="sa-dock-group">
+              <button type="button" className="sa-dock-btn" onClick={onNew} aria-label="Neue Partie">
+                <Icon name="refresh" size={20} />
+                <span className="sa-dock-label">Neu</span>
+              </button>
+            </div>
+            {history.length >= 2 && (
+              <button type="button" className="sa-dock-btn is-primary" onClick={() => navigate(`/review/${gameId}`)} aria-label="Analysieren">
+                <Icon name="search" size={18} />
+                <span>Analysieren</span>
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="sa-dock-group">
+              <button type="button" className="sa-dock-btn" onClick={takeback} disabled={!history.length} aria-label="Zurücknehmen" title="Zurücknehmen">
+                <Icon name="undo" size={20} />
+                <span className="sa-dock-label">Zurück</span>
+              </button>
+              <button type="button" className="sa-dock-btn" onClick={() => setManualFlip((f) => !f)} aria-label="Brett drehen" title="Brett drehen">
+                <Icon name="flip" size={20} />
+                <span className="sa-dock-label">Drehen</span>
+              </button>
+            </div>
+            <div className="sa-dock-group">
+              <button type="button" className="sa-dock-btn" onClick={() => setConfirm('draw')} disabled={history.length < 2} aria-label="Remis" title="Remis">
+                <Icon name="handshake" size={20} />
+                <span className="sa-dock-label">Remis</span>
+              </button>
+              <button type="button" className="sa-dock-btn is-danger" onClick={() => setConfirm('resign')} aria-label="Aufgeben" title="Aufgeben">
+                <Icon name="flag" size={20} />
+                <span className="sa-dock-label">Aufgeben</span>
+              </button>
+            </div>
+          </>
+        )}
       </div>
 
       <Dialog

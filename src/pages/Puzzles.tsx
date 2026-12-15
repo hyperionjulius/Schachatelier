@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button, Icon, IconButton, Page, PageHeader, Seg, navigate } from '../design/react/index.ts';
 import MiniBoard from '../components/MiniBoard';
-import { isTrackedTheme, useStore } from '../lib/store';
+import { isTrackedTheme, todayKey, useStore } from '../lib/store';
 import { CORE_THEMES, THEMES } from '../lib/themes';
 import { dailyPuzzle, loadIndex } from '../lib/puzzles';
 import { isDue } from '../lib/srs';
@@ -42,7 +42,6 @@ export default function Puzzles() {
   const [daily, setDaily] = useState<Puzzle | null>(null);
   const [filter, setFilter] = useState<'alle' | 'motiv' | 'matt' | 'phase'>('alle');
   const [query, setQuery] = useState('');
-  const [now] = useState(() => Date.now());
 
   useEffect(() => {
     void loadIndex().then(setIndex);
@@ -55,7 +54,8 @@ export default function Puzzles() {
 
   const weak = useMemo(() => themeStrengths(stats).slice(0, 4), [stats]);
   const dueMistakes = useMemo(() => mistakes.filter((m) => isDue(m.card)).length, [mistakes]);
-  const today = useMemo(() => log.filter((p) => now - p.t < 86_400_000), [log, now]);
+  const todayStr = todayKey();
+  const today = useMemo(() => log.filter((p) => todayKey(p.t) === todayStr), [log, todayStr]);
   const todaySolved = useMemo(() => today.filter((p) => p.win).length, [today]);
   const winRate = log.length ? Math.round((log.filter((p) => p.win).length / log.length) * 100) : 0;
 

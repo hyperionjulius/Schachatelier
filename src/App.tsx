@@ -17,6 +17,7 @@ import { KEEP_ALIVE_ROUTES, resolveRoute, routeTitle } from './app/routes.tsx';
 import GameSetupModal from './components/GameSetupModal';
 import { applyBoardAppearance } from './lib/appearance';
 import { useEngineStatus } from './lib/engine';
+import { toggleZenLayout, useBoardLayout, useIsTabletDesktop } from './lib/useBoardLayout';
 import {
   onLichessEvent,
   startLichess,
@@ -103,6 +104,8 @@ export default function App() {
   const pieceSet = useStore((s) => s.settings.pieceSet);
   const engineStatus = useEngineStatus();
   const fairPlayLock = useLichess((s) => s.live.lock);
+  const { sidebarPref, setSidebarCollapsed } = useBoardLayout();
+  const isTabletDesktop = useIsTabletDesktop();
   const [setupOpen, setSetupOpen] = useState(false);
   const [incoming, setIncoming] = useState<ChallengeInfo | null>(null);
 
@@ -136,12 +139,15 @@ export default function App() {
     return () => (idle ? window.cancelIdleCallback(id) : clearTimeout(id));
   }, [mounted]);
 
-  // Laufende Sitzung (z. B. Partie, Eröffnungstraining, Analyse) beim Besuch der Einstellungen erhalten
+  // Laufende Sitzung (z. B. Partie, Eröffnungstraining, Analyse) NUR beim Besuch der Einstellungen erhalten;
+  // beim Wechsel auf andere Seiten sauber entladen, damit Timer, Listener und Fokus-Styles enden.
   const [preserved, setPreserved] = useState<{ url: string; node: ReactNode } | null>(() =>
     isSessionRoute && resolved ? { url, node: resolved.route.render(resolved.params) } : null,
   );
   if (isSessionRoute && !locked && resolved && preserved?.url !== url) {
     setPreserved({ url, node: resolved.route.render(resolved.params) });
+  } else if (!isSessionRoute && !isSettings && preserved !== null) {
+    setPreserved(null);
   }
 
   // Dokumenttitel aktuell halten
@@ -153,10 +159,12 @@ export default function App() {
   // Schachbrett- & Figuren-Themes anwenden
   useEffect(() => applyBoardAppearance(boardTheme, pieceSet), [boardTheme, pieceSet]);
 
-  // Globale Museion-Tastenkürzel: Alt+← = Zurück, / = Suchfeld fokussieren
+  // Globale Museion-Tastenkürzel: Alt+← = Zurück, / = Suchfeld fokussieren, Z = Fokus-/Zen-Modus auf Brettseiten
   const parentRef = useRef(resolved?.route.parent ?? '/');
+  const focusRef = useRef(Boolean(resolved?.route.focus));
   useEffect(() => {
     parentRef.current = resolved?.route.parent ?? '/';
+    focusRef.current = Boolean(resolved?.route.focus);
   }, [resolved]);
 
   useEffect(() => {
@@ -173,6 +181,16 @@ export default function App() {
           event.preventDefault();
           searchInput.focus();
         }
+      } else if (
+        event.key.toLowerCase() === 'z' &&
+        focusRef.current &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !document.querySelector('.dialog-backdrop')
+      ) {
+        event.preventDefault();
+        toggleZenLayout();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -218,6 +236,10 @@ export default function App() {
         ? 'Stockfish 19 lädt …'
         : 'Stockfish 19 bereit';
 
+  const isFocus = Boolean(resolved?.route.focus);
+  // Auf iPad-Querformat (1024–1359 px) startet die Seitenleiste bei Fokus-Brettseiten eingeklappt,
+  // sofern der Nutzer sie nicht ausdrücklich aufgeklappt hat.
+  const sidebarCollapsed = sidebarPref === null ? isFocus && isTabletDesktop : sidebarPref === 'collapsed';
   const notFound = !resolved && !locked;
 
   return (
@@ -240,7 +262,10 @@ export default function App() {
             <span>{statusText}</span>
           </>
         }
-        focus={Boolean(resolved?.route.focus)}
+        focus={isFocus}
+        sidebarCollapsible
+        sidebarCollapsed={sidebarCollapsed}
+        onSidebarCollapsedChange={setSidebarCollapsed}
       >
         {KEEP_ALIVE_ROUTES.map((r) =>
           mounted.has(r.path) || r.path === path ? (

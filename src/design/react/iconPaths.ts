@@ -1,4 +1,4 @@
-// Automatisch kopiert aus Designregeln/kit (Version 1.0.0) – nicht hier bearbeiten
+// Automatisch kopiert aus Designregeln/kit (Version 1.1.0) – nicht hier bearbeiten
 // Pfade des Museion-Icon-Sets (24×24, Linien 2px). Namen siehe ICON-MAPPING.md.
 export const PATHS = {
   // Navigation und UI
@@ -18,6 +18,8 @@ export const PATHS = {
   first: 'M17 18l-6-6 6-6M7 6v12',
   last: 'M7 18l6-6-6-6M17 6v12',
   expand: 'M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7',
+  panelLeft: 'M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5zM9 3v18',
+  panelRight: 'M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5zM15 3v18',
   plus: 'M12 5v14M5 12h14',
   minus: 'M5 12h14',
   plusCircle: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zm-5-10h10m-5-5v10',

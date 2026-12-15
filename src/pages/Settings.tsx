@@ -631,7 +631,17 @@ export default function Settings({ sectionId, returnUrl, returnLabel }: Settings
                       </span>
                     }
                   />
-                  <SettingRow label="Designsystem" control={<span className="text-label muted">Museion 1.0.0</span>} />
+                  <SettingRow label="Designsystem" control={<span className="text-label muted">Museion 1.1.0</span>} />
+                </SettingsGroup>
+
+                <SettingsGroup title="Tastenkürzel (Desktop & iPad mit Tastatur)">
+                  <SettingRow label="Fokusmodus (Zen)" description="Klappbare Seitenleisten gemeinsam ein- und ausblenden." control={<kbd className="badge">Z</kbd>} />
+                  <SettingRow label="KI-Tutor umschalten" description="Öffnet oder schließt den Tutor auf Brettseiten." control={<kbd className="badge">T</kbd>} />
+                  <SettingRow label="Tipp anzeigen" description="In Taktik, Lernmodus-Partien und Eröffnungs-Abruf." control={<kbd className="badge">H</kbd>} />
+                  <SettingRow label="Lösung zeigen" description="Deckt die Lösung in Taktikaufgaben auf." control={<kbd className="badge">S</kbd>} />
+                  <SettingRow label="Linie neu starten" description="Startet die aktuelle Variante im Eröffnungstrainer neu." control={<kbd className="badge">R</kbd>} />
+                  <SettingRow label="Brett drehen" description="Kehrt die Brettansicht in der Analyse um." control={<kbd className="badge">F</kbd>} />
+                  <SettingRow label="Züge blättern" description="Vorheriger oder nächster Zug in Analyse, Review und Aufgaben." control={<kbd className="badge">← / →</kbd>} />
                 </SettingsGroup>
 
                 <SettingsGroup title="Lizenzen und Quellen">

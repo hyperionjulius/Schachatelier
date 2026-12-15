@@ -4,8 +4,9 @@ import type { Key } from '@lichess-org/chessground/types';
 import Board, { type DrawShape } from '../components/Board';
 import MoveStrip from '../components/MoveStrip';
 import { useIsMobile } from '../lib/useMedia';
+import { useBoardLayout } from '../lib/useBoardLayout';
 import { EvalBar, EvalGraph } from '../components/ui';
-import { Button, EmptyState, Icon, IconButton, Page, PageHeader, Spinner, navigate } from '../design/react/index.ts';
+import { Button, Dialog, EmptyState, Icon, IconButton, Page, PageHeader, Spinner, back, navigate } from '../design/react/index.ts';
 import { Avatar } from './Play';
 import { gameLink } from './Game';
 import { opponentAvatar } from './Profile';
@@ -41,21 +42,35 @@ function glyphShape(m: ReviewMove): DrawShape {
 export default function Review({ id }: { id: string }) {
   const game = useStore((s) => s.games.find((g) => g.id === id));
   const notation = useStore((s) => s.settings.notation);
+  const { panelCollapsed, togglePanel } = useBoardLayout();
   const [review, setReview] = useState<ReviewData | null>(game?.review ?? null);
   const [progress, setProgress] = useState(0);
   const [partial, setPartial] = useState<number[]>([]);
   const [ply, setPly] = useState(0);
   const [retry, setRetry] = useState<{ list: ReviewMove[]; i: number; status: 'try' | 'wrong' | 'right' | 'shown'; tried?: string } | null>(null);
   const [checking, setChecking] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const started = useRef(false);
+  const retrySeq = useRef(0);
   const movesRef = useRef<HTMLDivElement>(null);
   const mobile = useIsMobile();
   const fmt = useCallback((s: string) => formatSan(s, notation), [notation]);
 
-  const fens = useMemo(() => {
-    if (!game) return [START_FEN];
+  const { fens, ucis } = useMemo(() => {
+    if (!game) return { fens: [START_FEN], ucis: [] as string[] };
     const c = new Chess(game.startFen);
-    return [c.fen(), ...game.sans.map((s) => (c.move(s), c.fen()))];
+    const outFens = [c.fen()];
+    const outUcis: string[] = [];
+    for (const s of game.sans) {
+      try {
+        const m = c.move(s);
+        outFens.push(c.fen());
+        outUcis.push(moveToUci(m));
+      } catch {
+        break;
+      }
+    }
+    return { fens: outFens, ucis: outUcis };
   }, [game]);
 
   useEffect(() => {
@@ -72,13 +87,23 @@ export default function Review({ id }: { id: string }) {
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       if (retry) return;
-      if (e.key === 'ArrowLeft') go(ply - 1);
-      else if (e.key === 'ArrowRight') {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        go(ply - 1);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
         go(ply + 1);
         if (game && ply < total) moveSound(game.sans[ply]);
-      } else if (e.key === 'ArrowUp') go(0);
-      else if (e.key === 'ArrowDown') go(total);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        go(0);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        go(total);
+      }
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
@@ -125,6 +150,8 @@ export default function Review({ id }: { id: string }) {
     if (!review) return;
     const list = review.moves.filter((m) => m.color === myColorKey && ['mistake', 'blunder', 'miss'].includes(m.cls));
     if (!list.length) return;
+    retrySeq.current++;
+    setDetailsOpen(false);
     setRetry({ list, i: 0, status: 'try' });
     setPly(list[0].ply - 1);
   };
@@ -150,23 +177,27 @@ export default function Review({ id }: { id: string }) {
       setRetry({ ...retry, status: 'wrong', tried: mv.san });
       return;
     }
+    const mySeq = ++retrySeq.current;
     setChecking(true);
     const r = await getEngine('analysis').search(c.fen(), { depth: 12 });
+    if (retrySeq.current !== mySeq) return;
     setChecking(false);
     const cp = r.lines[0] ? lineToCp(r.lines[0]) : c.isCheckmate() ? (c.turn() === 'w' ? -10000 : 10000) : 0;
     const pov = (x: number) => (m.color === 'w' ? winPercent(x) : 100 - winPercent(x));
     const loss = pov(m.evalBefore) - pov(cp);
     if (loss < 5) {
       playSound('success');
-      setRetry({ ...retry, status: 'right', tried: mv.san });
+      setRetry((cur) => (cur ? { ...cur, status: 'right', tried: mv.san } : null));
     } else {
       playSound('error');
-      setRetry({ ...retry, status: 'wrong', tried: mv.san });
+      setRetry((cur) => (cur ? { ...cur, status: 'wrong', tried: mv.san } : null));
     }
   };
 
   const nextRetry = () => {
     if (!retry) return;
+    retrySeq.current++;
+    setChecking(false);
     if (retry.i + 1 >= retry.list.length) {
       setRetry(null);
       return;
@@ -194,7 +225,7 @@ export default function Review({ id }: { id: string }) {
   }
   if (retry?.status === 'shown' && retryItem) shapes.push({ orig: retryItem.best.slice(0, 2) as Key, dest: retryItem.best.slice(2, 4) as Key, brush: 'best' });
 
-  const lastMove = retry ? null : ply > 0 ? [fensMoves(game.startFen, game.sans)[ply - 1].slice(0, 2), fensMoves(game.startFen, game.sans)[ply - 1].slice(2, 4)] : null;
+  const lastMove = retry ? null : ply > 0 && ucis[ply - 1] ? [ucis[ply - 1].slice(0, 2), ucis[ply - 1].slice(2, 4)] : null;
   const counts = (c: 'w' | 'b') => {
     const out: Partial<Record<Classification, number>> = {};
     for (const m of review?.moves ?? []) if (m.color === c) out[m.cls] = (out[m.cls] ?? 0) + 1;
@@ -341,7 +372,6 @@ export default function Review({ id }: { id: string }) {
     </div>
   );
 
-  // Kommentar zum aktuellen Zug – in der Ausgangsstellung die Übersicht der Zugbewertungen
   const comment = retry ? null : move ? (
     <div className="comment-box coach" key={ply}>
       <div className="row sa-mb-4">
@@ -413,7 +443,7 @@ export default function Review({ id }: { id: string }) {
             </Button>
           )}
           {(retry.status === 'right' || retry.status === 'shown') && (
-            <Button variant="primary" className="wide" onClick={nextRetry} autoFocus>
+            <Button variant="primary" className="wide" onClick={nextRetry}>
               {retry.i + 1 >= retry.list.length ? 'Fertig' : 'Nächster Fehler'} <Icon name="right" />
             </Button>
           )}
@@ -441,70 +471,230 @@ export default function Review({ id }: { id: string }) {
   );
 
   return (
-    <Page width="wide">
-      <PageHeader title="Partieanalyse" back="/games" />
-      <div className="board-layout">
+    <Page width="wide" className="sa-board-page">
+      {/* Kompakte mobile Kopfzeile (< 1024 px) */}
+      <header className="sa-mobile-topbar">
+        <IconButton icon="left" size="sm" label="Zurück" onClick={() => back('/games')} />
+        <div className="sa-mobile-top-main">
+          <span className="sa-mobile-top-title">{retry ? `Fehler ${retry.i + 1}/${retry.list.length}` : 'Analyse'}</span>
+          {!review && <span className="badge is-info sa-tnum">{Math.round(progress * 100)} %</span>}
+          {review && !retry && (
+            <span className="badge sa-tnum">
+              {review.accuracy.w.toFixed(0)}% · {review.accuracy.b.toFixed(0)}%
+            </span>
+          )}
+        </div>
+        <div className="sa-mobile-top-actions">
+          <IconButton
+            icon="chart"
+            size="sm"
+            label="Übersicht und Verlauf"
+            onClick={() => setDetailsOpen(true)}
+          />
+        </div>
+      </header>
+
+      <PageHeader
+        title="Partieanalyse"
+        back="/games"
+        actions={
+          <IconButton
+            icon="panelRight"
+            size="sm"
+            label={panelCollapsed ? 'Analyse-Leiste einblenden' : 'Analyse-Leiste einklappen'}
+            active={!panelCollapsed}
+            onClick={togglePanel}
+          />
+        }
+      />
+
+      <div className="board-layout" data-panel-collapsed={panelCollapsed ? '' : undefined}>
         <div className="board-col">
-          <div className="board-row">
-            <EvalBar line={evalCp !== undefined ? (Math.abs(evalCp) >= 9000 ? { mate: mateNow ?? (evalCp > 0 ? 1 : -1) } : { cp: evalCp }) : undefined} orientation={game.userColor} />
-            <div className="board-size">
-              <Board
-                fen={boardFen}
-                orientation={game.userColor}
-                movable={retry && (retry.status === 'try' || retry.status === 'wrong') ? game.userColor : null}
-                lastMove={lastMove}
-                onMove={retry ? (f, t, p) => void retryMove(f, t, p) : undefined}
-                shapes={shapes}
-                onNavigate={retry ? undefined : (d) => go(d === 'prev' ? ply - 1 : ply + 1)}
-                className={retry?.status === 'wrong' ? 'shake' : ''}
-              />
+          {/* Mobil: einzeilige Status- / Kommentarzeile (kein Scrollen) */}
+          {retry && retryItem && (
+            <div className={`only-mobile sa-inline-bar ${retry.status === 'right' ? 'is-good' : retry.status === 'wrong' ? 'is-bad' : retry.status === 'shown' ? 'is-warn' : ''}`}>
+              <span className="sa-semibold sa-ellipsis">
+                {retry.status === 'try'
+                  ? `Gespielt: ${fmt(retryItem.san)} · Besserer Zug?`
+                  : retry.status === 'wrong'
+                    ? `${fmt(retry.tried!)} reicht nicht`
+                    : retry.status === 'right'
+                      ? `${fmt(retry.tried!)} – stark!`
+                      : `Bester Zug: ${fmt(retryItem.bestSan)}`}
+              </span>
+              {checking && <Spinner size="sm" />}
+            </div>
+          )}
+
+          {!retry && move && (
+            <button type="button" className="only-mobile sa-inline-bar" onClick={() => setDetailsOpen(true)}>
+              <span className="row gap-6 sa-min-0">
+                <ClsIcon cls={move.cls} size={16} />
+                <span className="sa-semibold sa-ellipsis">
+                  {CLS[move.cls].label}
+                  {move.bestSan && move.uci !== move.best ? ` · Besser: ${fmt(move.bestSan)}` : ''}
+                </span>
+              </span>
+              <Icon name="right" size={14} />
+            </button>
+          )}
+
+          <div className="sa-board-fit">
+            <div className="board-row">
+              <EvalBar line={evalCp !== undefined ? (Math.abs(evalCp) >= 9000 ? { mate: mateNow ?? (evalCp > 0 ? 1 : -1) } : { cp: evalCp }) : undefined} orientation={game.userColor} />
+              <div className="board-size">
+                <Board
+                  fen={boardFen}
+                  orientation={game.userColor}
+                  movable={retry && (retry.status === 'try' || retry.status === 'wrong') ? game.userColor : null}
+                  lastMove={lastMove}
+                  onMove={retry ? (f, t, p) => void retryMove(f, t, p) : undefined}
+                  shapes={shapes}
+                  onNavigate={retry ? undefined : (d) => go(d === 'prev' ? ply - 1 : ply + 1)}
+                  className={retry?.status === 'wrong' ? 'shake' : ''}
+                />
+              </div>
             </div>
           </div>
-          {mobile && !retry && <MoveStrip startFen={game.startFen} sans={game.sans} shown={ply} onSelect={go} live={false} arrows={false} />}
+
+          {!retry && (
+            <MoveStrip
+              className="only-mobile"
+              startFen={game.startFen}
+              sans={game.sans}
+              shown={ply}
+              onSelect={go}
+              live={false}
+              arrows={false}
+            />
+          )}
+
+          {panelCollapsed && (
+            <div className="sa-stage-quickbar">
+              {retry && retryItem ? (
+                <>
+                  {(retry.status === 'try' || retry.status === 'wrong') && (
+                    <Button size="sm" onClick={() => setRetry({ ...retry, status: 'shown' })}>
+                      <Icon name="eye" size={14} /> Lösung
+                    </Button>
+                  )}
+                  {(retry.status === 'right' || retry.status === 'shown') && (
+                    <Button variant="primary" size="sm" onClick={nextRetry}>
+                      {retry.i + 1 >= retry.list.length ? 'Fertig' : 'Weiter'} <Icon name="right" size={14} />
+                    </Button>
+                  )}
+                  <Button size="sm" onClick={() => setRetry(null)}>
+                    Beenden
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <IconButton icon="first" size="sm" label="Zum Anfang" disabled={ply === 0} onClick={() => go(0)} />
+                  <IconButton icon="left" size="sm" label="Zug zurück" disabled={ply === 0} onClick={() => go(ply - 1)} />
+                  <IconButton icon="right" size="sm" label="Zug vor" disabled={ply >= total} onClick={() => go(ply + 1)} />
+                  <IconButton icon="last" size="sm" label="Zum Ende" disabled={ply >= total} onClick={() => go(total)} />
+                  {myMistakes > 0 && (
+                    <Button variant="primary" size="sm" onClick={startRetry}>
+                      <Icon name="target" size={14} /> Fehler ({myMistakes})
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="side-panel">
-          {mobile ? (
-            <>
-              {retryCard}
-              {progressCard}
-              {comment}
-              {accuracy}
-              {graph}
-              {header}
-            </>
-          ) : (
-            <>
-              {header}
-              {progressCard}
-              {accuracy}
-              {graph}
-              {retryCard}
-              {comment}
-              {moveList}
-            </>
-          )}
+          {header}
+          {progressCard}
+          {accuracy}
+          {graph}
+          {retryCard}
+          {comment}
+          {moveList}
           {controls}
         </div>
       </div>
+
+      {/* Kompakte feste Aktionsleiste unten für Handy & Hochformat-iPad (< 1024 px) */}
+      <div className="sa-mobile-dock" role="toolbar" aria-label="Partieanalyse-Steuerung">
+        {retry && retryItem ? (
+          <>
+            <div className="sa-dock-group">
+              {(retry.status === 'try' || retry.status === 'wrong') && (
+                <button
+                  type="button"
+                  className="sa-dock-btn"
+                  onClick={() => setRetry({ ...retry, status: 'shown' })}
+                  aria-label="Lösung zeigen"
+                  title="Lösung zeigen"
+                >
+                  <Icon name="eye" size={20} />
+                  <span className="sa-dock-label">Lösung</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="sa-dock-btn is-ghost"
+                onClick={() => setRetry(null)}
+                aria-label="Beenden"
+                title="Beenden"
+              >
+                <Icon name="x" size={20} />
+                <span className="sa-dock-label">Beenden</span>
+              </button>
+            </div>
+            {(retry.status === 'right' || retry.status === 'shown') && (
+              <button type="button" className="sa-dock-btn is-primary" onClick={nextRetry} aria-label="Nächster Fehler">
+                <span>{retry.i + 1 >= retry.list.length ? 'Fertig' : 'Weiter'}</span>
+                <Icon name="right" size={18} />
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="sa-dock-group">
+              <button type="button" className="sa-dock-btn is-ghost" onClick={() => go(0)} disabled={ply === 0} aria-label="Zum Anfang">
+                <Icon name="first" size={20} />
+              </button>
+              <button type="button" className="sa-dock-btn is-ghost" onClick={() => go(ply - 1)} disabled={ply === 0} aria-label="Zug zurück">
+                <Icon name="left" size={20} />
+              </button>
+              <button type="button" className="sa-dock-btn is-ghost" onClick={() => go(ply + 1)} disabled={ply >= total} aria-label="Zug vor">
+                <Icon name="right" size={20} />
+              </button>
+              <button type="button" className="sa-dock-btn is-ghost" onClick={() => go(total)} disabled={ply >= total} aria-label="Zum Ende">
+                <Icon name="last" size={20} />
+              </button>
+            </div>
+            <div className="sa-dock-group">
+              {myMistakes > 0 && (
+                <button type="button" className="sa-dock-btn is-primary" onClick={startRetry} aria-label="Aus Fehlern lernen">
+                  <Icon name="target" size={18} />
+                  <span>Fehler ({myMistakes})</span>
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Zusatzfenster für Auswertung, Graph & Details (Handy/Tablet) */}
+      <Dialog open={detailsOpen} onClose={() => setDetailsOpen(false)} title="Partieanalyse">
+        <div className="col gap-12">
+          {progressCard}
+          {accuracy}
+          {graph}
+          {comment}
+          {header}
+        </div>
+      </Dialog>
     </Page>
   );
-
 }
 
 function fenAfter(fen: string, san: string): string {
   const c = new Chess(fen);
   c.move(san);
   return c.fen();
-}
-
-const fmCache = new Map<string, string[]>();
-function fensMoves(startFen: string, sans: string[]): string[] {
-  const key = startFen + sans.join(' ');
-  const hit = fmCache.get(key);
-  if (hit) return hit;
-  const c = new Chess(startFen);
-  const out = sans.map((s) => moveToUci(c.move(s)));
-  fmCache.set(key, out);
-  return out;
 }

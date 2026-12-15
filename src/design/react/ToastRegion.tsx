@@ -1,4 +1,4 @@
-// Automatisch kopiert aus Designregeln/kit (Version 1.0.0) – nicht hier bearbeiten
+// Automatisch kopiert aus Designregeln/kit (Version 1.1.0) – nicht hier bearbeiten
 import { Icon } from './Icon.tsx';
 import { dismissToast, useToasts } from './toast.ts';
 

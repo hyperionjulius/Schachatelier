@@ -5,10 +5,11 @@ import { Chess, type Square } from 'chess.js';
 import Board from '../components/Board';
 import MoveStrip from '../components/MoveStrip';
 import { Captured } from '../components/ui';
-import { Button, Dialog, EmptyState, Icon, Page, PageHeader, Spinner, Switch, navigate, toast } from '../design/react/index.ts';
+import { Button, Dialog, EmptyState, Icon, IconButton, Page, PageHeader, Spinner, Switch, back, navigate, toast } from '../design/react/index.ts';
 import { START_FEN, opposite, type Color } from '../lib/chess';
 import { moveSound, playSound } from '../lib/sound';
 import { useStore } from '../lib/store';
+import { useBoardLayout } from '../lib/useBoardLayout';
 import { FINISHED_STATUS, STATUS_LABEL, lichessApi, normalizeCastling, useLichess } from '../lib/lichess';
 import { lichessGameToCandidate } from '../lib/importGames';
 import { reviewAndStore } from '../lib/autoReview';
@@ -105,9 +106,60 @@ const readBlind = () => {
   }
 };
 
+function LichessPlayerStrip({
+  color,
+  player,
+  isMe,
+  isTurn,
+  isGone,
+  blind,
+  shownFen,
+  clockMs,
+  over,
+}: {
+  color: Color;
+  player: Player | undefined;
+  isMe: boolean;
+  isTurn: boolean;
+  isGone: boolean;
+  blind: boolean;
+  shownFen: string;
+  clockMs: number | null;
+  over: boolean;
+}) {
+  return (
+    <div className="player-strip">
+      <div className={`avatar ${color === 'white' ? 'sa-side-w' : 'sa-side-b'}`}>
+        {player?.aiLevel ? <Icon name="bot" size={16} /> : isMe ? <Icon name="user" size={16} /> : color === 'white' ? '♔' : '♚'}
+      </div>
+      <div className="grow sa-min-0">
+        <div className="row gap-6">
+          <span className="name sa-ellipsis">
+            {playerName(player)}
+            {isMe ? ' (du)' : ''}
+          </span>
+          {player?.rating ? (
+            <span className="sub sa-tnum">
+              ({player.rating}
+              {player.provisional ? '?' : ''})
+            </span>
+          ) : null}
+          {!over && isTurn && <span className="badge is-success">●</span>}
+          {isGone && <span className="badge is-danger">weg</span>}
+        </div>
+        {!blind && <Captured fen={shownFen} color={color} />}
+      </div>
+      {clockMs !== null && (
+        <div className={`clock ${isTurn && !over ? 'active' : ''} ${clockMs < 20_000 && !over ? 'low' : ''}`}>{fmtClock(clockMs)}</div>
+      )}
+    </div>
+  );
+}
+
 export default function LichessGame({ id }: { id: string }) {
   const account = useLichess((s) => s.account);
   const lock = useLichess((s) => s.live.lock);
+  const { panelCollapsed, togglePanel } = useBoardLayout();
   const [full, setFull] = useState<GameFull | null>(null);
   const [state, setState] = useState<GameState | null>(null);
   const [clockAt, setClockAt] = useState(() => performance.now());
@@ -118,6 +170,7 @@ export default function LichessGame({ id }: { id: string }) {
   const [viewPly, setViewPly] = useState<number | null>(null);
   const [confirm, setConfirm] = useState<'resign' | null>(null);
   const [showResult, setShowResult] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [blind, setBlind] = useState(readBlind);
   const [announce, setAnnounce] = useState(readBlind);
   const [peek, setPeek] = useState(false);
@@ -395,38 +448,6 @@ export default function LichessGame({ id }: { id: string }) {
             : `${playerName(opp)} gewinnt`
           : `${state.winner === 'white' ? 'Weiß' : 'Schwarz'} gewinnt`;
 
-  const Strip = ({ color }: { color: Color }) => {
-    const p = full?.[color];
-    const isMe = color === myColor;
-    return (
-      <div className="player-strip">
-        <div className={`avatar ${color === 'white' ? 'sa-side-w' : 'sa-side-b'}`}>
-          {p?.aiLevel ? <Icon name="bot" size={16} /> : isMe ? <Icon name="user" size={16} /> : color === 'white' ? '♔' : '♚'}
-        </div>
-        <div className="grow sa-min-0">
-          <div className="row gap-8">
-            <span className="name sa-ellipsis">
-              {playerName(p)}
-              {isMe ? ' (du)' : ''}
-            </span>
-            {p?.rating ? (
-              <span className="sub">
-                ({p.rating}
-                {p.provisional ? '?' : ''})
-              </span>
-            ) : null}
-            {!over && turn === color && <span className="badge is-success">am Zug</span>}
-            {color === oppColor && gone?.gone && <span className="badge is-danger">weg</span>}
-          </div>
-          {!blind && <Captured fen={shownFen} color={color} />}
-        </div>
-        {full?.clock && state && (
-          <div className={`clock ${turn === color && !over ? 'active' : ''} ${remaining(color) < 20_000 && !over ? 'low' : ''}`}>{fmtClock(remaining(color))}</div>
-        )}
-      </div>
-    );
-  };
-
   if (!full) {
     return (
       <Page>
@@ -450,27 +471,290 @@ export default function LichessGame({ id }: { id: string }) {
     );
   }
 
-  return (
-    <Page width="wide">
-      <PageHeader title="Lichess-Partie" back="/lichess" />
-      <div className="board-layout">
-        <div className="board-col">
-          <Strip color={opposite(orientation)} />
-          <div className="board-size no-eval">
-            <Board
-              fen={shownFen}
-              orientation={orientation}
-              movable={!over && myColor && viewPly === null && !pending ? myColor : null}
-              premovable={!over && !!myColor && viewPly === null}
-              lastMove={shownLast}
-              check={new Chess(shownFen).inCheck()}
-              onMove={(f, t, p) => void sendMove(f, t, p)}
-              className={blind && !peek && !over ? 'board-blind' : ''}
-              onNavigate={(d) => setViewPly(d === 'prev' ? Math.max(0, shownPly - 1) : shownPly + 1 >= fens.length - 1 ? null : shownPly + 1)}
+  const topColor = opposite(orientation);
+
+  const toolsContent = (
+    <div className="col gap-12">
+      <div className="notice is-warning small">
+        <Icon name="eye" size={16} />
+        <span>
+          {correspondence
+            ? 'Fernschach auf Lichess: Engine-Hilfe ist auch hier verboten – nutze für diese Stellung keine Analyse.'
+            : 'Fair Play: Während der Partie sind Engine, Tutor und Eröffnungsbaum in der ganzen App gesperrt. Danach wird automatisch ausgewertet.'}
+        </span>
+      </div>
+
+      <div className="spread">
+        <b className="small">
+          {full.rated ? 'Gewertet' : 'Ungewertet'} · {full.perf?.name ?? full.speed}
+          {full.clock ? ` · ${full.clock.initial / 60000}+${full.clock.increment / 1000}` : full.daysPerTurn ? ` · ${full.daysPerTurn} Tage/Zug` : ''}
+        </b>
+        <a className="tiny" href={`https://lichess.org/${full.id}${myColor === 'black' ? '/black' : ''}`} target="_blank" rel="noreferrer">
+          Auf Lichess öffnen
+        </a>
+      </div>
+
+      {myColor && (
+        <div className="card col gap-12">
+          <div className="spread">
+            <div>
+              <div className="sa-semibold">Blind spielen</div>
+              <div className="tiny muted">Figuren verdeckt – Züge per Text oder Stimme</div>
+            </div>
+            <Switch
+              checked={blind}
+              label="Blind spielen"
+              onChange={(v) => {
+                setBlind(v);
+                if (v) setAnnounce(true);
+              }}
             />
           </div>
-          <Strip color={orientation} />
-          <MoveStrip startFen={startFen} sans={liveSans} shown={viewPly ?? liveSans.length} onSelect={(i) => setViewPly(i >= fens.length - 1 ? null : Math.max(0, i))} />
+          <div className="spread">
+            <div>
+              <div className="sa-semibold">Züge ansagen</div>
+              <div className="tiny muted">Gegnerzüge werden vorgelesen</div>
+            </div>
+            <Switch checked={announce} label="Züge ansagen" onChange={setAnnounce} />
+          </div>
+          {blind && !over && (
+            <Button
+              size="sm"
+              onClick={() => {
+                setPeek(true);
+                window.setTimeout(() => setPeek(false), 3500);
+              }}
+              disabled={peek}
+            >
+              <Icon name="eye" /> Kurz zeigen (3,5 s)
+            </Button>
+          )}
+          {!over && (
+            <form
+              className="row gap-6"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (moveText.trim() && tryTextMove([moveText.trim()])) setMoveText('');
+              }}
+            >
+              <input className="input grow" placeholder="Zug, z. B. Sf3 oder e4" value={moveText} onChange={(e) => setMoveText(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+              <Button size="sm" type="submit" disabled={!moveText.trim() || !myTurn}>
+                Ziehen
+              </Button>
+              {speechInputSupported() && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={dictation.listening ? 'primary' : 'secondary'}
+                  onClick={() => (dictation.listening ? dictation.stop() : dictation.start())}
+                  title="Züge per Stimme"
+                >
+                  <Icon name="mic" /> {dictation.listening ? 'Hört zu' : 'Stimme'}
+                </Button>
+              )}
+            </form>
+          )}
+          {dictation.error && <div className="tiny sa-text-danger">{dictation.error}</div>}
+          {dictation.listening && <div className="tiny muted">Sag z. B. „Springer f drei“, „e vier“, „Läufer schlägt c sechs“ oder „kurze Rochade“.</div>}
+        </div>
+      )}
+
+      {myColor && (
+        <div className="card col gap-8">
+          <b className="small">Chat</b>
+          <div className="col gap-4 sa-chat-scroll">
+            {chat.length ? (
+              chat.map((c, i) => (
+                <div key={i} className="small">
+                  <b className={c.username === 'lichess' ? 'dim' : undefined}>{c.username}:</b> <span className="muted">{c.text}</span>
+                </div>
+              ))
+            ) : (
+              <div className="tiny dim">Noch keine Nachrichten.</div>
+            )}
+          </div>
+          <form
+            className="row gap-6"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const t = chatText.trim();
+              if (!t) return;
+              setChatText('');
+              void act(lichessApi.chat(id, t));
+            }}
+          >
+            <input className="input grow" placeholder="Nachricht an den Gegner" maxLength={140} value={chatText} onChange={(e) => setChatText(e.target.value)} />
+            <Button size="sm" type="submit" disabled={!chatText.trim()}>
+              Senden
+            </Button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <Page width="wide" className="sa-board-page">
+      {/* Kompakte mobile Kopfzeile (< 1024 px) */}
+      <header className="sa-mobile-topbar">
+        <IconButton icon="left" size="sm" label="Zurück" onClick={() => back('/lichess')} />
+        <div className="sa-mobile-top-main">
+          <span className="sa-mobile-top-title">{full.perf?.name ?? 'Lichess'}</span>
+          {full.clock && (
+            <span className="badge sa-tnum">
+              {full.clock.initial / 60000}+{full.clock.increment / 1000}
+            </span>
+          )}
+          {over && <span className="badge is-accent">{resultTitle}</span>}
+        </div>
+        <div className="sa-mobile-top-actions">
+          <IconButton icon="more" size="sm" label="Chat und Optionen" onClick={() => setToolsOpen(true)} />
+        </div>
+      </header>
+
+      <PageHeader
+        title="Lichess-Partie"
+        back="/lichess"
+        actions={
+          <IconButton
+            icon="panelRight"
+            size="sm"
+            label={panelCollapsed ? 'Seitenleiste einblenden' : 'Seitenleiste einklappen'}
+            active={!panelCollapsed}
+            onClick={togglePanel}
+          />
+        }
+      />
+
+      <div className="board-layout" data-panel-collapsed={panelCollapsed ? '' : undefined}>
+        <div className="board-col">
+          {/* Dringende Live-Anfragen mobil kompakt direkt über dem Brett */}
+          {!over && oppDraw && (
+            <div className="only-mobile sa-inline-bar is-info">
+              <span className="sa-semibold">Remis angeboten</span>
+              <div className="row gap-4">
+                <Button variant="primary" size="sm" onClick={() => void act(lichessApi.draw(id, true))}>
+                  Ja
+                </Button>
+                <Button size="sm" onClick={() => void act(lichessApi.draw(id, false))}>
+                  Nein
+                </Button>
+              </div>
+            </div>
+          )}
+          {!over && oppTakeback && (
+            <div className="only-mobile sa-inline-bar is-warn">
+              <span className="sa-semibold">Zurücknahme?</span>
+              <div className="row gap-4">
+                <Button variant="primary" size="sm" onClick={() => void act(lichessApi.takeback(id, true))}>
+                  Ja
+                </Button>
+                <Button size="sm" onClick={() => void act(lichessApi.takeback(id, false))}>
+                  Nein
+                </Button>
+              </div>
+            </div>
+          )}
+          {!over && gone?.gone && !claimIn && (
+            <div className="only-mobile sa-inline-bar is-warn">
+              <span className="sa-semibold">Gegner weg</span>
+              <div className="row gap-4">
+                <Button variant="primary" size="sm" onClick={() => void act(lichessApi.action(id, 'claim-victory'))}>
+                  Sieg
+                </Button>
+                <Button size="sm" onClick={() => void act(lichessApi.action(id, 'claim-draw'))}>
+                  Remis
+                </Button>
+              </div>
+            </div>
+          )}
+
+          <LichessPlayerStrip
+            color={topColor}
+            player={full[topColor]}
+            isMe={topColor === myColor}
+            isTurn={turn === topColor}
+            isGone={topColor === oppColor && Boolean(gone?.gone)}
+            blind={blind}
+            shownFen={shownFen}
+            clockMs={full.clock && state ? remaining(topColor) : null}
+            over={over}
+          />
+
+          <div className="sa-board-fit">
+            <div className="board-row">
+              <div className="board-size no-eval">
+                <Board
+                  fen={shownFen}
+                  orientation={orientation}
+                  movable={!over && myColor && viewPly === null && !pending ? myColor : null}
+                  premovable={!over && !!myColor && viewPly === null}
+                  lastMove={shownLast}
+                  check={new Chess(shownFen).inCheck()}
+                  onMove={(f, t, p) => void sendMove(f, t, p)}
+                  className={blind && !peek && !over ? 'board-blind' : ''}
+                  onNavigate={(d) => setViewPly(d === 'prev' ? Math.max(0, shownPly - 1) : shownPly + 1 >= fens.length - 1 ? null : shownPly + 1)}
+                />
+              </div>
+            </div>
+          </div>
+
+          <LichessPlayerStrip
+            color={orientation}
+            player={full[orientation]}
+            isMe={orientation === myColor}
+            isTurn={turn === orientation}
+            isGone={orientation === oppColor && Boolean(gone?.gone)}
+            blind={blind}
+            shownFen={shownFen}
+            clockMs={full.clock && state ? remaining(orientation) : null}
+            over={over}
+          />
+
+          {liveSans.length > 0 && (
+            <MoveStrip
+              startFen={startFen}
+              sans={liveSans}
+              shown={viewPly ?? liveSans.length}
+              onSelect={(i) => setViewPly(i >= fens.length - 1 ? null : Math.max(0, i))}
+              arrows={false}
+            />
+          )}
+
+          {panelCollapsed && myColor && (
+            <div className="sa-stage-quickbar">
+              {!over ? (
+                <>
+                  {canAbort ? (
+                    <Button size="sm" onClick={() => void act(lichessApi.action(id, 'abort'), 'Partie abgebrochen')}>
+                      <Icon name="x" size={14} /> Abbrechen
+                    </Button>
+                  ) : (
+                    <Button size="sm" disabled={!!myTakeback || moves.length < 1} onClick={() => void act(lichessApi.takeback(id, true), 'Zurücknahme angefragt')}>
+                      <Icon name="undo" size={14} /> Zurücknahme
+                    </Button>
+                  )}
+                  <Button size="sm" disabled={!!myDraw || moves.length < 2} onClick={() => void act(lichessApi.draw(id, true), 'Remis angeboten')}>
+                    <Icon name="handshake" size={14} /> Remis
+                  </Button>
+                  <Button size="sm" variant="danger" onClick={() => setConfirm('resign')}>
+                    <Icon name="flag" size={14} /> Aufgeben
+                  </Button>
+                </>
+              ) : (
+                <>
+                  {savedRecord && (
+                    <Button variant="primary" size="sm" onClick={() => navigate(`/review/${savedRecord.id}`)} disabled={lock}>
+                      <Icon name="search" size={14} /> Analysieren
+                    </Button>
+                  )}
+                  <Button size="sm" onClick={() => navigate('/lichess')}>
+                    Neue Partie
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="side-panel">
@@ -698,6 +982,123 @@ export default function LichessGame({ id }: { id: string }) {
           )}
         </div>
       </div>
+
+      {/* Kompakte mobile Aktionsleiste unten (< 1024 px): kein Scrollen */}
+      {myColor && (
+        <div className="sa-mobile-dock" role="toolbar" aria-label="Lichess-Partie-Steuerung">
+          {!over ? (
+            <>
+              <div className="sa-dock-group">
+                {canAbort ? (
+                  <button
+                    type="button"
+                    className="sa-dock-btn"
+                    onClick={() => void act(lichessApi.action(id, 'abort'), 'Partie abgebrochen')}
+                    aria-label="Abbrechen"
+                    title="Abbrechen"
+                  >
+                    <Icon name="x" size={20} />
+                    <span className="sa-dock-label">Abbrechen</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="sa-dock-btn"
+                    disabled={!!myTakeback || moves.length < 1}
+                    onClick={() => void act(lichessApi.takeback(id, true), 'Zurücknahme angefragt')}
+                    aria-label="Zurücknahme"
+                    title="Zurücknahme"
+                  >
+                    <Icon name="undo" size={20} />
+                    <span className="sa-dock-label">Zurück</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="sa-dock-btn"
+                  disabled={!!myDraw || moves.length < 2}
+                  onClick={() => void act(lichessApi.draw(id, true), 'Remis angeboten')}
+                  aria-label="Remis anbieten"
+                  title="Remis anbieten"
+                >
+                  <Icon name="handshake" size={20} />
+                  <span className="sa-dock-label">Remis</span>
+                </button>
+                {blind && (
+                  <button
+                    type="button"
+                    className="sa-dock-btn"
+                    disabled={peek}
+                    onClick={() => {
+                      setPeek(true);
+                      window.setTimeout(() => setPeek(false), 3500);
+                    }}
+                    aria-label="Kurz zeigen"
+                    title="Kurz zeigen"
+                  >
+                    <Icon name="eye" size={20} />
+                    <span className="sa-dock-label">Zeigen</span>
+                  </button>
+                )}
+              </div>
+              <div className="sa-dock-group">
+                <button
+                  type="button"
+                  className="sa-dock-btn"
+                  onClick={() => setToolsOpen(true)}
+                  aria-label="Chat und Optionen"
+                  title="Chat & Optionen"
+                >
+                  <Icon name="more" size={20} />
+                  <span className="sa-dock-label">Mehr</span>
+                  {chat.length > 0 && <span className="sa-dock-badge">{chat.length}</span>}
+                </button>
+                <button
+                  type="button"
+                  className="sa-dock-btn is-danger"
+                  onClick={() => setConfirm('resign')}
+                  aria-label="Aufgeben"
+                  title="Aufgeben"
+                >
+                  <Icon name="flag" size={20} />
+                  <span className="sa-dock-label">Aufgeben</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="sa-dock-group">
+                {status !== 'aborted' && !opp?.aiLevel && (
+                  <button type="button" className="sa-dock-btn" onClick={() => void rematch()} aria-label="Revanche">
+                    <Icon name="refresh" size={20} />
+                    <span className="sa-dock-label">Revanche</span>
+                  </button>
+                )}
+                <button type="button" className="sa-dock-btn" onClick={() => navigate('/lichess')} aria-label="Neue Partie">
+                  <Icon name="play" size={20} />
+                  <span className="sa-dock-label">Neu</span>
+                </button>
+              </div>
+              {savedRecord && (
+                <button
+                  type="button"
+                  className="sa-dock-btn is-primary"
+                  onClick={() => navigate(`/review/${savedRecord.id}`)}
+                  disabled={lock}
+                  aria-label="Analysieren"
+                >
+                  <Icon name="search" size={18} />
+                  <span>Analysieren</span>
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      <Dialog open={toolsOpen} onClose={() => setToolsOpen(false)} title="Chat & Optionen">
+        {toolsContent}
+      </Dialog>
 
       <Dialog
         open={!!confirm}
