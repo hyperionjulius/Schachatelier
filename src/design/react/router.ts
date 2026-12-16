@@ -1,4 +1,4 @@
-// Automatisch kopiert aus Designregeln/kit (Version 1.1.0) – nicht hier bearbeiten
+// Automatisch kopiert aus Designregeln/kit (Version 1.3.0) – nicht hier bearbeiten
 import { useMemo, useSyncExternalStore, type MouseEvent } from 'react';
 
 /*

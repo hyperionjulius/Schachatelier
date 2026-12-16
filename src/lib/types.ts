@@ -98,6 +98,13 @@ export interface MistakeCard {
   cls: Classification;
   date: number;
   card: Card;
+  /** Beste Zugfolge ab `fen` (UCI, erster Zug = `best`) – für das Training als Zugfolge */
+  line?: string[];
+  /** Beste Antwort des Gegners auf den Partiezug (UCI ab der Stellung nach `played`) */
+  refute?: string[];
+  /** Bewertung aus Sicht von Weiß (cp) vor bzw. nach dem Partiezug */
+  evalBefore?: number;
+  evalAfter?: number;
 }
 
 export interface CourseLine {

@@ -144,7 +144,7 @@ export default function Settings({ sectionId }: { sectionId?: string }) {
   useEffect(() => {
     const body = content.current?.parentElement;
     if (body) body.scrollTop = 0;
-    if (window.matchMedia?.('(max-width: 1023.98px)').matches) {
+    if (window.matchMedia?.('(max-width: 1023.98px), (hover: none)').matches) {
       content.current?.closest<HTMLElement>('.dialog')?.focus({ preventScroll: true });
     }
   }, [sectionId]);

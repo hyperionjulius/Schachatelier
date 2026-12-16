@@ -1,4 +1,4 @@
-/* Automatisch kopiert aus Designregeln/kit (Version 1.1.0) – nicht hier bearbeiten */
+/* Automatisch kopiert aus Designregeln/kit (Version 1.3.0) – nicht hier bearbeiten */
 /*
  * Museion – Grundlagen (Quelle: Designregeln/kit/css/base.css)
  * Reset, Typografie, Fokus und kleine Hilfsklassen. Nicht in der App bearbeiten.
@@ -166,7 +166,9 @@ ol[role='list'] {
   white-space: nowrap;
 }
 
-/* ---------- Layout-Hilfsklassen ---------- */
+/* ---------- Layout-Hilfsklassen ----------
+ * Inhalts-Raster (.split) richten sich nach der Breite, die Hülle (only-desktop/only-mobile) nach der Eingabeart:
+ * Geräte ohne Maus-Hover (iPad auch quer) bekommen die Touch-Hülle. */
 .stack { display: flex; flex-direction: column; gap: var(--stack-gap, var(--space-12)); }
 .cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cluster-gap, var(--space-8)); }
 .spread { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); }
@@ -185,9 +187,9 @@ ol[role='list'] {
   .split { grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); }
   .split.split-aside { grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); }
 }
-@media (max-width: 1023.98px) {
+@media (max-width: 1023.98px), (hover: none) {
   .only-desktop { display: none !important; }
 }
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (hover: hover) {
   .only-mobile { display: none !important; }
 }

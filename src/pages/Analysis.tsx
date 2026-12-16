@@ -705,7 +705,8 @@ export default function Analysis() {
   const [importText, setImportText] = useState('');
   const [importing, setImporting] = useState(false);
   const [tutorOpen, setTutorOpen] = useState(false);
-  const [movesSheetOpen, setMovesSheetOpen] = useState(false);
+  /** Handy/Tablet: Reiter im Bereich unter dem Brett */
+  const [panelTab, setPanelTab] = useState<'moves' | 'engine' | 'book' | 'games'>('moves');
   const [toolsSheetOpen, setToolsSheetOpen] = useState(false);
   const [hoverUci, setHoverUci] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewState | null>(null);
@@ -925,6 +926,13 @@ export default function Analysis() {
     return () => window.removeEventListener('keydown', h);
   }, [go, preview]);
 
+  // Handy/Tablet: aktuellen Zug in der Zugliste unter dem Brett sichtbar halten
+  useEffect(() => {
+    if (panelTab !== 'moves') return;
+    const el = document.querySelector('.sa-an-panel .mv-inline.active');
+    el?.scrollIntoView({ block: 'nearest' });
+  }, [cur, panelTab]);
+
   const deleteFrom = (n: Node) => {
     if (!n.parent) return;
     n.parent.children = n.parent.children.filter((c) => c !== n);
@@ -941,7 +949,7 @@ export default function Analysis() {
   };
 
   /** Lädt eine gespeicherte oder von Lichess geladene Partie direkt aufs Analysebrett. */
-  const loadGameRecordIntoBoard = (g: GameRecord, closeSheet = false) => {
+  const loadGameRecordIntoBoard = (g: GameRecord) => {
     const startFen = g.startFen || START_FEN;
     const r = makeRoot(startFen);
     const c = new Chess(startFen);
@@ -960,7 +968,6 @@ export default function Analysis() {
     setPreview(null);
     setTutorArrows(null);
     setRailTab('moves');
-    if (closeSheet) setMovesSheetOpen(false);
     setVersion((v) => v + 1);
     toast({ icon: 'check', title: `Partie vs. ${g.botName} geladen`, text: `${Math.ceil(g.sans.length / 2)} Züge auf dem Analysebrett.` });
   };
@@ -1197,11 +1204,10 @@ export default function Analysis() {
     setChartProgress(null);
   };
 
-  const playBookSan = (san: string, closeSheet = false) => {
+  const playBookSan = (san: string) => {
     const uci = sanToUci(curRef.current.fen, san);
     if (uci) play(uci);
     setHoverUci(null);
-    if (closeSheet) setMovesSheetOpen(false);
   };
 
   const copy = (text: string, what: string) => {
@@ -1238,17 +1244,16 @@ export default function Analysis() {
   const canForward = cur.children.length > 0;
   const backTitle = (label: string) => (!canBack && isFenStart ? 'FEN-Ausgangsstellung (keine vorherigen Züge gespeichert)' : label);
 
-  const selectNode = (n: Node, closeSheet = false) => {
+  const selectNode = (n: Node) => {
     setPreview(null);
     setCur(n);
-    if (closeSheet) setMovesSheetOpen(false);
   };
 
-  const moveSpan = (n: Node, showNum: boolean, closeSheet = false): ReactNode => (
+  const moveSpan = (n: Node, showNum: boolean): ReactNode => (
     <span
       key={n.id}
       className={`mv-inline ${!preview && n === cur ? 'active' : ''}`}
-      onClick={() => selectNode(n, closeSheet)}
+      onClick={() => selectNode(n)}
       onContextMenu={(e) => {
         e.preventDefault();
         deleteFrom(n);
@@ -1260,20 +1265,20 @@ export default function Analysis() {
     </span>
   );
 
-  const renderLine = (start: Node, first: boolean, closeSheet = false): ReactNode[] => {
+  const renderLine = (start: Node, first: boolean): ReactNode[] => {
     const out: ReactNode[] = [];
     let p = start;
     let needNum = first;
     while (p.children.length) {
       const main = p.children[0];
-      out.push(moveSpan(main, needNum, closeSheet));
+      out.push(moveSpan(main, needNum));
       needNum = false;
       if (p.children.length > 1) {
         for (const alt of p.children.slice(1)) {
           out.push(
             <div key={`v${alt.id}`} className="variation">
-              {moveSpan(alt, true, closeSheet)}
-              {renderLine(alt, false, closeSheet)}
+              {moveSpan(alt, true)}
+              {renderLine(alt, false)}
               <button className="btn btn-ghost btn-sm" style={{ padding: '0 6px', marginLeft: 4 }} title="Zur Hauptvariante machen" onClick={() => promote(alt)}>
                 ↑
               </button>
@@ -1308,7 +1313,7 @@ export default function Analysis() {
       })
       .join(' ');
 
-  const renderEngineLines = (closeSheet = false) =>
+  const renderEngineLines = () =>
     engineOn ? (
       endText ? (
         <div className="small muted">{endText}</div>
@@ -1326,7 +1331,6 @@ export default function Analysis() {
                 tabIndex={0}
                 onClick={() => {
                   if (l.pv[0]) play(l.pv[0]);
-                  if (closeSheet) setMovesSheetOpen(false);
                 }}
                 onMouseEnter={() => setHoverUci(l.pv[0] ?? null)}
                 onMouseLeave={() => setHoverUci((curHover) => (curHover === l.pv[0] ? null : curHover))}
@@ -1336,7 +1340,6 @@ export default function Analysis() {
                   if ((e.key === 'Enter' || e.key === ' ') && l.pv[0]) {
                     e.preventDefault();
                     play(l.pv[0]);
-                    if (closeSheet) setMovesSheetOpen(false);
                   }
                 }}
               >
@@ -1352,10 +1355,10 @@ export default function Analysis() {
     ) : null;
 
   /** Ausgangsstellungs-Pill + Variantenwahl am aktuellen Zug (Forken) */
-  const renderForkBar = (closeSheet = false) => (
+  const renderForkBar = () => (
     <>
       <div className="row wrap gap-6">
-        <Button size="sm" variant={!preview && cur === root ? 'primary' : 'ghost'} onClick={() => selectNode(root, closeSheet)}>
+        <Button size="sm" variant={!preview && cur === root ? 'primary' : 'ghost'} onClick={() => selectNode(root)}>
           {isFenStart ? `Ausgangsstellung (Zug ${Math.floor(root.ply / 2) + 1})` : 'Startstellung'}
         </Button>
         {isFenStart && !root.children.length && <span className="tiny muted">FEN ohne vorherige Züge – ziehe zum Forken</span>}
@@ -1375,7 +1378,7 @@ export default function Analysis() {
               variant={idx === 0 ? 'secondary' : 'ghost'}
               onClick={() => {
                 moveSound(ch.san);
-                selectNode(ch, closeSheet);
+                selectNode(ch);
               }}
             >
               {`${Math.ceil(ch.ply / 2)}${ch.ply % 2 === 1 ? '.' : '…'}${fmt(ch.san)}`}
@@ -1386,12 +1389,12 @@ export default function Analysis() {
     </>
   );
 
-  const renderBook = (closeSheet = false) => (
+  const renderBook = () => (
     <BookPanel
       fen={fen}
       sansFromStart={isFenStart ? null : pathTo(cur).map((n) => n.san)}
       notation={notation}
-      onPlay={(san) => playBookSan(san, closeSheet)}
+      onPlay={(san) => playBookSan(san)}
       onHover={(san) => setHoverUci(san ? sanToUci(fen, san) : null)}
       theory={isFenStart || pathTo(cur).length < 2 ? null : theory}
       side={orientation}
@@ -1399,7 +1402,7 @@ export default function Analysis() {
     />
   );
 
-  const renderGames = (closeSheet = false) => <AnalysisGamesPanel onLoad={(g) => loadGameRecordIntoBoard(g, closeSheet)} />;
+  const renderGames = () => <AnalysisGamesPanel onLoad={(g) => loadGameRecordIntoBoard(g)} />;
 
   const railTabs = (
     <Seg
@@ -1457,19 +1460,17 @@ export default function Analysis() {
   const tutorPgn = root.children.length ? currentPgn : undefined;
 
   return (
-    <div className="page-studio">
+    <div className="page-studio sa-analysis">
       {/* Kompakte einzeilige Kopfzeile für Handy & Hochformat-iPad (< 1024 px) */}
       <header className="sa-mobile-topbar">
         <IconButton icon="left" size="sm" label="Zurück" onClick={() => back('/mehr')} />
         <div className="sa-mobile-top-main">
           <span className="sa-mobile-top-title">Analyse</span>
-          {engineOn && best && <span className="badge sa-tnum">{formatEval(best)}</span>}
           {opening && <span className="tiny muted sa-ellipsis">· {opening}</span>}
         </div>
         <div className="sa-mobile-top-actions">
-          <IconButton icon="link" size="sm" label="Link / PGN laden" onClick={() => setImportOpen(true)} />
-          <IconButton icon="list" size="sm" label="Züge, Engine und Buch" onClick={() => setMovesSheetOpen(true)} />
-          <IconButton icon="settings" size="sm" label="Werkzeuge" onClick={() => setToolsSheetOpen(true)} />
+          <IconButton icon="upload" size="sm" label="Partie laden (Link, PGN, FEN)" onClick={() => setImportOpen(true)} />
+          <IconButton icon="more" size="sm" label="Werkzeuge" onClick={() => setToolsSheetOpen(true)} />
         </div>
       </header>
 
@@ -1569,7 +1570,8 @@ export default function Analysis() {
               <button
                 type="button"
                 className="only-mobile sa-inline-bar"
-                onClick={() => (best?.pv[0] ? play(best.pv[0]) : setMovesSheetOpen(true))}
+                onClick={() => (best?.pv[0] ? play(best.pv[0]) : setPanelTab('engine'))}
+                title="Antippen spielt den besten Zug"
               >
                 <span className="sa-tnum sa-strong sa-shrink-0">{endText || formatEval(best)}</span>
                 <span className="muted sa-ellipsis grow" style={{ textAlign: 'left' }}>
@@ -1611,7 +1613,7 @@ export default function Analysis() {
             </div>
 
             {/* Bewertungsverlauf: Klick springt zum Zug, „Verlauf berechnen“ rechnet auf eigener Engine-Instanz */}
-            <div className="eval-chart-slot" style={{ width: '100%', maxWidth: 920, flex: '0 0 auto' }}>
+            <div className="eval-chart-slot only-desktop" style={{ width: '100%', maxWidth: 920, flex: '0 0 auto' }}>
               <EvalChart
                 points={chartPoints}
                 currentIndex={chartIndex}
@@ -1624,6 +1626,68 @@ export default function Analysis() {
                 onCancelCompute={cancelChart}
                 progress={chartProgress}
               />
+            </div>
+
+            {/* Handy/Tablet: fester Bereich unter (Querformat: neben) dem Brett – Züge immer sichtbar */}
+            <div className="only-mobile sa-an-panel">
+              <div className="sa-an-panel-head">
+                <Seg
+                  block
+                  label="Bereich unter dem Brett"
+                  value={panelTab}
+                  onChange={setPanelTab}
+                  options={[
+                    { value: 'moves', label: 'Züge' },
+                    { value: 'engine', label: 'Engine' },
+                    { value: 'book', label: 'Buch' },
+                    { value: 'games', label: 'Partien' },
+                  ]}
+                />
+                {clearArrowsButton}
+              </div>
+              <div className="sa-an-panel-body">
+                {panelTab === 'moves' && (
+                  <>
+                    {cur.children.length > 1 && renderForkBar()}
+                    <div className="sa-moves-inline sa-an-moves">
+                      {root.children.length ? (
+                        renderLine(root, true)
+                      ) : (
+                        <span className="small dim">Ziehe auf dem Brett oder lade oben rechts eine Partie (Link, PGN oder FEN). Zurückgehen und anders ziehen legt eine Variante an.</span>
+                      )}
+                    </div>
+                    {root.children.length > 0 && (
+                      <div className="sa-an-chart">
+                        <EvalChart
+                          points={chartPoints}
+                          currentIndex={chartIndex}
+                          height={64}
+                          onSelect={(i) => {
+                            const target = chartNodes[i];
+                            if (target) selectNode(target);
+                          }}
+                          onComputeAll={() => void computeChart()}
+                          onCancelCompute={cancelChart}
+                          progress={chartProgress}
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
+                {panelTab === 'engine' &&
+                  (engineOn ? (
+                    renderEngineLines()
+                  ) : (
+                    <div className="col gap-8 sa-align-start">
+                      <span className="small muted">Stockfish ist ausgeschaltet.</span>
+                      <Button size="sm" variant="primary" onClick={() => setEngineOn(true)}>
+                        Stockfish einschalten
+                      </Button>
+                    </div>
+                  ))}
+                {panelTab === 'book' && renderBook()}
+                {panelTab === 'games' && renderGames()}
+              </div>
             </div>
 
             {panelCollapsed && (
@@ -1667,15 +1731,15 @@ export default function Analysis() {
             {clearArrowsButton}
           </div>
 
-          {railTab === 'book' && <div className="fill sa-moves-wrap">{renderBook(false)}</div>}
+          {railTab === 'book' && <div className="fill sa-moves-wrap">{renderBook()}</div>}
 
-          {railTab === 'games' && <div className="desk-scroll sa-moves-wrap">{renderGames(false)}</div>}
+          {railTab === 'games' && <div className="desk-scroll sa-moves-wrap">{renderGames()}</div>}
 
-          {railTab === 'moves' && engineOn && <div className="sa-desk-section">{renderEngineLines(false)}</div>}
+          {railTab === 'moves' && engineOn && <div className="sa-desk-section">{renderEngineLines()}</div>}
 
           {railTab === 'moves' && (
             <div className="fill sa-moves-wrap gap-6">
-              {renderForkBar(false)}
+              {renderForkBar()}
               <div className="moves tall sa-moves-inline">
                 {root.children.length ? (
                   renderLine(root, true)
@@ -1754,30 +1818,6 @@ export default function Analysis() {
           </button>
         </div>
       </div>
-
-      {/* Zusatzfenster für Züge, Engine-Varianten & Eröffnungsbuch (Handy/Tablet) */}
-      <Dialog open={movesSheetOpen} onClose={() => setMovesSheetOpen(false)} title="Züge & Stockfish">
-        <div className="col gap-12">
-          <div className="spread" style={{ flexWrap: 'wrap', gap: 8 }}>
-            {railTabs}
-            <Switch checked={engineOn} onChange={setEngineOn} label="Stockfish 19" />
-          </div>
-          {clearArrowsButton}
-          {railTab === 'book' ? (
-            renderBook(true)
-          ) : railTab === 'games' ? (
-            renderGames(true)
-          ) : (
-            <>
-              {engineOn && <div>{renderEngineLines(true)}</div>}
-              {renderForkBar(true)}
-              <div className="moves sa-moves-inline">
-                {root.children.length ? renderLine(root, true, true) : <span className="small dim">Noch keine Züge.</span>}
-              </div>
-            </>
-          )}
-        </div>
-      </Dialog>
 
       {/* Zusatzfenster für Werkzeuge (Handy/Tablet) */}
       <Dialog open={toolsSheetOpen} onClose={() => setToolsSheetOpen(false)} title="Werkzeuge">

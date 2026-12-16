@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Chess } from 'chess.js';
+import type { Key } from '@lichess-org/chessground/types';
 import Board from '../components/Board';
 import MoveStrip from '../components/MoveStrip';
 import TutorDrawer from '../components/TutorDrawer';
@@ -26,9 +28,13 @@ import { checkAchievements } from '../lib/achievements';
 import { useIsMobile } from '../lib/useMedia';
 import { useBoardLayout, useBoardShortcuts, useIsWideStudio } from '../lib/useBoardLayout';
 import { reportPuzzleToLichess, useLichess, useLichessReady } from '../lib/lichess';
+import { playUci, turnColor } from '../lib/chess';
+import { moveSound } from '../lib/sound';
 
 interface SessionEntry {
   id: string;
+  /** Die Aufgabe selbst – für den Rückblick auf frühere Aufgaben der Sitzung */
+  puzzle: Puzzle;
   win: boolean;
   rating: number;
   diff: number;
@@ -65,6 +71,9 @@ export default function PuzzleTrainer() {
   const [infoOpen, setInfoOpen] = useState(false);
   const [puzzle, setPuzzle] = useState<Puzzle | null>(null);
   const [session, setSession] = useState<SessionEntry[]>([]);
+  /** Rückblick: Index der angesehenen früheren Aufgabe (null = aktuelle Aufgabe) und gezeigter Halbzug */
+  const [reviewAt, setReviewAt] = useState<number | null>(null);
+  const [reviewPly, setReviewPly] = useState(1);
   const [result, setResult] = useState<{ win: boolean; diff: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [empty, setEmpty] = useState(false);
@@ -90,6 +99,7 @@ export default function PuzzleTrainer() {
   }, [mode, theme, opening]);
 
   const loadNext = useCallback(async () => {
+    setReviewAt(null);
     setLoading(true);
     setResult(null);
     setLichessRes(null);
@@ -110,6 +120,7 @@ export default function PuzzleTrainer() {
       const next = p ? { ...p } : null;
       puzzleRef.current = next;
       setSession([]);
+      setReviewAt(null);
       setResult(null);
       setLichessRes(null);
       setTutorOpen(false);
@@ -131,7 +142,7 @@ export default function PuzzleTrainer() {
       if (mode === 'retry' && win) st.removeRetry(puzzle.id);
       const diff = res.after - res.before;
       setResult({ win, diff });
-      setSession((s) => [...s, { id: puzzle.id, win, rating: puzzle.rating, diff }]);
+      setSession((s) => [...s, { id: puzzle.id, puzzle, win, rating: puzzle.rating, diff }]);
       checkAchievements();
       if (lichessOn) {
         // Tipp oder Lösung zeigen zählt bei Lichess ehrlich als nicht gelöst
@@ -148,6 +159,45 @@ export default function PuzzleTrainer() {
   const pz = usePuzzle(puzzle, { onResult });
   const { status: pzStatus, navigate: pzNavigate } = pz;
 
+  // ---------- Rückblick auf frühere Aufgaben (die aktuelle Aufgabe läuft unverändert weiter) ----------
+  const reviewEntry = reviewAt !== null ? (session[reviewAt] ?? null) : null;
+  const reviewHist = useMemo(() => {
+    if (!reviewEntry) return null;
+    const c = new Chess(reviewEntry.puzzle.fen);
+    const h: { fen: string; lastMove: Key[] | null; san: string; check: boolean }[] = [{ fen: c.fen(), lastMove: null, san: '', check: c.inCheck() }];
+    for (const u of reviewEntry.puzzle.moves) {
+      const m = playUci(c, u);
+      if (!m) break;
+      h.push({ fen: c.fen(), lastMove: [m.from as Key, m.to as Key], san: m.san, check: c.inCheck() });
+    }
+    return h;
+  }, [reviewEntry]);
+  const reviewColor = reviewEntry ? (turnColor(reviewEntry.puzzle.fen) === 'white' ? 'black' : 'white') : 'white';
+  /** Die aktuelle Aufgabe steht schon in der Sitzung, sobald sie gewertet ist */
+  const currentInSession = result !== null && session[session.length - 1]?.id === puzzle?.id;
+  const prevIdx = session.length - 1 - (currentInSession ? 1 : 0);
+  const openReview = useCallback((idx: number) => {
+    setReviewAt(idx);
+    setReviewPly(1);
+    setInfoOpen(false);
+  }, []);
+  const closeReview = useCallback(() => setReviewAt(null), []);
+  const reviewGo = useCallback(
+    (dir: 'prev' | 'next' | 'first' | 'last' | number) => {
+      if (!reviewHist) return;
+      const max = reviewHist.length - 1;
+      setReviewPly((p) => {
+        const n = typeof dir === 'number' ? dir : dir === 'prev' ? p - 1 : dir === 'next' ? p + 1 : dir === 'first' ? 0 : max;
+        const idx = Math.max(0, Math.min(max, n));
+        if (idx > p && reviewHist[idx]?.san) moveSound(reviewHist[idx].san);
+        return idx;
+      });
+    },
+    [reviewHist],
+  );
+  const reviewing = !!reviewEntry && !!reviewHist;
+  const navAny = reviewing ? reviewGo : pzNavigate;
+
   useEffect(() => {
     if (pzStatus === 'solved' && !pz.failed && settings.autoNext) {
       const t = setTimeout(() => void loadNext(), 900);
@@ -159,15 +209,16 @@ export default function PuzzleTrainer() {
     const h = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
-      if ((e.key === 'Enter' || e.key === ' ') && pzStatus === 'solved') {
+      if (reviewing && e.key === 'Escape') closeReview();
+      else if ((e.key === 'Enter' || e.key === ' ') && pzStatus === 'solved' && !reviewing) {
         e.preventDefault();
         void loadNext();
-      } else if (e.key === 'ArrowLeft') pzNavigate('prev');
-      else if (e.key === 'ArrowRight') pzNavigate('next');
+      } else if (e.key === 'ArrowLeft') navAny('prev');
+      else if (e.key === 'ArrowRight') navAny('next');
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [pzStatus, pzNavigate, loadNext]);
+  }, [pzStatus, navAny, loadNext, reviewing, closeReview]);
 
   const modeLabel = useMemo(() => {
     if (mode === 'daily') return 'Tagesaufgabe';
@@ -276,6 +327,31 @@ export default function PuzzleTrainer() {
     : '/analysis';
   const lastIndex = pz.history.length - 1;
   const sessionSep = rated || (lichessReady && mode !== 'retry');
+
+  const reviewBar = reviewing ? (
+    <div className="return-line sa-review-line">
+      <div className="row gap-8 sa-min-0">
+        <Icon name="prev" size={15} className="muted sa-shrink-0" />
+        <span className="small sa-semibold sa-ellipsis">
+          <span className="only-desktop">Rückblick · </span>Aufgabe {reviewAt! + 1}
+          <span className="muted">/{session.length}</span>
+        </span>
+        <span className={`badge sa-tnum sa-shrink-0 ${reviewEntry!.win ? 'is-success' : 'is-danger'}`}>
+          {reviewEntry!.win ? 'Gelöst' : 'Verpatzt'} · {reviewEntry!.rating}
+        </span>
+      </div>
+      <div className="row gap-4 sa-shrink-0">
+        <IconButton icon="left" size="sm" label="Frühere Aufgabe" disabled={reviewAt! <= 0} onClick={() => openReview(reviewAt! - 1)} />
+        <IconButton icon="right" size="sm" label="Spätere Aufgabe" disabled={reviewAt! >= session.length - 1} onClick={() => openReview(reviewAt! + 1)} />
+        <Button size="sm" variant="primary" className="only-desktop" onClick={closeReview}>
+          Zur aktuellen
+        </Button>
+      </div>
+    </div>
+  ) : null;
+  const reviewUrl = reviewEntry ? `/analysis?fen=${encodeURIComponent(reviewEntry.puzzle.fen)}&moves=${reviewEntry.puzzle.moves.join(',')}` : '';
+  const shownIdx = reviewing ? reviewPly : pz.shownIndex;
+  const lastIdx = reviewing ? reviewHist!.length - 1 : lastIndex;
 
   const prefsContent = (
     <div className="col gap-12">
@@ -404,13 +480,16 @@ export default function PuzzleTrainer() {
           </div>
           <div className="row wrap gap-4">
             {session.map((s, i) => (
-              <div
+              <button
+                type="button"
                 key={`${s.id}-${i}`}
-                title={`Aufgabe ${s.rating} (${s.diff >= 0 ? '+' : ''}${s.diff})`}
-                className={`sa-session-dot ${s.win ? 'is-win' : 'is-loss'}`}
+                title={`Aufgabe ${s.rating} (${s.diff >= 0 ? '+' : ''}${s.diff}) – ansehen`}
+                aria-label={`Aufgabe ${i + 1} ansehen (${s.win ? 'gelöst' : 'nicht gelöst'})`}
+                className={`sa-session-dot ${s.win ? 'is-win' : 'is-loss'} ${reviewAt === i ? 'is-current' : ''}`}
+                onClick={() => openReview(i)}
               >
                 <Icon name={s.win ? 'check' : 'x'} size={12} />
-              </div>
+              </button>
             ))}
           </div>
         </div>
@@ -477,6 +556,9 @@ export default function PuzzleTrainer() {
           )}
         </div>
         <div className="sa-mobile-top-actions">
+          {prevIdx >= 0 && !reviewing && (
+            <IconButton icon="prev" size="sm" label="Vorherige Aufgabe ansehen" onClick={() => openReview(prevIdx)} />
+          )}
           {tutorUnlocked && (
             <IconButton icon="sparkle" size="sm" label="KI-Tutor" onClick={() => setTutorOpen(true)} />
           )}
@@ -579,32 +661,57 @@ export default function PuzzleTrainer() {
                   active={zenActive}
                   onClick={toggleZen}
                 />
+                {prevIdx >= 0 && !reviewing && (
+                  <IconButton icon="prev" size="sm" label="Vorherige Aufgabe ansehen" onClick={() => openReview(prevIdx)} />
+                )}
                 {panelCollapsed && (
                   <IconButton icon="panelRight" size="sm" label="Steuerleiste einblenden" onClick={togglePanel} />
                 )}
               </div>
             </div>
+            {reviewBar}
 
             <div className="sa-board-fit">
               <div className="board-row">
                 <div className="board-size no-eval">
-                  <Board
-                    onNavigate={pz.navigate}
-                    fen={pz.fen}
-                    orientation={pz.userColor}
-                    movable={pz.movable}
-                    lastMove={pz.lastMove}
-                    check={pz.check}
-                    onMove={pz.onMove}
-                    shapes={pz.shapes}
-                    highlight={pz.highlight}
-                    className={pz.status === 'wrong' ? 'shake' : ''}
-                  />
+                  {reviewing ? (
+                    <Board
+                      onNavigate={reviewGo}
+                      fen={reviewHist![reviewPly].fen}
+                      orientation={reviewColor}
+                      movable={null}
+                      lastMove={reviewHist![reviewPly].lastMove}
+                      check={reviewHist![reviewPly].check}
+                      onMove={() => {}}
+                    />
+                  ) : (
+                    <Board
+                      onNavigate={pz.navigate}
+                      fen={pz.fen}
+                      orientation={pz.userColor}
+                      movable={pz.movable}
+                      lastMove={pz.lastMove}
+                      check={pz.check}
+                      onMove={pz.onMove}
+                      shapes={pz.shapes}
+                      highlight={pz.highlight}
+                      className={pz.status === 'wrong' ? 'shake' : ''}
+                    />
+                  )}
                 </div>
               </div>
             </div>
 
-            {puzzle && pz.history.length > 1 && (
+            {reviewing && (
+              <MoveStrip
+                startFen={reviewEntry!.puzzle.fen}
+                sans={reviewHist!.slice(1).map((h) => h.san)}
+                shown={reviewPly}
+                onSelect={reviewGo}
+                arrows={!mobile}
+              />
+            )}
+            {!reviewing && puzzle && pz.history.length > 1 && (
               <MoveStrip
                 startFen={puzzle.fen}
                 sans={pz.history.slice(1).map((h) => h.san)}
@@ -770,9 +877,21 @@ export default function PuzzleTrainer() {
               </Button>
             )}
 
-            <Button block onClick={() => navigate(analysisUrl)} disabled={!puzzle}>
-              <Icon name="chart" size={15} /> Auf dem Analysebrett öffnen
+            <Button block onClick={() => navigate(reviewing ? reviewUrl : analysisUrl)} disabled={!puzzle}>
+              <Icon name="chart" size={15} /> {reviewing ? 'Rückblick-Aufgabe analysieren' : 'Auf dem Analysebrett öffnen'}
             </Button>
+
+            {reviewing ? (
+              <Button variant="ghost" size="sm" block onClick={closeReview}>
+                <Icon name="left" size={14} /> Zurück zur aktuellen Aufgabe
+              </Button>
+            ) : (
+              prevIdx >= 0 && (
+                <Button variant="ghost" size="sm" block onClick={() => openReview(prevIdx)}>
+                  <Icon name="prev" size={14} /> Vorherige Aufgabe ansehen
+                </Button>
+              )
+            )}
 
             {done && puzzle && (
               <Button
@@ -846,13 +965,16 @@ export default function PuzzleTrainer() {
                 </div>
                 <div className="row wrap gap-4">
                   {session.map((s, i) => (
-                    <div
+                    <button
+                      type="button"
                       key={`${s.id}-${i}`}
-                      title={`Aufgabe ${s.rating} (${s.diff >= 0 ? '+' : ''}${s.diff})`}
-                      className={`sa-session-dot ${s.win ? 'is-win' : 'is-loss'}`}
+                      title={`Aufgabe ${s.rating} (${s.diff >= 0 ? '+' : ''}${s.diff}) – ansehen`}
+                      aria-label={`Aufgabe ${i + 1} ansehen (${s.win ? 'gelöst' : 'nicht gelöst'})`}
+                      className={`sa-session-dot ${s.win ? 'is-win' : 'is-loss'} ${reviewAt === i ? 'is-current' : ''}`}
+                      onClick={() => openReview(i)}
                     >
                       <Icon name={s.win ? 'check' : 'x'} size={12} />
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -863,16 +985,16 @@ export default function PuzzleTrainer() {
 
           {/* Zug-Navigation (Desktop) */}
           <div className="board-controls desk-footer">
-            <Button onClick={() => pz.navigate('first')} disabled={pz.shownIndex <= 0} aria-label="Zum Anfang">
+            <Button onClick={() => navAny('first')} disabled={shownIdx <= 0} aria-label="Zum Anfang">
               <Icon name="first" />
             </Button>
-            <Button onClick={() => pz.navigate('prev')} disabled={pz.shownIndex <= 0} aria-label="Zug zurück">
+            <Button onClick={() => navAny('prev')} disabled={shownIdx <= 0} aria-label="Zug zurück">
               <Icon name="left" />
             </Button>
-            <Button onClick={() => pz.navigate('next')} disabled={pz.shownIndex >= lastIndex} aria-label="Zug vor">
+            <Button onClick={() => navAny('next')} disabled={shownIdx >= lastIdx} aria-label="Zug vor">
               <Icon name="right" />
             </Button>
-            <Button onClick={() => pz.navigate('last')} disabled={pz.shownIndex >= lastIndex} aria-label="Zum Ende">
+            <Button onClick={() => navAny('last')} disabled={shownIdx >= lastIdx} aria-label="Zum Ende">
               <Icon name="last" />
             </Button>
           </div>
@@ -881,7 +1003,31 @@ export default function PuzzleTrainer() {
 
       {/* Kompakte feste Aktionsleiste unten für Handy & Hochformat-iPad (< 1024 px): kein Scrollen */}
       <div className="sa-mobile-dock" role="toolbar" aria-label="Taktik-Steuerung">
-        {!done ? (
+        {reviewing ? (
+          <>
+            <div className="sa-dock-group">
+              <button type="button" className="sa-dock-btn is-ghost" onClick={() => reviewGo('prev')} disabled={reviewPly <= 0} aria-label="Zug zurück">
+                <Icon name="left" size={20} />
+              </button>
+              <button
+                type="button"
+                className="sa-dock-btn is-ghost"
+                onClick={() => reviewGo('next')}
+                disabled={reviewPly >= reviewHist!.length - 1}
+                aria-label="Zug vor"
+              >
+                <Icon name="right" size={20} />
+              </button>
+              <button type="button" className="sa-dock-btn" onClick={() => navigate(reviewUrl)} aria-label="Analysebrett" title="Analysebrett">
+                <Icon name="chart" size={20} />
+                <span className="sa-dock-label">Analyse</span>
+              </button>
+            </div>
+            <button type="button" className="sa-dock-btn is-primary" onClick={closeReview} aria-label="Zurück zur aktuellen Aufgabe">
+              <span>Zur aktuellen</span>
+            </button>
+          </>
+        ) : !done ? (
           <>
             <div className="sa-dock-group">
               <button

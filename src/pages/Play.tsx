@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import { Button, Icon, IconButton, Page, PageHeader, Seg, Switch, navigate } from '../design/react/index.ts';
+import { Button, Icon, IconButton, Page, PageHeader, QuickAccess, Seg, StatLine, Switch, navigate, type QuickItem } from '../design/react/index.ts';
 import { BOTS, COACH_BOT, botById, type Bot } from '../lib/bots';
 import { gameLink } from './Game';
 import { useStore } from '../lib/store';
@@ -66,205 +66,253 @@ export function Avatar({ bot, size = '' }: { bot: Pick<Bot, 'color'> & Partial<P
   );
 }
 
+interface PlaySetup {
+  opponent: string;
+  customElo: number;
+  color: 'white' | 'random' | 'black';
+  tc: string;
+  assist: boolean;
+}
+
+const SETUP_KEY = 'schachatelier.playSetup';
+const DEFAULT_SETUP: PlaySetup = { opponent: 'coach', customElo: 1200, color: 'random', tc: 'none', assist: true };
+
+function loadSetup(): PlaySetup {
+  try {
+    const raw = localStorage.getItem(SETUP_KEY);
+    if (!raw) return DEFAULT_SETUP;
+    const v = JSON.parse(raw) as Partial<PlaySetup>;
+    return {
+      opponent: typeof v.opponent === 'string' ? v.opponent : DEFAULT_SETUP.opponent,
+      customElo: typeof v.customElo === 'number' ? clampElo(v.customElo) : DEFAULT_SETUP.customElo,
+      color: v.color === 'white' || v.color === 'black' || v.color === 'random' ? v.color : DEFAULT_SETUP.color,
+      tc: TIME_CONTROLS.some((t) => t.value === v.tc) ? (v.tc as string) : DEFAULT_SETUP.tc,
+      assist: typeof v.assist === 'boolean' ? v.assist : DEFAULT_SETUP.assist,
+    };
+  } catch {
+    return DEFAULT_SETUP;
+  }
+}
+
+function saveSetup(s: PlaySetup) {
+  try {
+    localStorage.setItem(SETUP_KEY, JSON.stringify(s));
+  } catch {
+    // privater Modus o. Ä. – Einstellungen gelten dann nur für diese Sitzung
+  }
+}
+
+function clampElo(v: number) {
+  return Math.max(250, Math.min(3200, Math.round(v / 10) * 10 || 1200));
+}
+
+function customBot(base: Bot, elo: number): Bot {
+  return { ...base, id: `custom-${elo}`, name: `Eigene Stärke (${elo})`, elo, emoji: '', color: '#868e96', title: 'Frei einstellbar', bio: 'Stockfish auf genau der Stärke, die du einstellst (250–3200 Elo).' };
+}
+
 export default function Play() {
   const playElo = useStore((s) => s.playElo);
   const results = useStore((s) => s.botResults);
   const games = useStore((s) => s.games);
   const pausedGames = useStore((s) => s.pausedGames);
+  const active = useStore((s) => s.activeGame);
   const lichessReady = useLichessReady();
   const lichessAccount = useLichess((s) => s.account);
-  const [sel, setSel] = useState<string>('coach');
-  const [color, setColor] = useState<'white' | 'random' | 'black'>('random');
-  const [tc, setTc] = useState('none');
-  const [assist, setAssist] = useState(true);
-  const [customElo, setCustomElo] = useState(1200);
-  const active = useStore((s) => s.activeGame);
+  const [setup, setSetupState] = useState<PlaySetup>(loadSetup);
+  const [eloDraft, setEloDraft] = useState(String(setup.customElo));
   const setupRef = useRef<HTMLDivElement>(null);
   const assistId = useId();
+  const opponentId = useId();
+  const eloId = useId();
 
-  const select = (id: string) => {
-    setSel(id);
-    if (window.matchMedia('(max-width: 1023.98px)').matches) setTimeout(() => setupRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
-  };
+  const setSetup = (patch: Partial<PlaySetup>) =>
+    setSetupState((cur) => {
+      const next = { ...cur, ...patch };
+      saveSetup(next);
+      return next;
+    });
 
   const coach = COACH_BOT(playElo.r);
-  const bot = sel === 'coach' ? coach : sel === 'custom' ? { ...coach, id: `custom-${customElo}`, name: `Eigene Stärke`, elo: customElo, emoji: '', color: '#868e96', bio: 'Stelle die Spielstärke frei zwischen 250 und 3200 ein.' } : BOTS.find((b) => b.id === sel)!;
+  const sel = setup.opponent === 'custom' || setup.opponent === 'coach' || BOTS.some((b) => b.id === setup.opponent) ? setup.opponent : 'coach';
+  const bot: Bot = sel === 'coach' ? coach : sel === 'custom' ? customBot(coach, setup.customElo) : BOTS.find((b) => b.id === sel)!;
   const nextOpponent = BOTS.find((b) => b.elo > playElo.r + 50 && !(results[b.id]?.w > 0)) ?? BOTS[BOTS.length - 1];
   const defeatedCount = BOTS.filter((b) => (results[b.id]?.w ?? 0) > 0).length;
   const totalSavedGames = games.length + pausedGames.length + (active && !pausedGames.some((p) => p.id === active.id) ? 1 : 0);
   const lichessKeys = lichessReady && lichessAccount ? mainPerfs(lichessAccount, 2) : [];
+  const lastBotGame = games.find((g) => (!g.source || g.source === 'bot') && g.botId !== 'coach');
+  const lastBot = lastBotGame ? botById(lastBotGame.botId, playElo.r) : null;
+  const record = results[bot.id];
 
-  const start = () => {
+  const launch = (botId: string, o: Partial<Pick<PlaySetup, 'color' | 'tc' | 'assist'>> = {}) => {
+    const color = o.color ?? setup.color;
     const c = color === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : color;
-    navigate(gameLink(bot.id, { color: c, tc, assist }));
+    navigate(gameLink(botId, { color: c, tc: o.tc ?? setup.tc, assist: o.assist ?? setup.assist }));
   };
+
+  const pick = (id: string) => {
+    setSetup({ opponent: id });
+    if (window.matchMedia('(max-width: 1023.98px), (hover: none)').matches) {
+      setTimeout(() => setupRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+    }
+  };
+
+  const commitElo = (raw: string) => {
+    const n = clampElo(Number.parseInt(raw, 10));
+    setEloDraft(String(n));
+    setSetup({ customElo: n });
+  };
+
+  const quickItems: QuickItem[] = [
+    {
+      lead: <Avatar bot={nextOpponent} />,
+      title: `Nächste Herausforderung: ${nextOpponent.name}`,
+      meta: `${nextOpponent.elo} Elo · ${nextOpponent.title}`,
+      onSelect: () => launch(nextOpponent.id),
+    },
+  ];
+  if (lastBot && lastBot.id !== nextOpponent.id) {
+    quickItems.push({
+      lead: <Avatar bot={lastBot} />,
+      title: `Revanche gegen ${lastBot.name}`,
+      meta: `${lastBot.elo} Elo · zuletzt ${lastBotGame!.result === '1/2-1/2' ? 'Remis' : (lastBotGame!.result === '1-0') === (lastBotGame!.userColor === 'white') ? 'gewonnen' : 'verloren'}`,
+      onSelect: () => launch(lastBot.id),
+    });
+  }
+  if (lichessReady) {
+    quickItems.push({
+      icon: 'globe',
+      title: 'Auf Lichess spielen',
+      meta: 'Echte Gegner oder Freunde – gewertet',
+      onSelect: () => navigate('/lichess'),
+    });
+  }
 
   return (
     <Page>
-      <PageHeader
-        title="Spielen"
-        subtitle="13 Persönlichkeiten von 250 bis 3200 Elo – plus Coach Theo auf deinem Niveau."
-      />
+      <PageHeader title="Spielen" />
 
-      <div className="kpi-strip sa-mb-16">
-        <div className="stat">
-          <span className="l">Spielstärke</span>
-          <span className="v">{Math.round(playElo.r)}</span>
-          <span className="d muted">{playElo.games < 5 ? 'vorläufig' : `${playElo.games} Partien`}</span>
-        </div>
-        <div className="stat">
-          <span className="l">Besiegte Bots</span>
-          <span className="v">
-            {defeatedCount}/{BOTS.length}
-          </span>
-          <span className="d muted">{totalSavedGames} gespeichert</span>
-        </div>
-        {lichessReady &&
-          lichessAccount &&
-          lichessKeys.map((k) => {
-            const p = lichessAccount.perfs?.[k];
-            return (
-              <div
-                key={k}
-                className="stat is-clickable"
-                onClick={() => navigate('/lichess')}
-                title={`Lichess-Wertung von ${lichessAccount.username}`}
-              >
-                <span className="l">Lichess {PERF_LABEL[k]}</span>
-                <span className="v">
-                  {p ? `${p.rating}${p.prov ? '?' : ''}` : '–'}
-                </span>
-                <span className={`d ${p?.prog ? (p.prog > 0 ? 'up' : 'down') : 'muted'}`}>
-                  {p?.prog ? `${p.prog > 0 ? '+' : '−'}${Math.abs(p.prog)}` : `${p?.games ?? 0} Partien`}
-                </span>
-              </div>
-            );
-          })}
-      </div>
+      <StatLine
+        items={[
+          { value: Math.round(playElo.r), label: playElo.games < 5 ? 'Spielstärke (vorläufig)' : 'Spielstärke' },
+          { value: `${defeatedCount}/${BOTS.length}`, label: 'Bots besiegt' },
+          totalSavedGames > 0 && { value: totalSavedGames, label: 'Partien', onClick: () => navigate('/games') },
+          ...lichessKeys.map((k) => {
+            const p = lichessAccount?.perfs?.[k];
+            return {
+              value: p ? `${p.rating}${p.prov ? '?' : ''}` : '–',
+              label: `Lichess ${PERF_LABEL[k]}`,
+              tone: p?.prog ? (p.prog > 0 ? ('up' as const) : ('down' as const)) : undefined,
+              onClick: () => navigate('/lichess'),
+            };
+          }),
+        ]}
+      />
 
       {active && <ResumeCard />}
 
       <div className="split split-aside">
         <div className="stack">
-          <div className="grid grid-2 sa-play-featured">
-            <button
-              type="button"
-              className={`tile sa-play-pick ${sel === 'coach' ? 'is-selected' : ''}`}
-              onClick={() => select('coach')}
-            >
-              <Avatar bot={coach} size="lg" />
-              <div className="grow sa-min-0">
-                <div className="row gap-6">
-                  <span className="sa-semibold sa-ellipsis">Coach Theo</span>
-                  <span className="badge is-success">Empfohlen</span>
-                </div>
-                <div className="text-xs muted">Passt sich deinem Niveau (~{Math.round(playElo.r)}) an.</div>
-              </div>
-            </button>
-            <button
-              type="button"
-              className={`tile sa-play-pick ${sel === nextOpponent.id ? 'is-selected' : ''}`}
-              onClick={() => select(nextOpponent.id)}
-            >
-              <Avatar bot={nextOpponent} size="lg" />
-              <div className="grow sa-min-0">
-                <div className="sa-semibold sa-ellipsis">Nächste Herausforderung</div>
-                <div className="text-xs muted sa-ellipsis">
-                  {nextOpponent.name} ({nextOpponent.elo}) · {nextOpponent.title}
-                </div>
-              </div>
-            </button>
-          </div>
+          <QuickAccess
+            lead={<Avatar bot={coach} size="lg" />}
+            title="Coach Theo"
+            meta={`Passt sich dir an · spielt gerade ~${Math.round(playElo.r)}`}
+            action={{ label: 'Spielen', icon: 'play', onClick: () => launch('coach') }}
+            items={quickItems}
+          />
 
-          <div className="grid bot-grid">
-            {BOTS.map((b) => {
-              const r = results[b.id];
-              return (
-                <button
-                  type="button"
-                  key={b.id}
-                  className={`tile sa-bot-tile ${sel === b.id ? 'is-selected' : ''}`}
-                  onClick={() => select(b.id)}
-                >
-                  <Avatar bot={b} size="lg" />
-                  <div className="sa-bot-meta">
-                    <div className="sa-bot-name">
-                      <span className="sa-semibold sa-ellipsis">{b.name}</span>
-                      {r?.w ? (
-                        <span title="Besiegt" className="sa-text-accent sa-shrink-0">
-                          <Icon name="check" size={14} />
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="text-xs muted sa-ellipsis">{b.title}</div>
-                    <div className="sa-bot-stats">
-                      <span className="badge">{b.elo}</span>
-                      {r ? (
-                        <span className="text-xs muted num">
-                          {r.w}/{r.d}/{r.l}
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              className={`tile sa-bot-tile ${sel === 'custom' ? 'is-selected' : ''}`}
-              onClick={() => select('custom')}
-            >
-              <div className="avatar lg sa-avatar-neutral">
-                <Icon name="settings" size={20} />
-              </div>
-              <div className="sa-bot-meta">
-                <div className="sa-bot-name">
-                  <span className="sa-semibold sa-ellipsis">Eigene Stärke</span>
-                </div>
-                <div className="text-xs muted sa-ellipsis">250 – 3200 Elo</div>
-              </div>
-            </button>
-          </div>
-        </div>
+          <section className="card stack" ref={setupRef} aria-labelledby={`${opponentId}-h`}>
+            <div className="card-head">
+              <h2 className="card-title" id={`${opponentId}-h`}>
+                Eigene Partie
+              </h2>
+              {record ? (
+                <span className="text-xs muted num" title="Siege / Remis / Niederlagen gegen diesen Gegner">
+                  {record.w}/{record.d}/{record.l}
+                </span>
+              ) : null}
+            </div>
 
-        <div className="card sticky-card" ref={setupRef}>
-          <div className="cluster">
-            <Avatar bot={bot} size="xl" />
-            <div className="grow sa-min-0">
-              <h2 className="sa-ellipsis">{bot.name}</h2>
-              <div className="text-sm muted">{bot.title}</div>
-              <span className="badge sa-mt-6">{bot.elo} Elo</span>
-            </div>
-          </div>
-          <p className="text-sm muted sa-my-12">{bot.bio}</p>
-          {sel === 'custom' && (
-            <div className="stack sa-mb-12">
-              <div className="spread text-sm">
-                <span className="muted">Spielstärke</span>
-                <strong className="num">{customElo}</strong>
+            <div className="field">
+              <label className="field-label" htmlFor={opponentId}>
+                Gegner
+              </label>
+              <div className="sa-opponent-row">
+                <Avatar bot={bot} />
+                <select id={opponentId} className="select" value={sel} onChange={(e) => pick(e.target.value)}>
+                  <optgroup label="Passt sich an">
+                    <option value="coach">Coach Theo – dein Niveau (~{Math.round(playElo.r)})</option>
+                  </optgroup>
+                  <optgroup label="Persönlichkeiten">
+                    {BOTS.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name} – {b.elo}
+                        {results[b.id]?.w ? ' ✓' : ''} · {b.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Frei">
+                    <option value="custom">Eigene Stärke (Elo eingeben)</option>
+                  </optgroup>
+                </select>
               </div>
-              <input type="range" className="sa-range" min={250} max={3200} step={50} value={customElo} onChange={(e) => setCustomElo(+e.target.value)} />
+              <span className="field-help">{bot.bio}</span>
             </div>
-          )}
-          <div className="divider" />
-          <div className="stack">
+
+            {sel === 'custom' && (
+              <div className="field">
+                <label className="field-label" htmlFor={eloId}>
+                  Spielstärke (Elo)
+                </label>
+                <div className="sa-elo-row">
+                  <input
+                    id={eloId}
+                    className="input num"
+                    type="number"
+                    inputMode="numeric"
+                    min={250}
+                    max={3200}
+                    step={10}
+                    value={eloDraft}
+                    onChange={(e) => setEloDraft(e.target.value)}
+                    onBlur={(e) => commitElo(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') commitElo((e.target as HTMLInputElement).value);
+                    }}
+                  />
+                  <input
+                    type="range"
+                    className="sa-range"
+                    aria-label="Spielstärke grob einstellen"
+                    min={250}
+                    max={3200}
+                    step={50}
+                    value={setup.customElo}
+                    onChange={(e) => {
+                      setEloDraft(e.target.value);
+                      setSetup({ customElo: +e.target.value });
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="field">
               <span className="field-label">Deine Farbe</span>
               <Seg
                 label="Deine Farbe"
                 block
-                value={color}
+                value={setup.color}
                 options={[
                   { value: 'white', label: '♔ Weiß' },
                   { value: 'random', label: 'Zufall' },
                   { value: 'black', label: '♚ Schwarz' },
                 ]}
-                onChange={setColor}
+                onChange={(v) => setSetup({ color: v })}
               />
             </div>
             <div className="field">
               <span className="field-label">Bedenkzeit</span>
-              <Seg label="Bedenkzeit" value={tc} options={TIME_CONTROLS} onChange={setTc} />
+              <Seg label="Bedenkzeit" value={setup.tc} options={TIME_CONTROLS} onChange={(v) => setSetup({ tc: v })} />
             </div>
             <div className="spread">
               <div>
@@ -273,72 +321,42 @@ export default function Play() {
                 </label>
                 <div className="field-help">Warnt vor groben Fehlern, erlaubt Tipps und Zurücknehmen.</div>
               </div>
-              <Switch id={assistId} checked={assist} onChange={setAssist} />
+              <Switch id={assistId} checked={setup.assist} onChange={(v) => setSetup({ assist: v })} />
             </div>
-          </div>
-          <Button variant="primary" size="lg" block icon="play" className="sa-mt-16" onClick={start}>
-            Partie starten
-          </Button>
-          {totalSavedGames > 0 && (
-            <Button variant="ghost" block className="sa-mt-8" onClick={() => navigate('/games')}>
-              Meine Partien ({totalSavedGames})
+            <Button variant="primary" size="lg" block icon="play" onClick={() => launch(bot.id)}>
+              Gegen {sel === 'custom' ? `${setup.customElo} Elo` : bot.name} spielen
             </Button>
-          )}
+          </section>
         </div>
-      </div>
 
-      <section className="section">
-        <div className="section-head">
-          <h2>Mehr zum Spielen</h2>
-        </div>
-        <div className="feature-grid">
-          <button type="button" className="feature-tile" onClick={() => navigate('/lichess')}>
-            <span className="list-lead is-accent">
-              <Icon name="globe" size={20} />
-            </span>
-            <span className="list-body">
-              <span className="list-title">Auf Lichess spielen</span>
-              <span className="list-meta is-wrap">Echte Gegner oder Freunde – zählt für deine Lichess-Wertung</span>
-            </span>
-          </button>
-          <button type="button" className="feature-tile" onClick={() => navigate('/local')}>
-            <span className="list-lead">
-              <Icon name="users" size={20} />
-            </span>
-            <span className="list-body">
-              <span className="list-title">Zu zweit</span>
-              <span className="list-meta is-wrap">Am selben Gerät gegeneinander, mit Uhr</span>
-            </span>
-          </button>
-          <button type="button" className="feature-tile" onClick={() => navigate('/clock')}>
-            <span className="list-lead">
-              <Icon name="clock" size={20} />
-            </span>
-            <span className="list-body">
-              <span className="list-title">Schachuhr</span>
-              <span className="list-meta is-wrap">Fürs echte Brett – Handy in die Mitte legen</span>
-            </span>
-          </button>
-          <button type="button" className="feature-tile" onClick={() => navigate('/import')}>
-            <span className="list-lead">
-              <Icon name="download" size={20} />
-            </span>
-            <span className="list-body">
-              <span className="list-title">Partien importieren</span>
-              <span className="list-meta is-wrap">Von Lichess, Chess.com oder als PGN analysieren</span>
-            </span>
-          </button>
-          <button type="button" className="feature-tile" onClick={() => navigate('/games')}>
-            <span className="list-lead">
-              <Icon name="grid" size={20} />
-            </span>
-            <span className="list-body">
-              <span className="list-title">Meine Partien</span>
-              <span className="list-meta is-wrap">{totalSavedGames ? `${totalSavedGames} gespeichert` : 'Noch keine Partien'}</span>
-            </span>
-          </button>
-        </div>
-      </section>
+        <section className="section sa-play-more" aria-labelledby="sa-play-more-h">
+          <div className="section-head">
+            <h2 id="sa-play-more-h">Mehr zum Spielen</h2>
+          </div>
+          <div className="list is-boxed">
+            {[
+              { icon: 'globe' as const, title: 'Lichess', meta: 'Echte Gegner, Freunde, gewertet', to: '/lichess' },
+              { icon: 'users' as const, title: 'Zu zweit', meta: 'Am selben Gerät, mit Uhr', to: '/local' },
+              { icon: 'clock' as const, title: 'Schachuhr', meta: 'Fürs echte Brett', to: '/clock' },
+              { icon: 'download' as const, title: 'Partien importieren', meta: 'Lichess, Chess.com oder PGN', to: '/import' },
+              { icon: 'grid' as const, title: 'Meine Partien', meta: totalSavedGames ? `${totalSavedGames} gespeichert` : 'Noch keine Partien', to: '/games' },
+            ].map((r) => (
+              <button key={r.to} type="button" className="list-row" onClick={() => navigate(r.to)}>
+                <span className="list-lead">
+                  <Icon name={r.icon} size={20} />
+                </span>
+                <span className="list-body">
+                  <span className="list-title">{r.title}</span>
+                  <span className="list-meta">{r.meta}</span>
+                </span>
+                <span className="list-trail">
+                  <Icon name="right" size={20} />
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      </div>
     </Page>
   );
 }

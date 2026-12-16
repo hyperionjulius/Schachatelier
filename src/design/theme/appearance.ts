@@ -1,4 +1,4 @@
-// Automatisch kopiert aus Designregeln/kit (Version 1.1.0) – nicht hier bearbeiten
+// Automatisch kopiert aus Designregeln/kit (Version 1.3.0) – nicht hier bearbeiten
 /*
  * Museion – Darstellungs-Einstellungen (Quelle: Designregeln/kit/theme/appearance.ts)
  *

@@ -214,5 +214,5 @@ function makeMediaHook(query: string) {
 }
 
 export const useIsCompact = makeMediaHook('(max-width: 599.98px)');
-export const useIsWideStudio = makeMediaHook('(min-width: 1360px)');
-export const useIsTabletDesktop = makeMediaHook('(min-width: 1024px) and (max-width: 1359.98px)');
+export const useIsWideStudio = makeMediaHook('(min-width: 1360px) and (hover: hover)');
+export const useIsTabletDesktop = makeMediaHook('(min-width: 1024px) and (max-width: 1359.98px) and (hover: hover)');

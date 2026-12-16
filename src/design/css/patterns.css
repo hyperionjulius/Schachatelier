@@ -1,4 +1,4 @@
-/* Automatisch kopiert aus Designregeln/kit (Version 1.1.0) – nicht hier bearbeiten */
+/* Automatisch kopiert aus Designregeln/kit (Version 1.3.0) – nicht hier bearbeiten */
 /*
  * Museion – Muster (Quelle: Designregeln/kit/css/patterns.css)
  * Zusammengesetzte Bereiche, die in jeder App gleich aussehen müssen: Einstellungen, Bereichs-Übersicht („Mehr“).
@@ -47,7 +47,7 @@
   margin-bottom: var(--space-16);
 }
 
-@media (max-width: 1023.98px) {
+@media (max-width: 1023.98px), (hover: none) {
   /* Auf dem Handy zeigt die Übersicht nur die Liste, ein Bereich nur den Inhalt */
   .settings-layout[data-view='index'] .settings-panel,
   .settings-layout[data-view='section'] .settings-nav {
@@ -61,7 +61,7 @@
   }
 
 }
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (hover: hover) {
   .settings-nav .list-row.is-fallback {
     background: var(--surface-2);
   }
@@ -322,4 +322,162 @@ a.setting-row {
 }
 .settings-actions {
   margin-top: var(--space-24);
+}
+
+/* ---------- Schnellzugriff (Bereichs-Startseiten) ----------
+ * Oben auf jeder Tab-Startseite: EINE wichtigste Aktion (groß, mit Hauptknopf) und höchstens drei
+ * weitere direkte Einstiege als schlanke Zeilen. Alles Weitere wählt man darunter über kompakte
+ * Bedienelemente (Auswahlliste, Zahlenfeld, Suche) statt über eine Kachel pro Möglichkeit.
+ */
+.quick {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.quick-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-16);
+  background: linear-gradient(135deg, var(--accent-wash), transparent 70%);
+}
+.quick-lead {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius);
+  background: var(--accent-wash);
+  color: var(--accent);
+  overflow: hidden;
+}
+.quick-lead > svg { width: 24px; height: 24px; }
+.quick-body {
+  flex: 1;
+  min-width: 0;
+}
+.quick-eyebrow {
+  display: block;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.quick-title {
+  display: block;
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-bold);
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quick-meta {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quick-action {
+  flex: none;
+}
+.quick-list {
+  border-top: 1px solid var(--border);
+}
+.quick-list > * + * {
+  border-top: 1px solid var(--border);
+}
+.quick-list .list-row {
+  min-height: 52px;
+  border-radius: 0;
+  padding-inline: var(--space-16);
+}
+.quick-row {
+  display: flex;
+  align-items: center;
+  padding-right: var(--space-8);
+}
+.quick-row > .list-row { flex: 1; min-width: 0; }
+.quick-list .list-lead {
+  width: 32px;
+  height: 32px;
+}
+@media (max-width: 599.98px) {
+  .quick-main {
+    flex-wrap: wrap;
+  }
+  .quick-main .quick-action {
+    flex: 1 1 100%;
+  }
+  .quick-main .quick-action > .btn {
+    width: 100%;
+  }
+}
+
+/* ---------- Kennzahlenzeile ----------
+ * Statt großer Kennzahl-Kästen: eine ruhige Zeile direkt unter dem Seitentitel.
+ * Klickbare Einträge sind Links/Knöpfe, alles andere reiner Text.
+ */
+.stat-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-4) var(--space-16);
+  margin: 0 0 var(--space-16);
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.stat-line > li,
+.stat-line .stat-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.stat-line b {
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+  font-variant-numeric: tabular-nums;
+}
+.stat-line .is-up { color: var(--success); }
+.stat-line .is-down { color: var(--danger); }
+.stat-line .is-warn { color: var(--warning-ink, var(--warning)); }
+.stat-line button.stat-item,
+.stat-line a.stat-item {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .stat-line button.stat-item:hover,
+  .stat-line a.stat-item:hover { color: var(--text); }
+}
+/* Auf dem Handy eine einzige, seitlich wischbare Zeile statt mehrerer umbrochener Zeilen */
+@media (max-width: 599.98px) {
+  .stat-line {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-inline: calc(-1 * var(--page-pad));
+    padding-inline: var(--page-pad);
+    white-space: nowrap;
+  }
+  .stat-line::-webkit-scrollbar { display: none; }
+  .stat-line > li { flex: none; }
 }

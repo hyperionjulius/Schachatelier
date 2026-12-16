@@ -74,6 +74,8 @@ function BrandLogo() {
 }
 
 function FairPlayLock() {
+  const games = useLichess((s) => s.live.games);
+  const g = games.find((x) => x.speed !== 'correspondence') ?? games[0];
   return (
     <Page width="narrow">
       <div className="card">
@@ -81,6 +83,13 @@ function FairPlayLock() {
           icon="lock"
           title="Fair-Play-Sperre"
           text="Du spielst gerade eine Partie auf Lichess. Bis sie vorbei ist, sind Engine, Tutor, Eröffnungsbaum und Training gesperrt – Lichess verbietet jede Hilfe von außen."
+          action={
+            g ? (
+              <Button variant="primary" size="lg" icon="play" onClick={() => navigate(`/lichess/game/${g.gameId}`)}>
+                Zurück zur Partie
+              </Button>
+            ) : undefined
+          }
         />
       </div>
     </Page>

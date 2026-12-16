@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Button, Icon, IconButton, Page, PageHeader, Seg, navigate } from '../design/react/index.ts';
+import { Button, Icon, IconButton, Page, PageHeader, QuickAccess, Seg, StatLine, navigate } from '../design/react/index.ts';
 import { LEVELS } from '../data/courses';
 import {
   allCourses, coursePrefix, ecoTrainPath, formatMovePreview, searchCourses, searchOpenings,
@@ -107,27 +107,16 @@ function CourseRow({ c, recommended }: { c: Course; recommended?: boolean }) {
       </div>
 
       <div className="btn-row sa-course-actions" onClick={(e) => e.stopPropagation()}>
-        <Button
-          size="sm"
-          variant={hasUnlearned && !p.due ? 'primary' : 'secondary'}
-          disabled={!hasUnlearned}
-          className={p.due > 0 ? 'sa-course-desk-only' : ''}
-          onClick={() => navigate(`/openings-train?course=${c.id}&mode=learn`)}
-        >
-          Lernen
-        </Button>
-        <Button
-          size="sm"
-          variant={p.due > 0 ? 'primary' : 'secondary'}
-          disabled={!hasLearned}
-          className={p.due > 0 || !hasUnlearned ? '' : 'sa-course-desk-only'}
-          onClick={() => navigate(`/openings-train?course=${c.id}&mode=review`)}
-        >
-          Abruf
-        </Button>
-        <Button variant="ghost" size="sm" className="sa-course-desk-only" onClick={() => navigate(`/openings/${c.id}`)}>
-          Details
-        </Button>
+        {p.due > 0 || (!hasUnlearned && hasLearned) ? (
+          <Button size="sm" icon="repeat" onClick={() => navigate(`/openings-train?course=${c.id}&mode=review`)}>
+            Abruf
+          </Button>
+        ) : hasUnlearned ? (
+          <Button size="sm" onClick={() => navigate(`/openings-train?course=${c.id}&mode=learn`)}>
+            Lernen
+          </Button>
+        ) : null}
+        <Icon name="right" size={20} className="muted sa-course-desk-only" />
       </div>
     </div>
   );
@@ -247,102 +236,78 @@ export default function Openings() {
   const totalDue = courses.reduce((n, c) => n + courseProgress(c, lines).due, 0);
   const totalLearned = courses.reduce((n, c) => n + courseProgress(c, lines).learned, 0);
 
+  const recCourse = courses.find((c) => !c.custom && recommendedIds.has(c.id));
+  const [firstActive, ...moreActive] = activeLearning;
+  const quickPrimary = totalDue
+    ? {
+        icon: 'repeat' as const,
+        title: `${totalDue} ${totalDue === 1 ? 'Linie' : 'Linien'} wiederholen`,
+        meta: 'Verteilte Wiederholung – genau jetzt ist der richtige Zeitpunkt',
+        action: { label: 'Wiederholen', icon: 'repeat' as const, onClick: () => navigate('/openings-train?course=all&mode=review') },
+      }
+    : firstActive
+      ? {
+          icon: 'book' as const,
+          title: `Weiterlernen: ${firstActive.c.name}`,
+          meta: `${firstActive.p.learned}/${firstActive.p.total} Linien gelernt`,
+          action: { label: 'Weiter', icon: 'play' as const, onClick: () => navigate(`/openings-train?course=${firstActive.c.id}&mode=learn`) },
+        }
+      : recCourse
+        ? {
+            icon: 'cap' as const,
+            title: `Empfohlen: ${recCourse.name}`,
+            meta: recCourse.tagline,
+            action: { label: 'Lernen', icon: 'play' as const, onClick: () => navigate(`/openings-train?course=${recCourse.id}&mode=learn`) },
+          }
+        : null;
+  const quickItems = (totalDue ? activeLearning : moreActive).slice(0, 3).map(({ c, p }) => ({
+    lead: <span className="sa-learning-dot" style={{ background: c.color }} aria-hidden="true" />,
+    title: c.name,
+    meta: `${p.learned}/${p.total} gelernt${p.due ? ` · ${p.due} fällig` : ''}`,
+    onSelect: () => navigate(`/openings-train?course=${c.id}&mode=learn`),
+    onDismiss: () => useStore.getState().dismissLearningCourse(c.id),
+    dismissLabel: `${c.name} aus dem Schnellzugriff entfernen`,
+  }));
+
   return (
     <Page>
-      <PageHeader
-        title="Eröffnungen"
-        subtitle={`${totalLearned} Linien gelernt · ${totalDue ? `${totalDue} fällig` : 'Alles aktuell'} · Empfohlen: ${LEVELS[rec].name}`}
-        actions={
-          <Button
-            variant={totalDue > 0 ? 'primary' : 'secondary'}
-            size="sm"
-            icon="repeat"
-            disabled={!totalDue}
-            onClick={() => navigate('/openings-train?course=all&mode=review')}
-          >
-            Wiederholen{totalDue > 0 ? ` (${totalDue})` : ''}
-          </Button>
-        }
+      <PageHeader title="Eröffnungen" />
+
+      <StatLine
+        items={[
+          { value: totalLearned, label: 'Linien gelernt' },
+          { value: totalDue, label: 'fällig', tone: totalDue ? 'warn' : undefined },
+          { value: LEVELS[rec].name, label: 'empfohlenes Niveau' },
+        ]}
       />
 
-      <div className="cluster sa-mb-16">
-        <OpeningSearch value={search} onChange={setSearch} label="Eröffnung suchen" placeholder="Eröffnung, Variante, ECO oder Züge (z. B. e4 c5)" />
-      </div>
-
-      {!query && activeLearning.length > 0 && (
-        <section className="sa-mb-16" aria-label="Aktuell im Training">
-          <div className="section-head sa-mb-6">
-            <span className="eyebrow">Aktuell im Training</span>
-            <span className="text-xs muted">{activeLearning.length} aktiv</span>
-          </div>
-          <div className="list is-boxed sa-learning-list">
-            {activeLearning.map(({ c, p }) => {
-              const pct = (p.learned / Math.max(1, p.total)) * 100;
-              return (
-                <div
-                  key={c.id}
-                  role="button"
-                  tabIndex={0}
-                  className="list-row sa-learning-row"
-                  onClick={() => navigate(`/openings-train?course=${c.id}&mode=learn`)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      navigate(`/openings-train?course=${c.id}&mode=learn`);
-                    }
-                  }}
-                >
-                  <span className="sa-learning-dot" style={{ background: c.color }} aria-hidden="true" />
-                  <div className="grow sa-min-0">
-                    <div className="sa-learning-head">
-                      <span className="sa-semibold sa-ellipsis">{c.name}</span>
-                      <span className="text-xs muted num sa-shrink-0">
-                        {p.learned}/{p.total}
-                      </span>
-                    </div>
-                    <div className="progress sa-learning-bar">
-                      <span style={{ width: `${pct}%`, background: c.color }} />
-                    </div>
-                  </div>
-                  <div className="row gap-4 sa-shrink-0" onClick={(e) => e.stopPropagation()}>
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      onClick={() => navigate(`/openings-train?course=${c.id}&mode=learn`)}
-                    >
-                      Weiter
-                    </Button>
-                    <IconButton
-                      icon="x"
-                      size="sm"
-                      label={`${c.name} aus Schnellzugriff entfernen`}
-                      onClick={() => useStore.getState().dismissLearningCourse(c.id)}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+      {!query && quickPrimary && (
+        <QuickAccess
+          className="sa-mb-16"
+          icon={quickPrimary.icon}
+          title={quickPrimary.title}
+          meta={quickPrimary.meta}
+          action={quickPrimary.action}
+          items={quickItems}
+        />
       )}
 
-      <div className="cluster sa-mb-16">
-        <Seg
-          label="Farbe filtern"
-          value={side}
-          options={[
-            { value: 'all', label: 'Alle' },
-            { value: 'white', label: 'Weiß' },
-            { value: 'black', label: 'Schwarz' },
-          ]}
-          onChange={setSide}
-        />
-        <Button size="sm" icon="plus" onClick={() => navigate('/repertoire/new')}>
-          Repertoire-Editor
-        </Button>
-        <Button size="sm" icon="tree" onClick={() => navigate('/explorer')}>
-          Eröffnungsbaum
-        </Button>
+      <div className="sa-openings-tools sa-mb-16">
+        <OpeningSearch value={search} onChange={setSearch} label="Eröffnung suchen" placeholder="Eröffnung, Variante, ECO oder Züge (z. B. e4 c5)" />
+        <div className="cluster">
+          <Seg
+            label="Farbe filtern"
+            value={side}
+            options={[
+              { value: 'all', label: 'Alle' },
+              { value: 'white', label: 'Weiß' },
+              { value: 'black', label: 'Schwarz' },
+            ]}
+            onChange={setSide}
+          />
+          <IconButton icon="plus" label="Repertoire-Editor (eigene Linien anlegen)" onClick={() => navigate('/repertoire/new')} />
+          <IconButton icon="tree" label="Eröffnungsbaum" onClick={() => navigate('/explorer')} />
+        </div>
       </div>
 
       {query ? (

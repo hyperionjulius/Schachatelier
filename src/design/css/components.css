@@ -1,4 +1,4 @@
-/* Automatisch kopiert aus Designregeln/kit (Version 1.1.0) – nicht hier bearbeiten */
+/* Automatisch kopiert aus Designregeln/kit (Version 1.3.0) – nicht hier bearbeiten */
 /*
  * Museion – Komponenten (Quelle: Designregeln/kit/css/components.css)
  * Klassen-API ist verbindlich (siehe regeln/05-komponenten.md). Nicht in der App bearbeiten.
@@ -855,7 +855,7 @@ button.list-row:active { background: var(--surface-3); }
 [data-focus] .toast-region {
   bottom: calc(var(--dock-h) + var(--safe-b) + var(--space-12));
 }
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (hover: hover) {
   .toast-region {
     left: calc(var(--sidebar-w) + (100vw - var(--sidebar-w)) / 2);
     bottom: calc(var(--dock-h) + var(--space-24));

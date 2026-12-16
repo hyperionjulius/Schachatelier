@@ -1,4 +1,4 @@
-// Automatisch kopiert aus Designregeln/kit (Version 1.1.0) – nicht hier bearbeiten
+// Automatisch kopiert aus Designregeln/kit (Version 1.3.0) – nicht hier bearbeiten
 // Pfade des Museion-Icon-Sets (24×24, Linien 2px). Namen siehe ICON-MAPPING.md.
 export const PATHS = {
   // Navigation und UI

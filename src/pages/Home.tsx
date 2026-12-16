@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Button, Icon, Page, PageHeader, navigate } from '../design/react/index.ts';
+import { Button, Icon, Page, PageHeader, QuickAccess, StatLine, navigate } from '../design/react/index.ts';
 import MiniBoard from '../components/MiniBoard';
-import { Ring } from '../components/ui';
 import { streak, todayKey, userAccuracy, useStore } from '../lib/store';
 import { dailyPuzzle } from '../lib/puzzles';
 import { themeStrengths } from './Puzzles';
@@ -53,7 +52,6 @@ export default function Home() {
   const weekAgo = s.ratingHistory.filter((h) => Date.now() - h.t > 7 * 86_400_000).pop()?.r ?? s.ratingHistory[0]?.r ?? s.puzzleRating.r;
   const ratingDelta = Math.round(s.puzzleRating.r - weekAgo);
   const learnedTotal = Object.values(s.lines).filter((l) => l.learned).length;
-  const solvedTotal = s.puzzleLog.filter((p) => p.win).length;
 
   const tasks = useMemo<Task[]>(() => {
     const out: Task[] = [];
@@ -128,63 +126,46 @@ export default function Home() {
   }, [s.days]);
 
   const recent = s.games.slice(0, 4);
+  const lichessReady = useLichessReady();
+  const lichessAccount = useLichess((x) => x.account);
+  const lichessKey = lichessReady && lichessAccount ? mainPerfs(lichessAccount, 1)[0] : undefined;
+  const lichessPerf = lichessKey ? lichessAccount?.perfs[lichessKey] : undefined;
+  const [first, ...rest] = tasks;
 
   return (
     <Page>
       <PageHeader
         title={`${greeting()}${s.profile.name ? `, ${s.profile.name}` : ''}`}
-        subtitle={`${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })} · Stufe ${level.name}`}
+        subtitle={`${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })} · Stufe ${level.n}: ${level.name}`}
       />
+
+      <StatLine
+        items={[
+          { value: `${today.xp}/${s.settings.dailyGoal}`, label: 'XP heute', tone: today.xp >= s.settings.dailyGoal ? 'up' : undefined },
+          { value: st, label: st === 1 ? 'Tag in Folge' : 'Tage in Folge' },
+          {
+            value: Math.round(s.puzzleRating.r),
+            label: `Taktik (${ratingDelta >= 0 ? '+' : '−'}${Math.abs(ratingDelta)} in 7 Tagen)`,
+            onClick: () => navigate('/puzzles'),
+          },
+          { value: Math.round(s.playElo.r), label: 'Spielstärke', onClick: () => navigate('/play') },
+          { value: learnedTotal, label: dueLines ? `Linien · ${dueLines} fällig` : 'Linien gelernt', tone: dueLines ? 'warn' : undefined, onClick: () => navigate('/openings') },
+          !!lichessKey && {
+            value: `${lichessPerf?.rating ?? '–'}${lichessPerf?.prov ? '?' : ''}`,
+            label: `Lichess ${PERF_LABEL[lichessKey]}`,
+            onClick: () => navigate('/lichess'),
+          },
+        ]}
+      />
+
       <ResumeCard />
-      <div className="hero home-hero">
-        <div className="hero-text">
-          <div className="eyebrow">Stufe {level.n}: {level.name}</div>
-          <p className="text-label muted sa-mt-6" style={{ maxWidth: 500 }}>
-            {lvl.total - lvl.done > 0 ? `Noch ${lvl.total - lvl.done} Meilensteine bis zur nächsten Stufe.` : 'Alle Meilensteine dieser Stufe erreicht.'}
-          </p>
-          <div className="btn-row hero-actions sa-mt-16">
-            <Button variant="primary" icon="bot" onClick={() => navigate('/play')}>
-              Spielen
-            </Button>
-            <Button icon="chart" onClick={() => navigate('/analysis')}>
-              Analyse
-            </Button>
-            <Button variant="ghost" icon="eye" onClick={() => navigate('/blindfold')}>
-              Blindschach
-            </Button>
-          </div>
-        </div>
-        <div className="hero-stats">
-          <div className="cluster">
-            <Ring value={today.xp / s.settings.dailyGoal} size={68} stroke={5} color="var(--accent)">
-              <div className="sa-ring-val num">{today.xp}</div>
-              <div className="sa-ring-sub muted num">/{s.settings.dailyGoal}</div>
-            </Ring>
-            <div>
-              <div className="text-xs muted">Tagesziel</div>
-              <div className="text-label sa-semibold num">
-                {today.xp}/{s.settings.dailyGoal} XP
-              </div>
-            </div>
-          </div>
-          <div className="sa-hero-sep" aria-hidden="true" />
-          <div className="cluster">
-            <div className={`list-lead ${st ? 'sa-lead-gold' : ''}`}>
-              <Icon name="flame" size={20} />
-            </div>
-            <div>
-              <div className="sa-streak-num num">{st}</div>
-              <div className="text-xs muted">{st === 1 ? 'Tag in Folge' : 'Tage in Folge'}</div>
-            </div>
-          </div>
-        </div>
-      </div>
 
       {!s.profile.onboarded && s.puzzleLog.length < 5 && (
-        <div className="card spread sa-onboard-banner">
-          <div className="cluster">
-            <Icon name="target" size={18} className="sa-text-accent" />
-            <span className="text-sm muted">Optional: Spielstärke in 10 Aufgaben einstufen</span>
+        <div className="notice sa-notice-actions sa-mb-16">
+          <Icon name="target" size={20} />
+          <div className="notice-body">
+            <div className="notice-title">Spielstärke in 10 Aufgaben einstufen</div>
+            <div>Optional – danach passen Plan, Kurse und Bots besser zu dir.</div>
           </div>
           <div className="btn-row">
             <Button size="sm" onClick={() => navigate('/onboarding')}>
@@ -197,64 +178,28 @@ export default function Home() {
         </div>
       )}
 
-      <div className="kpi-strip section">
-        <div className="stat is-clickable" onClick={() => navigate('/puzzles')}>
-          <span className="l">Wertung</span>
-          <span className="v">{Math.round(s.puzzleRating.r)}</span>
-          <span className={`d ${ratingDelta >= 0 ? 'up' : 'down'}`}>
-            {ratingDelta >= 0 ? '+' : '−'}
-            {Math.abs(ratingDelta)} in 7 Tagen
-          </span>
-        </div>
-        <div className="stat is-clickable" onClick={() => navigate('/puzzles')}>
-          <span className="l">Gelöste Aufgaben</span>
-          <span className="v">{solvedTotal}</span>
-          <span className="d muted">Heute: {today.puzzles}</span>
-        </div>
-        <div className="stat is-clickable" onClick={() => navigate('/openings')}>
-          <span className="l">Eröffnungslinien</span>
-          <span className="v">{learnedTotal}</span>
-          <span className={`d ${dueLines ? 'text-warning' : 'muted'}`}>
-            {dueLines ? `${dueLines} fällig` : 'aktuell'}
-          </span>
-        </div>
-        <div className="stat is-clickable" onClick={() => navigate('/games')}>
-          <span className="l">Partien</span>
-          <span className="v">{s.games.length}</span>
-          <span className="d muted">Spielstärke {Math.round(s.playElo.r)}</span>
-        </div>
-        <LichessKpi />
-      </div>
-
-      <div className="split split-main section">
+      <div className="split split-main">
         <div className="stack">
-          <div>
-            <div className="section-head">
-              <h2>Dein Plan für heute</h2>
-              <span className="text-xs muted num">≈ {tasks.reduce((n, t) => n + t.minutes, 0)} Min.</span>
-            </div>
-            <div className="list is-boxed">
-              {tasks.map((t, i) => (
-                <button key={i} type="button" className="list-row" onClick={() => navigate(t.link)}>
-                  <span className="list-lead is-accent">
-                    <Icon name={t.icon} size={20} />
-                  </span>
-                  <span className="list-body">
-                    <span className="list-title">{t.title}</span>
-                    <span className="list-meta">{t.sub}</span>
-                  </span>
-                  <span className="list-trail">
-                    <span className="plan-min num">{t.minutes} Min.</span>
-                    <Icon name="right" size={20} />
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
+          {first && (
+            <QuickAccess
+              eyebrow={`Dein Plan für heute · ≈ ${tasks.reduce((n, t) => n + t.minutes, 0)} Min.`}
+              icon={first.icon}
+              title={first.title}
+              meta={first.sub}
+              action={{ label: 'Los', icon: 'play', onClick: () => navigate(first.link) }}
+              items={rest.slice(0, 3).map((t) => ({
+                icon: t.icon,
+                title: t.title,
+                meta: t.sub,
+                trail: <span className="plan-min num">{t.minutes} Min.</span>,
+                onSelect: () => navigate(t.link),
+              }))}
+            />
+          )}
 
-          <div className="card">
-            <div className="section-head">
-              <h2>Dein Lernpfad</h2>
+          <section className="card">
+            <div className="card-head">
+              <h2 className="card-title">Dein Lernpfad</h2>
               <Button variant="ghost" size="sm" onClick={() => navigate('/path')}>
                 Alle Stufen <Icon name="right" size={16} />
               </Button>
@@ -270,11 +215,14 @@ export default function Home() {
                 </div>
               ))}
             </div>
-            <p className="text-sm muted sa-my-12">{level.desc}</p>
+            <p className="text-sm muted sa-my-12">
+              {lvl.total - lvl.done > 0 ? `Noch ${lvl.total - lvl.done} Meilensteine bis zur nächsten Stufe. ` : 'Alle Meilensteine dieser Stufe erreicht. '}
+              {level.desc}
+            </p>
             <div className="col">
               {level.milestones
                 .filter((m) => !isDone(m, s))
-                .slice(0, 4)
+                .slice(0, 3)
                 .map((m) => {
                   const [a, b] = m.progress(s);
                   return (
@@ -293,13 +241,13 @@ export default function Home() {
                   );
                 })}
             </div>
-          </div>
+          </section>
         </div>
 
         <div className="stack">
           <LichessSummaryCard />
           {daily && (
-            <button type="button" className="card sa-daily-card" onClick={() => navigate('/puzzles/train?mode=daily')}>
+            <button type="button" className="card sa-daily-card only-desktop" onClick={() => navigate('/puzzles/train?mode=daily')}>
               <div className="card-head">
                 <div className="cluster">
                   <Icon name="sparkle" size={18} className="text-warning" />
@@ -314,43 +262,10 @@ export default function Home() {
             </button>
           )}
 
-          <div className="card">
-            <div className="card-head">
-              <span className="card-title">Aktivität</span>
-              <span className="text-xs muted">14 Wochen</span>
-            </div>
-            <div className="sa-heat-grid">
-              {heat.map((d) => {
-                const lvlIdx =
-                  d.xp === 0 ? 0 : d.xp < 40 ? 1 : d.xp < s.settings.dailyGoal ? 2 : 3;
-                return (
-                  <div
-                    key={d.key}
-                    title={`${d.key}: ${d.xp} XP`}
-                    className={`sa-heat-cell is-l${lvlIdx}`}
-                  />
-                );
-              })}
-            </div>
-          </div>
-
-          <button type="button" className="card" onClick={() => navigate('/blindfold')}>
-            <div className="cluster">
-              <span className="list-lead is-accent">
-                <Icon name="eye" size={20} />
-              </span>
-              <span className="list-body">
-                <span className="list-title">Blindschach</span>
-                <span className="list-meta">Visualisierung &amp; Brettgedächtnis trainieren</span>
-              </span>
-              <Icon name="right" size={20} className="muted" />
-            </div>
-          </button>
-
           {recent.length > 0 && (
-            <div className="card">
+            <section className="card">
               <div className="card-head">
-                <span className="card-title">Letzte Partien</span>
+                <h2 className="card-title">Letzte Partien</h2>
                 <Button variant="ghost" size="sm" onClick={() => navigate('/games')}>
                   Alle
                 </Button>
@@ -381,31 +296,23 @@ export default function Home() {
                   );
                 })}
               </div>
-            </div>
+            </section>
           )}
+
+          <section className="card only-desktop">
+            <div className="card-head">
+              <h2 className="card-title">Aktivität</h2>
+              <span className="text-xs muted">14 Wochen</span>
+            </div>
+            <div className="sa-heat-grid">
+              {heat.map((d) => {
+                const lvlIdx = d.xp === 0 ? 0 : d.xp < 40 ? 1 : d.xp < s.settings.dailyGoal ? 2 : 3;
+                return <div key={d.key} title={`${d.key}: ${d.xp} XP`} className={`sa-heat-cell is-l${lvlIdx}`} />;
+              })}
+            </div>
+          </section>
         </div>
       </div>
     </Page>
-  );
-}
-
-/** Hauptwertung auf Lichess in der Kennzahlenleiste */
-function LichessKpi() {
-  const ready = useLichessReady();
-  const account = useLichess((x) => x.account);
-  if (!ready || !account) return null;
-  const k = mainPerfs(account, 1)[0];
-  const p = account.perfs[k];
-  return (
-    <div className="stat is-clickable" onClick={() => navigate('/lichess')} title="„?“ = vorläufige Wertung">
-      <span className="l">Lichess {PERF_LABEL[k]}</span>
-      <span className="v">
-        {p?.rating ?? '–'}
-        {p?.prov ? '?' : ''}
-      </span>
-      <span className={`d ${p?.prog ? (p.prog > 0 ? 'up' : 'down') : 'muted'}`}>
-        {p?.prog ? `${p.prog > 0 ? '+' : '−'}${Math.abs(p.prog)} zuletzt` : `${p?.games ?? 0} gewertete Partien`}
-      </span>
-    </div>
   );
 }

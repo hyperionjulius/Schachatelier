@@ -1,4 +1,4 @@
-// Automatisch kopiert aus Designregeln/kit (Version 1.1.0) – nicht hier bearbeiten
+// Automatisch kopiert aus Designregeln/kit (Version 1.3.0) – nicht hier bearbeiten
 // Museion – Öffentliche Exporte (React-Bausteine + Farb-Engine + Darstellung)
 
 export {
@@ -67,6 +67,7 @@ export {
   AppShell,
   type AppShellProps,
   type BrandConfig,
+  type DesktopNavMode,
   type NavItem,
   type SidebarGroup,
 } from './AppShell.tsx';
@@ -140,3 +141,20 @@ export {
   AppearanceSettings,
   type AppearanceSettingsProps,
 } from './AppearanceSettings.tsx';
+
+export {
+  COMPACT_QUERY,
+  DESKTOP_UI_QUERY,
+  TOUCH_UI_QUERY,
+  isTouchUi,
+  useMediaQuery,
+  useTouchUi,
+} from './layout.ts';
+
+export {
+  QuickAccess,
+  StatLine,
+  type QuickAccessProps,
+  type QuickItem,
+  type StatLineItem,
+} from './QuickAccess.tsx';

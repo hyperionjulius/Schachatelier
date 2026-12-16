@@ -1,8 +1,11 @@
-// Automatisch kopiert aus Designregeln/kit (Version 1.1.0) – nicht hier bearbeiten
-import { useEffect, useState, type ReactNode } from 'react';
+// Automatisch kopiert aus Designregeln/kit (Version 1.3.0) – nicht hier bearbeiten
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { IconButton } from './Button.tsx';
 import { Icon, type IconName } from './Icon.tsx';
-import { linkProps } from './router.ts';
+import { Menu, type MenuEntry } from './Menu.tsx';
+import { linkProps, navigate } from './router.ts';
+
+export type DesktopNavMode = 'sidebar' | 'topbar';
 
 export interface NavItem {
   to: string;
@@ -28,14 +31,22 @@ export interface AppShellProps {
   path: string;
   nav: readonly NavItem[];
   tabs: readonly NavItem[];
+  /** Desktop-Navigation ab 1024 px: 'sidebar' (Bibliotheken/Listen) oder 'topbar' (Arbeitsflächen/Studios). */
+  desktopNav?: DesktopNavMode;
   sidebarAction?: ReactNode;
+  /** Optionale kompakte Hauptaktion rechts in der Topbar (fällt sonst auf sidebarAction zurück). */
+  topbarAction?: ReactNode;
   sidebarContent?: ReactNode;
   sidebarGroups?: readonly SidebarGroup[];
+  /** Beschriftung des „Mehr“-Menüs in der Topbar (Standard: „Mehr“). */
+  moreLabel?: string;
   footer?: readonly NavItem[];
   status?: ReactNode;
+  /** Optionaler kompakter Status in der Topbar (fällt sonst auf status zurück). */
+  topbarStatus?: ReactNode;
   dock?: ReactNode;
   focus?: boolean;
-  /** Erlaubt am Desktop/iPad (≥ 1024 px) das Einklappen der linken Seitenleiste. */
+  /** Erlaubt am Desktop/iPad (≥ 1024 px) im Seitenleisten-Modus das Einklappen der linken Seitenleiste. */
   sidebarCollapsible?: boolean;
   /** Gesteuerter Zustand der Seitenleiste (optional; sonst intern verwaltet). */
   sidebarCollapsed?: boolean;
@@ -69,11 +80,15 @@ export function AppShell({
   path,
   nav,
   tabs,
+  desktopNav = 'sidebar',
   sidebarAction,
+  topbarAction,
   sidebarContent,
   sidebarGroups,
+  moreLabel = 'Mehr',
   footer,
   status,
+  topbarStatus,
   dock,
   focus = false,
   sidebarCollapsible = false,
@@ -81,8 +96,9 @@ export function AppShell({
   onSidebarCollapsedChange,
   children,
 }: AppShellProps) {
+  const isTopbar = desktopNav === 'topbar';
   const [internalCollapsed, setInternalCollapsed] = useState(false);
-  const collapsed = sidebarCollapsible ? (sidebarCollapsed ?? internalCollapsed) : false;
+  const collapsed = !isTopbar && sidebarCollapsible ? (sidebarCollapsed ?? internalCollapsed) : false;
   const setCollapsed = (next: boolean) => {
     if (sidebarCollapsed === undefined) setInternalCollapsed(next);
     onSidebarCollapsedChange?.(next);
@@ -98,71 +114,155 @@ export function AppShell({
   const hasFooter = Boolean((footer && footer.length > 0) || status);
   const hasGroups = Boolean(sidebarGroups && sidebarGroups.length > 0);
 
+  const topbarMoreEntries: MenuEntry[] = useMemo(() => {
+    if (!isTopbar || !sidebarGroups?.length) return [];
+    const navPaths = new Set(nav.map((item) => item.to));
+    const entries: MenuEntry[] = [];
+    for (const group of sidebarGroups) {
+      const items = group.items.filter((item) => !navPaths.has(item.to));
+      if (!items.length) continue;
+      if (entries.length) entries.push({ type: 'sep' });
+      entries.push({ type: 'label', label: group.label });
+      for (const item of items) {
+        entries.push({
+          type: 'item',
+          label: item.label,
+          icon: item.icon,
+          onSelect: () => navigate(item.to),
+        });
+      }
+    }
+    return entries;
+  }, [isTopbar, nav, sidebarGroups]);
+
+  const resolvedTopbarAction = topbarAction ?? sidebarAction;
+  const resolvedTopbarStatus = topbarStatus ?? status;
+
   return (
     <div
       className="app-shell"
+      data-desktop-nav={desktopNav}
       data-focus={focus ? '' : undefined}
       data-dock={dock ? '' : undefined}
       data-sidebar-collapsed={collapsed ? '' : undefined}
     >
-      <aside className="app-sidebar">
-        <div className="app-sidebar-head">
-          <a className="app-brand" {...linkProps(brand.to ?? '/')}>
+      {isTopbar ? (
+        <header className="app-topbar">
+          <a className="app-topbar-brand" {...linkProps(brand.to ?? '/')}>
             <span className="app-brand-logo" aria-hidden="true">
               {brand.logo}
             </span>
             <span>{brand.name}</span>
           </a>
-          {sidebarCollapsible ? (
-            <IconButton
-              icon="panelLeft"
-              size="sm"
-              label="Seitenleiste einklappen"
-              className="app-sidebar-toggle"
-              onClick={() => setCollapsed(true)}
-            />
-          ) : null}
-        </div>
 
-        {sidebarAction ? <div className="app-sidebar-action">{sidebarAction}</div> : null}
+          <nav className="app-topnav" aria-label="Hauptnavigation">
+            {nav.map((item) => {
+              const active = isNavActive(item, path);
+              return (
+                <a
+                  key={item.to}
+                  className="app-topnav-link"
+                  aria-current={active ? 'page' : undefined}
+                  {...linkProps(item.to)}
+                >
+                  <span>{item.label}</span>
+                  {item.badge}
+                </a>
+              );
+            })}
+            {topbarMoreEntries.length > 0 ? (
+              <Menu
+                label="Weitere Bereiche"
+                items={topbarMoreEntries}
+                trigger={(props) => (
+                  <button type="button" className="app-topnav-link app-topnav-more" {...props}>
+                    <span>{moreLabel}</span>
+                    <Icon name="down" size={14} />
+                  </button>
+                )}
+              />
+            ) : null}
+          </nav>
 
-        <nav className="app-nav" aria-label="Hauptnavigation">
-          {nav.map((item) => (
-            <SidebarNavItem key={item.to} item={item} path={path} />
-          ))}
-        </nav>
+          <div className="app-topbar-actions">
+            {resolvedTopbarStatus ? <div className="app-topbar-status">{resolvedTopbarStatus}</div> : null}
+            {resolvedTopbarAction}
+            {footer?.map((item) => {
+              const active = isNavActive(item, path);
+              return (
+                <IconButton
+                  key={item.to}
+                  icon={item.icon}
+                  size="sm"
+                  label={item.label}
+                  active={active}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => navigate(item.to)}
+                />
+              );
+            })}
+          </div>
+        </header>
+      ) : (
+        <aside className="app-sidebar">
+          <div className="app-sidebar-head">
+            <a className="app-brand" {...linkProps(brand.to ?? '/')}>
+              <span className="app-brand-logo" aria-hidden="true">
+                {brand.logo}
+              </span>
+              <span>{brand.name}</span>
+            </a>
+            {sidebarCollapsible ? (
+              <IconButton
+                icon="panelLeft"
+                size="sm"
+                label="Seitenleiste einklappen"
+                className="app-sidebar-toggle"
+                onClick={() => setCollapsed(true)}
+              />
+            ) : null}
+          </div>
 
-        <div className="app-sidebar-content">
-          {hasGroups
-            ? sidebarGroups?.map((group) => (
-                <div key={group.label} className="app-nav-group">
-                  <div className="app-nav-heading">{group.label}</div>
-                  <nav className="app-nav" aria-label={group.label}>
-                    {group.items.map((item) => (
-                      <SidebarNavItem key={item.to} item={item} path={path} />
-                    ))}
-                  </nav>
-                </div>
-              ))
-            : null}
+          {sidebarAction ? <div className="app-sidebar-action">{sidebarAction}</div> : null}
 
-          {sidebarContent ? (
-            <>
-              <div className="app-sidebar-divider" />
-              {sidebarContent}
-            </>
-          ) : null}
-        </div>
-
-        {hasFooter ? (
-          <div className="app-sidebar-footer">
-            {footer?.map((item) => (
+          <nav className="app-nav" aria-label="Hauptnavigation">
+            {nav.map((item) => (
               <SidebarNavItem key={item.to} item={item} path={path} />
             ))}
-            {status ? <div className="app-status">{status}</div> : null}
+          </nav>
+
+          <div className="app-sidebar-content">
+            {hasGroups
+              ? sidebarGroups?.map((group) => (
+                  <div key={group.label} className="app-nav-group">
+                    <div className="app-nav-heading">{group.label}</div>
+                    <nav className="app-nav" aria-label={group.label}>
+                      {group.items.map((item) => (
+                        <SidebarNavItem key={item.to} item={item} path={path} />
+                      ))}
+                    </nav>
+                  </div>
+                ))
+              : null}
+
+            {sidebarContent ? (
+              <>
+                <div className="app-sidebar-divider" />
+                {sidebarContent}
+              </>
+            ) : null}
           </div>
-        ) : null}
-      </aside>
+
+          {hasFooter ? (
+            <div className="app-sidebar-footer">
+              {footer?.map((item) => (
+                <SidebarNavItem key={item.to} item={item} path={path} />
+              ))}
+              {status ? <div className="app-status">{status}</div> : null}
+            </div>
+          ) : null}
+        </aside>
+      )}
 
       <main className="app-main">
         {collapsed ? (

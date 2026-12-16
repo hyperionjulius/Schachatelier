@@ -126,7 +126,7 @@
 }
 
 .only-mobile.move-strip { display: flex !important; }
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (hover: hover) {
   .only-mobile.move-strip { display: none !important; }
 }
 
@@ -885,10 +885,10 @@
   display: none;
 }
 
-@media (max-width: 1180px) and (min-width: 1024px) {
+@media (max-width: 1180px) and (min-width: 1024px) and (hover: hover) {
   .board-layout { grid-template-columns: minmax(0, 1fr) minmax(270px, 320px); gap: var(--space-12); }
 }
-@media (max-width: 1023.98px) {
+@media (max-width: 1023.98px), (hover: none) {
   .app-shell[data-focus] .app-main:has(> :not(.tab-hidden) > .sa-board-page),
   .app-shell[data-focus] .app-main:has(> :not(.tab-hidden) > .page-studio),
   .app-shell[data-focus] .app-main:has(> .sa-board-page),
@@ -924,6 +924,11 @@
   .board-size,
   .board-size.no-eval { width: min(100%, calc(100dvh - 220px)); min-width: 0; margin: 0 auto; }
   .board-row .board-size:not(.no-eval) { width: min(calc(100% - 20px), calc(100dvh - 220px)); }
+  /* In der selbstskalierenden Brett-Hülle zählt die Containergröße (sonst kollabiert das Brett mit Bewertungsbalken auf 0) */
+  .sa-board-fit .board-row .board-size:not(.no-eval) {
+    width: min(calc(100cqw - 20px), 100cqh, 960px);
+    height: min(calc(100cqw - 20px), 100cqh, 960px);
+  }
   .board-row { gap: 6px; justify-content: center; }
   .board-col { gap: 4px; }
   .board-layout { gap: var(--space-8); }
@@ -1033,7 +1038,7 @@
   line-height: 1;
 }
 
-@media (max-width: 1023.98px) {
+@media (max-width: 1023.98px), (hover: none) {
   .sa-stage-topbar,
   .sa-stage-quickbar {
     display: none !important;
@@ -1556,7 +1561,7 @@ cg-board square.target-sq { box-shadow: inset 0 0 0 4px var(--sa-board-target); 
 
 /* Brett-Steuerleiste */
 .board-controls { display: flex; gap: 6px; }
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (hover: hover) {
   /* Ab 5 Buttons im Seitenpanel als 3-spaltiges Raster, damit Beschriftungen nie abgeschnitten werden */
   .board-controls:has(> :nth-child(5)) {
     display: grid;
@@ -1594,7 +1599,7 @@ cg-board square.target-sq { box-shadow: inset 0 0 0 4px var(--sa-board-target); 
 }
 .board-controls > .btn:not(.wide) svg { width: 18px; height: 18px; flex: none; }
 
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (hover: hover) {
   .page:has(> .board-layout) { padding-top: var(--space-16); padding-bottom: 0; }
   .board-layout { align-items: stretch; }
   .side-panel > * { flex-shrink: 0; }
@@ -1603,7 +1608,7 @@ cg-board square.target-sq { box-shadow: inset 0 0 0 4px var(--sa-board-target); 
   .side-panel > .board-controls:last-child { position: sticky; bottom: 0; z-index: 2; margin-top: auto; padding-top: var(--space-8); background: var(--bg); }
 }
 
-@media (max-width: 1023.98px) {
+@media (max-width: 1023.98px), (hover: none) {
   .board-controls {
     position: fixed;
     left: 0;
@@ -1798,7 +1803,7 @@ cg-board square.target-sq { box-shadow: inset 0 0 0 4px var(--sa-board-target); 
 .sa-tutor-paused-note { padding: var(--space-16); display: flex; flex-direction: column; gap: 10px; }
 
 /* Schachstudio ab 1024 px (iPad-Querformat & Desktop): einklappbare Leisten, volle Höhe ohne Scrollen */
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (hover: hover) {
   .app-shell[data-focus] .app-main:has(> :not(.tab-hidden) > .page-studio),
   .app-shell[data-focus] .app-main:has(> .page-studio) { padding-bottom: 0; }
   .desk-tutor {
@@ -1846,7 +1851,7 @@ cg-board square.target-sq { box-shadow: inset 0 0 0 4px var(--sa-board-target); 
 }
 
 /* 3-Spalten-Schachstudio ab 1360 px */
-@media (min-width: 1360px) {
+@media (min-width: 1360px) and (hover: hover) {
   .desk {
     grid-template-columns: minmax(270px, 320px) minmax(0, 1fr) minmax(290px, 340px);
     align-items: stretch;
@@ -1864,17 +1869,17 @@ cg-board square.target-sq { box-shadow: inset 0 0 0 4px var(--sa-board-target); 
 }
 
 .desk-actions { display: flex; flex-direction: column; gap: var(--space-8); }
-@media (max-width: 1359.98px) {
+@media (max-width: 1359.98px), (hover: none) {
   .sa-desk-focus-btn { display: none !important; }
 }
-@media (max-width: 1359.98px) and (min-width: 1024px) {
+@media (max-width: 1359.98px) and (min-width: 1024px) and (hover: hover) {
   .desk { grid-template-columns: minmax(0, 1fr) minmax(280px, 330px); align-items: stretch; }
   .desk > .desk-tutor { display: none; }
   .desk[data-panel-collapsed] { grid-template-columns: minmax(0, 1fr); }
   .desk[data-panel-collapsed] > .desk-moves { display: none; }
   .app-shell[data-sidebar-collapsed] .desk .sa-stage-topbar { padding-left: 48px; }
 }
-@media (max-width: 1023.98px) {
+@media (max-width: 1023.98px), (hover: none) {
   .desk { display: flex; flex-direction: column; gap: 0; overflow: hidden; }
   .desk > .desk-tutor,
   .desk > .desk-moves { display: none !important; }
@@ -2097,12 +2102,12 @@ cg-board square.target-sq { box-shadow: inset 0 0 0 4px var(--sa-board-target); 
 .sa-return-game:hover,
 .sa-choose-game:hover { background: var(--accent-hover); }
 
-@media (min-width: 1024px) and (max-width: 1210px) {
+@media (min-width: 1024px) and (max-width: 1210px) and (hover: hover) {
   .sa-topbar:has(.sa-running-games) .sa-topbar-brand > span:last-child,
   .sa-topbar:has(.sa-running-games) .sa-topbar-status { display: none; }
   .sa-topbar:has(.sa-running-games) .sa-topnav-link { padding-inline: var(--space-8); }
 }
-@media (max-width: 1023.98px) {
+@media (max-width: 1023.98px), (hover: none) {
   .sa-topbar:has(.sa-running-games) {
     display: flex;
     justify-content: center;
@@ -2127,7 +2132,7 @@ cg-board square.target-sq { box-shadow: inset 0 0 0 4px var(--sa-board-target); 
   }
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (hover: hover) {
   .app-shell.sa-top-shell {
     --sa-topbar-height: 52px;
     display: flex;
@@ -2164,6 +2169,11 @@ cg-board square.target-sq { box-shadow: inset 0 0 0 4px var(--sa-board-target); 
     height: calc(100dvh - var(--sa-topbar-height));
   }
   .app-shell.sa-top-shell > .app-main:has(.sa-lichess-board) { padding-bottom: 0; }
+  /* Studio-Seiten (Taktik, Partiefehler, Analyse …) füllen nur den Platz unter der Kopfleiste */
+  .sa-top-shell .page-studio {
+    height: calc(100dvh - var(--sa-topbar-height));
+    max-height: calc(100dvh - var(--sa-topbar-height));
+  }
 
   .sa-topbar-brand {
     display: inline-flex;
@@ -2236,4 +2246,126 @@ cg-board square.target-sq { box-shadow: inset 0 0 0 4px var(--sa-board-target); 
     width: 24px;
     height: 24px;
   }
+}
+
+/* ---------- Spielen: Gegnerwahl als Auswahlliste statt Kachelwand ---------- */
+.sa-opponent-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+.sa-opponent-row > .select { flex: 1; min-width: 0; }
+.sa-elo-row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-12);
+}
+.sa-play-more { margin-top: 0; }
+
+/* Hinweis mit Aktionen: Knöpfe rutschen auf dem Handy unter den Text statt ihn zu quetschen */
+.sa-notice-actions { flex-wrap: wrap; align-items: center; }
+.sa-notice-actions > .notice-body { flex: 1 1 260px; }
+.sa-notice-actions > .btn-row { margin-left: auto; }
+
+/* Eröffnungen: Suche + Filter in einer Werkzeugzeile */
+.sa-openings-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-12);
+}
+.sa-openings-tools > .search-field { flex: 1 1 320px; min-width: 0; }
+.quick-list .sa-learning-dot { margin-inline: 10px; }
+
+/* ---------- Partiefehler: „Warum?“-Erklärung ---------- */
+.sa-why-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  gap: var(--space-8);
+  align-items: baseline;
+  font-size: var(--fs-sm);
+}
+.sa-why-label { color: var(--muted); font-size: var(--fs-xs); }
+.sa-why-line { line-height: 1.5; overflow-wrap: anywhere; }
+.sa-why-eval { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
+.sa-why-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  font-weight: var(--fw-bold);
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (max-width: 599.98px) {
+  .sa-why-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .sa-why-label { grid-column: 1 / -1; }
+}
+
+/* Taktik-Rückblick: frühere Aufgaben der Sitzung ansehen */
+button.sa-session-dot { border: 0; cursor: pointer; transition: transform var(--motion-fast) var(--ease), box-shadow var(--motion-fast) var(--ease); }
+button.sa-session-dot:hover { transform: translateY(-1px); }
+.sa-session-dot.is-current { box-shadow: 0 0 0 2px var(--accent); }
+
+/* ---------- Analyse auf Handy & Tablet (Touch-Hülle) ----------
+ * Hochformat: Engine-Zeile → Brett (volle Breite) → Bereich mit Reitern (Züge/Engine/Buch/Partien) → Dock.
+ * Querformat: Brett links, Engine-Zeile + Bereich rechts. Die Züge sind so immer sichtbar. */
+.sa-an-panel { display: none; }
+@media (max-width: 1023.98px), (hover: none) {
+  .sa-analysis .desk-stage-inner { gap: 4px; }
+  .sa-analysis .sa-board-fit {
+    flex: 0 1 calc(100vw - 36px);
+    min-height: 200px;
+  }
+  .sa-an-panel {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 150px;
+    min-height: 150px;
+    width: 100%;
+    max-width: 960px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .sa-an-panel-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8);
+    padding: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  .sa-an-panel-head > .fieldset-plain { flex: 1 1 auto; min-width: 0; }
+  .sa-analysis .sa-mobile-top-title { flex: none; }
+  .sa-an-panel-body {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-8);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+  }
+  .sa-an-moves { padding: 0; flex: 0 0 auto; }
+  .sa-an-moves .mv-inline { padding-block: 3px; }
+  .sa-an-chart { flex: 0 0 auto; }
+}
+@media (max-width: 1023.98px) and (orientation: landscape), (hover: none) and (orientation: landscape) {
+  .sa-analysis .desk-stage-inner {
+    display: grid;
+    grid-template-columns: minmax(0, min(62%, calc(100dvh - 94px))) minmax(260px, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    column-gap: var(--space-12);
+    row-gap: 4px;
+    align-items: stretch;
+  }
+  .sa-analysis .desk-stage-inner > * { grid-column: 2; min-width: 0; }
+  .sa-analysis .desk-stage-inner > .sa-board-fit { grid-column: 1; grid-row: 1 / 4; height: 100%; min-height: 0; }
+  .sa-analysis .desk-stage-inner > .sa-an-panel { grid-row: 3; min-height: 0; max-width: none; }
 }

@@ -225,7 +225,7 @@ export const ROUTES: readonly RouteDef[] = [
     tab: 'mehr',
     parent: '/puzzles',
     focus: true,
-    width: 'wide',
+    width: 'full',
     nav: {
       slot: 'group',
       group: 'Spezialtraining',
