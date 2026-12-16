@@ -468,16 +468,8 @@ a.setting-row {
   .stat-line button.stat-item:hover,
   .stat-line a.stat-item:hover { color: var(--text); }
 }
-/* Auf dem Handy eine einzige, seitlich wischbare Zeile statt mehrerer umbrochener Zeilen */
+/* Auf dem Handy umbrechen statt seitlich wischen: eine abgeschnittene Zeile
+ * am Bildschirmrand wirkt wie ein Layoutfehler. Engerer Spaltenabstand. */
 @media (max-width: 599.98px) {
-  .stat-line {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    margin-inline: calc(-1 * var(--page-pad));
-    padding-inline: var(--page-pad);
-    white-space: nowrap;
-  }
-  .stat-line::-webkit-scrollbar { display: none; }
-  .stat-line > li { flex: none; }
+  .stat-line { column-gap: var(--space-12); }
 }

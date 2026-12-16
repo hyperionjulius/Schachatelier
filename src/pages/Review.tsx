@@ -5,7 +5,7 @@ import Board, { type DrawShape } from '../components/Board';
 import MoveStrip from '../components/MoveStrip';
 import { useIsMobile } from '../lib/useMedia';
 import { useBoardLayout } from '../lib/useBoardLayout';
-import { EvalBar, EvalGraph } from '../components/ui';
+import { EvalBar, EvalBarH, EvalGraph } from '../components/ui';
 import { Button, Dialog, EmptyState, Icon, IconButton, Page, PageHeader, Spinner, back, navigate } from '../design/react/index.ts';
 import { Avatar } from './Play';
 import { gameLink } from './Game';
@@ -611,11 +611,6 @@ export default function Review({ id }: { id: string }) {
           <div className="tiny muted">
             {game.source === 'local' ? `${whiteName} – ${blackName}` : `vs. ${game.botName}${game.botElo ? ` (${game.botElo})` : ''}`} · {new Date(game.date).toLocaleDateString('de-DE')} · {game.result.replace('1/2-1/2', '½–½')}
           </div>
-          {(review?.opening || game.opening) && (
-            <div className="tiny dim row gap-4 sa-mt-4">
-              <Icon name="book" size={12} /> {review?.opening || game.opening}
-            </div>
-          )}
         </div>
         <div className="icon-actions">
           <IconButton
@@ -637,6 +632,11 @@ export default function Review({ id }: { id: string }) {
           )}
         </div>
       </div>
+      {(review?.opening || game.opening) && (
+        <div className="tiny dim sa-review-opening">
+          <Icon name="book" size={12} /> {review?.opening || game.opening}
+        </div>
+      )}
     </div>
   );
 
@@ -938,7 +938,7 @@ export default function Review({ id }: { id: string }) {
   );
 
   return (
-    <Page width="wide" className="sa-board-page">
+    <Page width="wide" className="sa-board-page sa-hbar">
       {/* Kompakte mobile Kopfzeile (< 1024 px) */}
       <header className="sa-mobile-topbar">
         <IconButton icon="left" size="sm" label="Zurück" onClick={() => back('/games')} />
@@ -1038,6 +1038,13 @@ export default function Review({ id }: { id: string }) {
               </div>
             </div>
           </div>
+
+          {/* Handy hochkant: Bewertungsbalken waagerecht, Brett volle Breite (wie in der Analyse) */}
+          <EvalBarH
+            className="only-mobile sa-an-hbar"
+            line={explore ? exploreBarLine : evalCp !== undefined ? (Math.abs(evalCp) >= 9000 ? { mate: mateNow ?? (evalCp > 0 ? 1 : -1) } : { cp: evalCp }) : undefined}
+            orientation={game.userColor}
+          />
 
           {!retry && (
             <MoveStrip

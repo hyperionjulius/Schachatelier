@@ -867,8 +867,8 @@ export default function PuzzleTrainer() {
                 <Button onClick={pz.hint} disabled={!canHint}>
                   <Icon name="bulb" size={15} /> Hinweis {pz.hintLevel > 0 ? `${pz.hintLevel}/2` : ''}
                 </Button>
-                <Button onClick={pz.showSolution} disabled={!canSolve}>
-                  <Icon name="eye" size={15} /> Lösung zeigen
+                <Button onClick={pz.showSolution} disabled={!canSolve} title="Lösung zeigen">
+                  <Icon name="eye" size={15} /> Lösung
                 </Button>
               </div>
             ) : (
@@ -915,9 +915,10 @@ export default function PuzzleTrainer() {
           <div className="desk-scroll compact sa-desk-prefs">
             {rated && (
               <div className="col gap-10">
-                <div className="spread wrap gap-8">
+                <div className="col gap-6">
                   <span className="tiny muted">Schwierigkeit</span>
                   <Seg<'-1' | '0' | '1'>
+                    block
                     label="Schwierigkeit"
                     value={String(settings.puzzleDifficulty) as '-1' | '0' | '1'}
                     options={[

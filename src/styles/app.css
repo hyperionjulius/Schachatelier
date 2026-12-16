@@ -1866,6 +1866,8 @@ cg-board square.target-sq { box-shadow: inset 0 0 0 4px var(--sa-board-target); 
   .desk[data-panel-collapsed] > .desk-moves { display: none; }
   .desk[data-tutor-collapsed][data-panel-collapsed] { grid-template-columns: minmax(0, 1fr); }
   .only-narrow { display: none !important; }
+  /* Ist der KI-Tutor-Knopf hier ausgeblendet, bleiben 4 Knöpfe: eine Zeile statt Raster mit Umbruch */
+  .board-controls:has(> .only-narrow):not(:has(> :nth-child(6))) { display: flex; }
 }
 
 .desk-actions { display: flex; flex-direction: column; gap: var(--space-8); }
@@ -2170,7 +2172,7 @@ cg-board square.target-sq { box-shadow: inset 0 0 0 4px var(--sa-board-target); 
   }
   .app-shell.sa-top-shell > .app-main:has(.sa-lichess-board) { padding-bottom: 0; }
   /* Studio-Seiten (Taktik, Partiefehler, Analyse …) füllen nur den Platz unter der Kopfleiste */
-  .sa-top-shell .page-studio {
+  .sa-top-shell :is(.page-studio, .sa-board-page) {
     height: calc(100dvh - var(--sa-topbar-height));
     max-height: calc(100dvh - var(--sa-topbar-height));
   }
@@ -2449,9 +2451,12 @@ button.sa-session-dot:hover { transform: translateY(-1px); }
 
 /* Hochformat: senkrechter Balken weg, Brett volle Breite, waagerechter Balken darunter */
 @media (max-width: 1023.98px) and (orientation: portrait), (hover: none) and (orientation: portrait) {
-  .sa-analysis .sa-board-fit > .board-row > .eval-bar { display: none; }
-  .sa-analysis .sa-board-fit { flex-basis: calc(100vw - 16px); }
-  .sa-analysis .sa-board-fit .board-row .board-size:not(.no-eval) {
+  :is(.sa-analysis, .sa-hbar) .sa-board-fit > .board-row > .eval-bar { display: none; }
+  :is(.sa-analysis, .sa-hbar) .sa-board-fit { flex-basis: calc(100vw - 16px); }
+  /* Partie-Auswertung: Brett oben, Balken direkt darunter, Zugleiste unten am Daumen */
+  .sa-hbar .sa-board-fit { flex: 0 1 calc(100vw - 16px); min-height: 200px; }
+  .sa-hbar .sa-an-hbar { margin-bottom: auto; }
+  :is(.sa-analysis, .sa-hbar) .sa-board-fit .board-row .board-size:not(.no-eval) {
     width: min(100cqw, 100cqh, 960px);
     height: min(100cqw, 100cqh, 960px);
   }
@@ -2460,3 +2465,7 @@ button.sa-session-dot:hover { transform: translateY(-1px); }
   .sa-an-hbar { display: none !important; }
   .sa-analysis .desk-stage-inner > .sa-an-free { grid-row: 3; align-self: start; max-width: none; }
 }
+
+/* Partieanalyse-Kopf: Eröffnungsname über die volle Kartenbreite statt in der schmalen Titelspalte */
+.sa-review-opening { display: flex; align-items: flex-start; gap: 6px; margin-top: var(--space-8); }
+.sa-review-opening > svg { flex: none; margin-top: 2px; }

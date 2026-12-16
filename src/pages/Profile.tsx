@@ -118,9 +118,10 @@ export function Games() {
         back="/mehr"
         actions={
           <div className="btn-row">
-            <Button size="sm" icon="download" onClick={() => navigate('/import')}>
+            <Button className="only-desktop" size="sm" icon="download" onClick={() => navigate('/import')}>
               Importieren
             </Button>
+            <IconButton className="only-mobile" icon="download" label="Partien importieren" onClick={() => navigate('/import')} />
             <Button variant="primary" size="sm" icon="play" onClick={() => navigate('/play')}>
               Neue Partie
             </Button>

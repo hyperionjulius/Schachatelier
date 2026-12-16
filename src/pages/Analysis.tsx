@@ -953,30 +953,11 @@ export default function Analysis() {
     setVersion((v) => v + 1);
   };
 
-  /** Lädt eine gespeicherte oder von Lichess geladene Partie direkt aufs Analysebrett. */
-  const loadGameRecordIntoBoard = (g: GameRecord) => {
-    const startFen = g.startFen || START_FEN;
-    const r = makeRoot(startFen);
-    const c = new Chess(startFen);
-    let n = r;
-    for (const san of g.sans) {
-      try {
-        const m = c.move(san);
-        n = addMove(n, moveToUci(m)) ?? n;
-      } catch {
-        break;
-      }
-    }
-    setRoot(r);
-    setCur(n);
-    setGameMode(true);
+  /** Partie aus der Liste (gespeichert oder Lichess) öffnet – wie aus „Meine Partien“ – die Partieanalyse mit Zugbewertungen. */
+  const openGameReview = (g: GameRecord) => {
+    useStore.getState().addGames([g]);
     setLibrarySheetOpen(false);
-    setOrientation(g.userColor);
-    setPreview(null);
-    setTutorArrows(null);
-    setRailTab('moves');
-    setVersion((v) => v + 1);
-    toast({ icon: 'check', title: `Partie vs. ${g.botName} geladen`, text: `${Math.ceil(g.sans.length / 2)} Züge auf dem Analysebrett.` });
+    navigate(`/review/${g.id}`);
   };
 
   /** Lädt PGN in einen neuen Zugbaum; targetPly = null springt ans Partieende. */
@@ -1412,7 +1393,7 @@ export default function Analysis() {
     />
   );
 
-  const renderGames = () => <AnalysisGamesPanel onLoad={(g) => loadGameRecordIntoBoard(g)} />;
+  const renderGames = () => <AnalysisGamesPanel onLoad={openGameReview} />;
 
   const railTabs = (
     <Seg
@@ -1437,19 +1418,19 @@ export default function Analysis() {
   const toolsButtons = (closeAfter = false) => (
     <div className="grid grid-2 gap-8" onClick={closeAfter ? () => setToolsSheetOpen(false) : undefined}>
       <Button variant="primary" onClick={() => setImportOpen(true)}>
-        <Icon name="link" /> Link / PGN laden
+        <Icon name="link" /> Link / PGN
       </Button>
       <Button onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}>
         <Icon name="flip" /> Drehen
       </Button>
-      <Button onClick={() => copy(buildPgn(mainlineSans(root), {}, root.fen), 'PGN')}>
-        <Icon name="copy" /> PGN kopieren
+      <Button title="PGN kopieren" onClick={() => copy(buildPgn(mainlineSans(root), {}, root.fen), 'PGN')}>
+        <Icon name="copy" /> PGN
       </Button>
-      <Button onClick={() => copy(fen, 'FEN')}>
-        <Icon name="copy" /> FEN kopieren
+      <Button title="FEN kopieren" onClick={() => copy(fen, 'FEN')}>
+        <Icon name="copy" /> FEN
       </Button>
-      <Button disabled={chess.isGameOver()} onClick={() => navigate(`/play/coach?fen=${encodeURIComponent(fen)}&color=${turnColor(fen)}&assist=1&tc=none`)}>
-        <Icon name="bot" /> Gegen Bot ausspielen
+      <Button title="Gegen Bot ausspielen" disabled={chess.isGameOver()} onClick={() => navigate(`/play/coach?fen=${encodeURIComponent(fen)}&color=${turnColor(fen)}&assist=1&tc=none`)}>
+        <Icon name="bot" /> Ausspielen
       </Button>
       <Button
         onClick={() => {
