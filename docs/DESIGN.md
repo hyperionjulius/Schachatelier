@@ -1,6 +1,6 @@
 # Design-Dokumentation – Schachatelier
 
-Schachatelier baut vollständig auf dem gemeinsamen Designsystem **Museion (Version 1.3.0)** auf.
+Schachatelier baut vollständig auf dem gemeinsamen Designsystem **Museion (Version 1.3.1)** auf.
 
 - **Designsystem-Quelle:** `Designregeln/` (insbesondere `regeln/01` bis `regeln/10`)
 - **Eingebundenes Kit:** `src/design/` (wird über `Designregeln/kit/sync.mjs` synchronisiert und nicht lokal verändert)
@@ -51,6 +51,10 @@ Die letzte Auswahl in „Eigene Partie“ bleibt in `schachatelier.playSetup` ge
 - **Partiefehler als Zugfolge (`src/pages/Mistakes.tsx`):** Start ist die Stellung vor dem eigenen Fehler (der Gegnerzug davor wird vorgespielt), dann bis zu 3 eigene Züge der besten Fortsetzung; der Gegner antwortet. Gleichwertige Alternativen prüft Stockfish (≤ 4 % Gewinnchance Verlust) und rechnet die Fortsetzung neu. Neue Karten speichern `line`, `refute`, `evalBefore`, `evalAfter` (`autoReview.ts`); alte Karten nutzen die gespeicherte Partieanalyse oder verlängern per Stockfish. Danach „Warum?“: Partiezug vs. beste Folge mit Bewertung, was gedroht hätte, Vorschau am Brett.
 - **Taktik-Rückblick (`src/pages/PuzzleTrainer.tsx`):** Erledigte Aufgaben der Sitzung lassen sich über „Vorherige Aufgabe“ (Desktop-Leiste, Brett-Kopf, Handy-Kopfzeile) oder die Sitzungspunkte öffnen – als Lese-Ansicht der Lösungsfolge mit ‹ › zwischen Aufgaben und „Zur aktuellen“. Die laufende Aufgabe bleibt unverändert.
 - **Analyse in der Touch-Hülle (`src/pages/Analysis.tsx`, `.sa-analysis`, `.sa-an-panel`):** Kopfzeile nur Zurück · Eröffnung · Laden · ⋯; Engine-Zeile (antippen = bester Zug); Brett in voller Breite; darunter fester Bereich mit Reitern **Züge · Engine · Buch · Partien** (Bewertungsverlauf im Reiter Züge); Dock: Tutor, Engine, Drehen, Navigation. Querformat (iPad/Handy quer): Brett links in voller Höhe, Engine-Zeile + Bereich rechts.
+  - **Hochformat:** Bewertungsbalken waagerecht unter dem Brett (`EvalBarH`), damit das Brett die volle Breite hat.
+  - **Freie Analyse** (keine Partie geladen – `gameMode` false; Partie-Laden per Link/PGN/Liste oder `?moves=` setzt ihn): statt Reiterbereich
+    nur Zugleiste + die **drei besten Stockfish-Züge** als große Knöpfe unter dem Brett (antippen = spielen), die Engine-Zeile oben entfällt.
+    Partien und Eröffnungsbuch öffnen sich über das Buch-Symbol oben als Fenster. Mit geladener Partie bleibt der Reiterbereich.
 - **Scrollfreie Vollbild-Brettseiten (`.sa-board-page` & `.page-studio`):** Alle 16 Brettansichten (`Game`, `PuzzleTrainer`, `Analysis`, `LineTrainer`, `Review`, `LichessGame`, `LocalGame`, `EndgamePlay`, `Storm`, `Mistakes`, `Coordinates`, `Explorer`, `RepertoireEditor`, `LichessTv`, `Blindfold`, `Onboarding` Schritt 2) sperren auf `100dvh` ohne vertikales Scrollen:
   - **Touch-Hülle (Handy, iPad hoch und quer):** Kompakte einzeilige `.sa-mobile-topbar`, maximal großes Brett in `.sa-board-fit`, feste `.sa-mobile-dock` unten (auf `< 600 px` reine 44-px-Symbolknöpfe für Nebenaktionen wie Tipp/Lösung unten links; zentrale Weiter-Aktion direkt sichtbar). Sekundäre Inhalte (Einstellungen, Tipps, Chat, KI-Tutor) öffnen sich als Sheet (`Dialog`); Ausnahme Analyse (fester Bereich, s. o.).
   - **Desktop-Hülle `1024–1359 px` (Maus):** 2-Spalten-Studio (Brett + einklappbare rechte Leiste), KI-Tutor als Drawer. Ab `1360 px` drei Spalten.

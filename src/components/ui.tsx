@@ -71,6 +71,43 @@ export function EvalBar({
   );
 }
 
+/** Waagerechter Bewertungsbalken (Handy hochkant): Weiß-Anteil von der Seite des weißen Spielers aus gesehen links */
+export function EvalBarH({
+  line,
+  orientation,
+  className,
+}: {
+  line?: Pick<EngineLine, 'cp' | 'mate'>;
+  orientation: 'white' | 'black';
+  className?: string;
+}) {
+  let pct = 50;
+  if (line) {
+    if (line.mate !== undefined) pct = line.mate > 0 ? 100 : line.mate < 0 ? 0 : 50;
+    else pct = winPercent(line.cp ?? 0);
+  }
+  const label = line ? formatEval(line) : '';
+  const whiteAhead = pct >= 50;
+  const flipped = orientation === 'black';
+  // Label steht auf der Seite, die vorne liegt
+  const labelRight = whiteAhead === flipped;
+  return (
+    <div
+      className={`eval-bar-h ${flipped ? 'flipped' : ''} ${className ?? ''}`}
+      role="meter"
+      aria-label="Bewertung"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(pct)}
+      aria-valuetext={label || 'ausgeglichen'}
+    >
+      <div className="mid" />
+      <div className="white-part" style={{ width: `${pct}%` }} />
+      <div className={`label ${labelRight ? 'right' : 'left'} ${whiteAhead ? 'on-white' : 'on-black'}`}>{label}</div>
+    </div>
+  );
+}
+
 // ---------- Geschlagene Figuren ----------
 export function Captured({ fen, color }: { fen: string; color: 'white' | 'black' }) {
   const info = materialInfo(fen);

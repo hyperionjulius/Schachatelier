@@ -1,4 +1,4 @@
-// Automatisch kopiert aus Designregeln/kit (Version 1.3.0) – nicht hier bearbeiten
+// Automatisch kopiert aus Designregeln/kit (Version 1.3.1) – nicht hier bearbeiten
 import { useMemo, useState, type ReactNode } from 'react';
 import { IconButton } from './Button.tsx';
 import { Icon, type IconName } from './Icon.tsx';

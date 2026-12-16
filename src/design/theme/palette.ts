@@ -1,4 +1,4 @@
-// Automatisch kopiert aus Designregeln/kit (Version 1.3.0) – nicht hier bearbeiten
+// Automatisch kopiert aus Designregeln/kit (Version 1.3.1) – nicht hier bearbeiten
 /*
  * Museion – Farb-Engine (Quelle: Designregeln/kit/theme/palette.ts)
  *

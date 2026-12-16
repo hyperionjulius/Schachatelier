@@ -4,7 +4,8 @@ import type { Key } from '@lichess-org/chessground/types';
 import Board, { type DrawShape } from '../components/Board';
 import TutorDrawer, { type TutorAction } from '../components/TutorDrawer';
 import EvalChart, { type EvalChartPoint, type EvalChartProgress } from '../components/EvalChart';
-import { EvalBar } from '../components/ui';
+import MoveStrip from '../components/MoveStrip';
+import { EvalBar, EvalBarH } from '../components/ui';
 import { Button, Dialog, Icon, IconButton, Seg, Spinner, Switch, back, navigate, toast, useRoute } from '../design/react/index.ts';
 import { formatEval, getEngine, isEngineLocked, type EngineLine } from '../lib/engine';
 import { analyzeOpeningTheory, identifyOpening, useOpeningData, type OpeningEntry, type OpeningTheory, type TrieNode } from '../lib/openings';
@@ -705,6 +706,10 @@ export default function Analysis() {
   const [importText, setImportText] = useState('');
   const [importing, setImporting] = useState(false);
   const [tutorOpen, setTutorOpen] = useState(false);
+  /** Partie geladen (Link/PGN/Partienliste/URL mit Zügen) – sonst freie Analyse mit schlankerer Handy-Ansicht */
+  const [gameMode, setGameMode] = useState(() => !!(query.get('moves') || query.get('sans')));
+  /** Handy/Tablet in der freien Analyse: Fenster mit Partien & Buch */
+  const [librarySheetOpen, setLibrarySheetOpen] = useState(false);
   /** Handy/Tablet: Reiter im Bereich unter dem Brett */
   const [panelTab, setPanelTab] = useState<'moves' | 'engine' | 'book' | 'games'>('moves');
   const [toolsSheetOpen, setToolsSheetOpen] = useState(false);
@@ -964,6 +969,8 @@ export default function Analysis() {
     }
     setRoot(r);
     setCur(n);
+    setGameMode(true);
+    setLibrarySheetOpen(false);
     setOrientation(g.userColor);
     setPreview(null);
     setTutorArrows(null);
@@ -988,6 +995,7 @@ export default function Analysis() {
     }
     setRoot(r);
     setCur(target);
+    setGameMode(hist.length > 0);
     setTutorArrows(null);
     setVersion((v) => v + 1);
     return hist.length;
@@ -1004,6 +1012,7 @@ export default function Analysis() {
         const r = makeRoot(fenFromLink.fen);
         setRoot(r);
         setCur(r);
+        setGameMode(false);
         if (fenFromLink.orientation) setOrientation(fenFromLink.orientation);
         setPreview(null);
         setTutorArrows(null);
@@ -1037,6 +1046,7 @@ export default function Analysis() {
         const r = makeRoot(t);
         setRoot(r);
         setCur(r);
+        setGameMode(false);
         setTutorArrows(null);
         setVersion((v) => v + 1);
         toast({ icon: 'check', title: 'Stellung geladen' });
@@ -1448,12 +1458,18 @@ export default function Analysis() {
           setTutorArrows(null);
           setRoot(r);
           setCur(r);
+          setGameMode(false);
         }}
       >
         <Icon name="refresh" /> Neues Brett
       </Button>
     </div>
   );
+
+  // Freie Analyse (Handy): drei verschiedene Kandidatenzüge – während Stockfish rechnet, können Zeilen kurz denselben ersten Zug haben
+  const candidates = lines
+    .map((line, i) => ({ line, sans: tutorLines[i]?.san ?? [] }))
+    .filter((c, k, arr) => c.line.pv[0] && arr.findIndex((x) => x.line.pv[0] === c.line.pv[0]) === k);
 
   const bestPreviewSan = best?.pv.length ? numberedLine((tutorLines[0]?.san ?? []).slice(0, 5)) : '';
 
@@ -1469,6 +1485,7 @@ export default function Analysis() {
           {opening && <span className="tiny muted sa-ellipsis">· {opening}</span>}
         </div>
         <div className="sa-mobile-top-actions">
+          {!gameMode && <IconButton icon="book" size="sm" label="Partien & Eröffnungsbuch" onClick={() => setLibrarySheetOpen(true)} />}
           <IconButton icon="upload" size="sm" label="Partie laden (Link, PGN, FEN)" onClick={() => setImportOpen(true)} />
           <IconButton icon="more" size="sm" label="Werkzeuge" onClick={() => setToolsSheetOpen(true)} />
         </div>
@@ -1569,7 +1586,7 @@ export default function Analysis() {
             {engineOn && (bestPreviewSan || endText) && (
               <button
                 type="button"
-                className="only-mobile sa-inline-bar"
+                className={`only-mobile sa-inline-bar ${gameMode ? '' : 'sa-hide-touch'}`}
                 onClick={() => (best?.pv[0] ? play(best.pv[0]) : setPanelTab('engine'))}
                 title="Antippen spielt den besten Zug"
               >
@@ -1612,6 +1629,69 @@ export default function Analysis() {
               </div>
             </div>
 
+            {/* Handy hochkant: Bewertungsbalken waagerecht unter dem Brett, damit das Brett die volle Breite bekommt */}
+            {engineOn && (
+              <EvalBarH
+                className="only-mobile sa-an-hbar"
+                line={best ?? (chess.isCheckmate() ? { mate: 0 } : undefined)}
+                orientation={orientation}
+              />
+            )}
+
+            {/* Freie Analyse (ohne geladene Partie) auf Handy/Tablet: Zugleiste + die drei besten Züge zum Antippen */}
+            {!gameMode && (
+              <div className="only-mobile sa-an-free">
+                {root.children.length > 0 && (
+                  <MoveStrip
+                    startFen={root.fen}
+                    sans={chartNodes.slice(1).map((n) => n.san)}
+                    shown={preview ? 0 : chartIndex}
+                    onSelect={(i) => {
+                      const target = chartNodes[i];
+                      if (target) selectNode(target);
+                    }}
+                    arrows={false}
+                  />
+                )}
+                {!engineOn ? (
+                  <div className="sa-an-cand-off">
+                    <span className="small muted">Stockfish ist aus.</span>
+                    <Button size="sm" variant="primary" onClick={() => setEngineOn(true)}>
+                      Einschalten
+                    </Button>
+                  </div>
+                ) : endText ? (
+                  <div className="sa-an-cand-off small muted">{endText}</div>
+                ) : (
+                  <div className="sa-an-cands" role="list" aria-label="Beste Züge laut Stockfish">
+                    {[0, 1, 2].map((idx) => {
+                      const c = candidates[idx];
+                      const l = c?.line;
+                      const parts = c ? numberedLine(c.sans.slice(0, 5)).split(' ') : [];
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          role="listitem"
+                          className={`sa-an-cand ${idx === 0 ? 'is-best' : ''}`}
+                          disabled={!l?.pv[0] || !!preview}
+                          onClick={() => l?.pv[0] && play(l.pv[0])}
+                          aria-label={l ? `${parts[0]} spielen (${formatEval(l)})` : 'Stockfish rechnet'}
+                        >
+                          <span className="sa-an-cand-eval sa-tnum">{l ? formatEval(l) : '…'}</span>
+                          <span className="sa-an-cand-move">{parts[0] ?? ''}</span>
+                          <span className="sa-an-cand-rest">{parts.slice(1).join(' ')}</span>
+                        </button>
+                      );
+                    })}
+                    <div className="tiny dim sa-tnum sa-an-cand-depth">
+                      {best ? `Stockfish · Tiefe ${best.depth}` : 'Stockfish rechnet …'}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Bewertungsverlauf: Klick springt zum Zug, „Verlauf berechnen“ rechnet auf eigener Engine-Instanz */}
             <div className="eval-chart-slot only-desktop" style={{ width: '100%', maxWidth: 920, flex: '0 0 auto' }}>
               <EvalChart
@@ -1629,6 +1709,7 @@ export default function Analysis() {
             </div>
 
             {/* Handy/Tablet: fester Bereich unter (Querformat: neben) dem Brett – Züge immer sichtbar */}
+            {gameMode && (
             <div className="only-mobile sa-an-panel">
               <div className="sa-an-panel-head">
                 <Seg
@@ -1689,6 +1770,7 @@ export default function Analysis() {
                 {panelTab === 'games' && renderGames()}
               </div>
             </div>
+            )}
 
             {panelCollapsed && (
               <div className="sa-stage-quickbar">
@@ -1818,6 +1900,42 @@ export default function Analysis() {
           </button>
         </div>
       </div>
+
+      {/* Freie Analyse (Handy/Tablet): Partien wählen und Eröffnungsbuch */}
+      <Dialog open={librarySheetOpen} onClose={() => setLibrarySheetOpen(false)} title="Partien & Eröffnungsbuch">
+        <div className="col gap-12">
+          <Seg
+            block
+            label="Inhalt"
+            value={railTab === 'book' ? 'book' : 'games'}
+            onChange={(v) => setRailTab(v)}
+            options={[
+              { value: 'games', label: 'Partien' },
+              { value: 'book', label: 'Buch' },
+            ]}
+          />
+          {railTab === 'book' ? (
+            <BookPanel
+              fen={fen}
+              sansFromStart={isFenStart ? null : pathTo(cur).map((n) => n.san)}
+              notation={notation}
+              onPlay={(san) => {
+                playBookSan(san);
+                setLibrarySheetOpen(false);
+              }}
+              onHover={() => {}}
+              theory={isFenStart || pathTo(cur).length < 2 ? null : theory}
+              side={orientation}
+              onJump={(p) => {
+                setCur(p > 0 ? (pathTo(cur)[p - 1] ?? cur) : root);
+                setLibrarySheetOpen(false);
+              }}
+            />
+          ) : (
+            renderGames()
+          )}
+        </div>
+      </Dialog>
 
       {/* Zusatzfenster für Werkzeuge (Handy/Tablet) */}
       <Dialog open={toolsSheetOpen} onClose={() => setToolsSheetOpen(false)} title="Werkzeuge">

@@ -1,4 +1,4 @@
-// Automatisch kopiert aus Designregeln/kit (Version 1.3.0) – nicht hier bearbeiten
+// Automatisch kopiert aus Designregeln/kit (Version 1.3.1) – nicht hier bearbeiten
 import { useEffect, useId, useState, type CSSProperties } from 'react';
 import {
   APPEARANCE_LABELS,

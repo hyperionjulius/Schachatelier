@@ -1,4 +1,4 @@
-/* Automatisch kopiert aus Designregeln/kit (Version 1.3.0) – nicht hier bearbeiten */
+/* Automatisch kopiert aus Designregeln/kit (Version 1.3.1) – nicht hier bearbeiten */
 /*
  * Museion – Grundlagen (Quelle: Designregeln/kit/css/base.css)
  * Reset, Typografie, Fokus und kleine Hilfsklassen. Nicht in der App bearbeiten.
@@ -180,6 +180,8 @@ ol[role='list'] {
 }
 .split {
   display: grid;
+  /* Eine Spalte, die nie breiter als der Bildschirm wird (sonst wächst sie auf die längste Zeile) */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--grid-gap);
   align-items: start;
 }
