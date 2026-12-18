@@ -468,7 +468,7 @@ export default function Review({ id }: { id: string }) {
     }
     const mySeq = ++retrySeq.current;
     setChecking(true);
-    const r = await getEngine('analysis').search(c.fen(), { depth: 12 });
+    const r = await getEngine('analysis').search(c.fen(), { depth: 12, movetime: 1200, priority: true });
     if (retrySeq.current !== mySeq) return;
     setChecking(false);
     const cp = r.lines[0] ? lineToCp(r.lines[0]) : c.isCheckmate() ? (c.turn() === 'w' ? -10000 : 10000) : 0;

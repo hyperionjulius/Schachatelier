@@ -325,6 +325,18 @@ export default function PuzzleTrainer() {
       ? `/analysis?fen=${encodeURIComponent(puzzle.fen)}&moves=${puzzle.moves.join(',')}`
       : `/analysis?fen=${encodeURIComponent(pz.fen)}`
     : '/analysis';
+  // Neue Partie ab der aktuellen Stellung (r = eindeutige Kennung, damit keine alte Partie fortgesetzt wird)
+  // Nach einem Matt (oder Patt) gibt es nichts mehr auszuspielen
+  const canPlayOut = (() => {
+    if (!puzzle) return false;
+    try {
+      return !new Chess(pz.liveFen).isGameOver();
+    } catch {
+      return false; // Platzhalter-Stellung, solange die Aufgabe lädt
+    }
+  })();
+  const playOut = () =>
+    navigate(`/play/coach?fen=${encodeURIComponent(pz.liveFen)}&color=${pz.userColor}&assist=1&tc=none&r=${Date.now().toString(36)}`);
   const lastIndex = pz.history.length - 1;
   const sessionSep = rated || (lichessReady && mode !== 'retry');
 
@@ -893,12 +905,12 @@ export default function PuzzleTrainer() {
               )
             )}
 
-            {done && puzzle && (
+            {done && canPlayOut && (
               <Button
                 variant="ghost"
                 size="sm"
                 block
-                onClick={() => navigate(`/play/coach?fen=${encodeURIComponent(pz.liveFen)}&color=${pz.userColor}&assist=1&tc=none`)}
+                onClick={playOut}
               >
                 <Icon name="bot" size={14} /> Stellung ausspielen
               </Button>
@@ -1134,6 +1146,18 @@ export default function PuzzleTrainer() {
                 <Icon name="chart" size={20} />
                 <span className="sa-dock-label">Analyse</span>
               </button>
+              {canPlayOut && (
+                <button
+                  type="button"
+                  className="sa-dock-btn"
+                  onClick={playOut}
+                  aria-label="Stellung gegen den Bot ausspielen"
+                  title="Stellung ausspielen"
+                >
+                  <Icon name="bot" size={20} />
+                  <span className="sa-dock-label">Spielen</span>
+                </button>
+              )}
             </div>
             <button
               type="button"

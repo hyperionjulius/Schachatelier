@@ -132,7 +132,17 @@ export default function Board(props: BoardProps) {
     });
     const ro = new ResizeObserver(() => api.current?.redrawAll());
     ro.observe(el.current);
+    // Chessground merkt sich die Brettposition und aktualisiert sie nur bei Scrollen/Größenänderung.
+    // Verschiebt sich das Brett, weil darüber oder darunter etwas ein-/ausgeblendet wird
+    // (Zugleiste, Feedback-Zeile auf dem Handy), landen Taps sonst auf falschen Feldern.
+    // Deshalb vor jeder Berührung/jedem Klick die Position neu messen lassen.
+    const node = el.current;
+    const freshBounds = () => api.current?.state.dom.bounds.clear();
+    node.addEventListener('touchstart', freshBounds, { capture: true, passive: true });
+    node.addEventListener('mousedown', freshBounds, { capture: true, passive: true });
     return () => {
+      node.removeEventListener('touchstart', freshBounds, { capture: true });
+      node.removeEventListener('mousedown', freshBounds, { capture: true });
       if (resyncTimer.current !== null) {
         window.clearTimeout(resyncTimer.current);
         resyncTimer.current = null;

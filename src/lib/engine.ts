@@ -44,6 +44,8 @@ export interface SearchOptions {
   multipv?: number;
   elo?: number; // UCI_LimitStrength
   skill?: number;
+  /** Vor allen wartenden Aufträgen einreihen (für Prüfungen, auf die der Nutzer wartet) */
+  priority?: boolean;
   onInfo?: (lines: EngineLine[]) => void;
 }
 
@@ -60,13 +62,15 @@ export class Engine {
   private ready: Promise<void> | null = null;
   private queue: Job[] = [];
   private current: { job: Job; lines: Map<number, EngineLine>; white: boolean; lastEmit: number } | null = null;
-  private waiters: { match: (l: string) => boolean; resolve: () => void }[] = [];
+  private waiters: { match: (l: string) => boolean; resolve: () => void; reject: (e: Error) => void }[] = [];
 
   private init(): Promise<void> {
     if (this.ready) return this.ready;
     setEngineStatus('loading');
     this.worker = new Worker(ENGINE_URL);
     this.worker.onmessage = (e: MessageEvent) => this.onLine(String(e.data));
+    // Stürzt der Worker ab (z. B. Speicher auf dem iPhone), dürfen wartende Aufrufe nicht ewig hängen
+    this.worker.onerror = () => this.fail();
     this.ready = (async () => {
       this.send('uci');
       await this.waitFor((l) => l === 'uciok');
@@ -83,7 +87,23 @@ export class Engine {
   }
 
   private waitFor(match: (l: string) => boolean): Promise<void> {
-    return new Promise((resolve) => this.waiters.push({ match, resolve }));
+    return new Promise((resolve, reject) => this.waiters.push({ match, resolve, reject }));
+  }
+
+  /** Worker verwerfen und alle offenen Aufträge leer beenden; der nächste Aufruf startet neu. */
+  private fail() {
+    const w = this.worker;
+    this.worker = null;
+    this.ready = null;
+    w?.terminate();
+    const waiters = this.waiters;
+    this.waiters = [];
+    for (const x of waiters) x.reject(new Error('engine failed'));
+    const jobs = [...(this.current ? [this.current.job] : []), ...this.queue];
+    this.current = null;
+    this.queue = [];
+    for (const j of jobs) j.resolve({ bestmove: '', lines: [], fen: j.fen });
+    setEngineStatus('idle');
   }
 
   private onLine(line: string) {
@@ -162,9 +182,17 @@ export class Engine {
   async search(fen: string, opts: SearchOptions = {}): Promise<SearchResult> {
     // Fair-Play-Sperre: während einer Lichess-Partie rechnet die Engine nicht
     if (engineLocked) return { bestmove: '', lines: [], fen };
-    await this.init();
+    try {
+      await this.init();
+    } catch {
+      return { bestmove: '', lines: [], fen };
+    }
     return new Promise((resolve) => {
-      this.queue.push({ fen, opts, resolve });
+      if (opts.priority) {
+        // hinter anderen Prioritätsaufträgen, aber vor Hintergrundaufträgen
+        const i = this.queue.findIndex((j) => !j.opts.priority);
+        this.queue.splice(i < 0 ? this.queue.length : i, 0, { fen, opts, resolve });
+      } else this.queue.push({ fen, opts, resolve });
       this.next();
     });
   }

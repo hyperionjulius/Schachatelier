@@ -114,6 +114,8 @@ interface Actions {
   updateGame: (id: string, g: Partial<GameRecord>) => void;
   addMistakes: (m: MistakeCard[]) => void;
   reviewMistake: (id: string, ok: boolean) => void;
+  /** Mit Stockfish berechnete Zugfolge an der Karte merken, damit sie beim nächsten Mal sofort da ist */
+  setMistakeLine: (id: string, line: string[]) => void;
   removeRetry: (id: string) => void;
   endgameResult: (id: string, solved: boolean) => void;
   stormResult: (score: number) => void;
@@ -421,6 +423,10 @@ export const useStore = create<State & Actions>()(
       reviewMistake: (id, ok) =>
         set({
           mistakes: get().mistakes.map((m) => (m.id === id ? { ...m, card: review(m.card, ok ? 2 : 0) } : m)),
+        }),
+      setMistakeLine: (id, line) =>
+        set({
+          mistakes: get().mistakes.map((m) => (m.id === id ? { ...m, line } : m)),
         }),
       removeRetry: (id) => set({ retry: get().retry.filter((r) => r.id !== id) }),
 

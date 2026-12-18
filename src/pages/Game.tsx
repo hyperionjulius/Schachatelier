@@ -206,6 +206,7 @@ export default function Game({ botId }: { botId: string }) {
   const [eloChange, setEloChange] = useState<{ before: number; after: number } | null>(null);
   const [gameId] = useState(() => resume?.id ?? `g${Date.now()}`);
   const evalCache = useRef(new Map<string, Eval>());
+  const evalPending = useRef(new Map<string, Promise<Eval>>());
   const saved = useRef(false);
   const tcParsed = useMemo(() => parseTc(tc), [tc]);
   const clocks = useRef<{ white: number; black: number }>(resume?.clocks ?? { white: tcParsed?.base ?? 0, black: tcParsed?.base ?? 0 });
@@ -225,14 +226,24 @@ export default function Game({ botId }: { botId: string }) {
   const shownFen = fens[shownPly];
   const shownLast: [string, string] | null = shownPly > 0 ? [history[shownPly - 1].from, history[shownPly - 1].to] : null;
 
-  const evalFen = useCallback(async (f: string, depth = 12): Promise<Eval> => {
+  const evalFen = useCallback((f: string, depth = 12, priority = false): Promise<Eval> => {
     const hit = evalCache.current.get(f);
-    if (hit) return hit;
-    const r = await getEngine('analysis').search(f, { depth });
-    const l = r.lines[0];
-    const e: Eval = { cp: l ? lineToCp(l) : terminalEval(f), best: r.bestmove, pv: l?.pv ?? [] };
-    evalCache.current.set(f, e);
-    return e;
+    if (hit) return Promise.resolve(hit);
+    // Läuft für diese Stellung schon eine Suche (z. B. die Hintergrundanalyse), auf deren Ergebnis warten
+    const pending = evalPending.current.get(f);
+    if (pending) return pending;
+    const p = getEngine('analysis')
+      .search(f, { depth, movetime: 1200, priority })
+      .then((r) => {
+        const l = r.lines[0];
+        const e: Eval = { cp: l ? lineToCp(l) : terminalEval(f), best: r.bestmove, pv: l?.pv ?? [] };
+        // Abgebrochene Suchen (ohne Ergebnis) nicht zwischenspeichern
+        if (l || new Chess(f).isGameOver()) evalCache.current.set(f, e);
+        return e;
+      })
+      .finally(() => evalPending.current.delete(f));
+    evalPending.current.set(f, p);
+    return p;
   }, []);
 
   const myWin = useCallback((cp: number) => (myColor === 'white' ? winPercent(cp) : 100 - winPercent(cp)), [myColor]);
@@ -303,6 +314,17 @@ export default function Game({ botId }: { botId: string }) {
     },
     [tcParsed, finish],
   );
+
+  // Startstellung ist schon beendet (z. B. Matt am Ende einer Aufgabe): nichts speichern, nur anzeigen
+  useEffect(() => {
+    if (saved.current || game.current.history().length) return;
+    const end = gameOverReason(game.current);
+    if (!end) return;
+    saved.current = true;
+    setOver({ result: end.result as GameRecord['result'], reason: end.reason });
+    setChat(`Diese Stellung ist schon entschieden (${end.reason}) – hier gibt es nichts mehr zu spielen.`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ---------- Bot zieht ----------
   useEffect(() => {
@@ -486,11 +508,19 @@ export default function Game({ botId }: { botId: string }) {
       const mySeq = seq.current;
       setFeedbackLoading(true);
       const afterFen = game.current.fen();
-      const [b, a] = await Promise.all([evalFen(fenBefore, 12), evalFen(afterFen, 12)]);
+      // Höchstens ~4 s blockieren – hängt die Engine, geht die Partie trotzdem weiter
+      const timeout = new Promise<null>((r) => window.setTimeout(() => r(null), 4000));
+      const evals = await Promise.race([Promise.all([evalFen(fenBefore, 12, true), evalFen(afterFen, 12, true)]), timeout]);
       if (seq.current !== mySeq) {
         setFeedbackLoading(false);
         return;
       }
+      if (!evals) {
+        setFeedbackLoading(false);
+        setCoach((c) => (c?.blocking && c.kind === 'info' && !c.title ? null : c));
+        return;
+      }
+      const [b, a] = evals;
       const beforeLine: EngineLine = { multipv: 1, depth: 12, cp: b.cp, pv: b.pv };
       const afterLine: EngineLine = { multipv: 1, depth: 12, cp: a.cp, pv: a.pv };
       const fb = classifyMoveFeedback({
@@ -661,7 +691,7 @@ export default function Game({ botId }: { botId: string }) {
   const checkDeeper = async () => {
     setDeeperLoading(true);
     try {
-      const r = await getEngine('analysis').search(shownFen, { depth: 18, multipv: 2 });
+      const r = await getEngine('analysis').search(shownFen, { depth: 18, movetime: 3000, multipv: 2, priority: true });
       const top = r.lines[0];
       if (top) {
         const e: Eval = { cp: lineToCp(top), best: r.bestmove, pv: top.pv };
@@ -1035,9 +1065,11 @@ export default function Game({ botId }: { botId: string }) {
                   </>
                 ) : (
                   <>
-                    <Button variant="primary" size="sm" onClick={() => navigate(`/review/${gameId}`)}>
-                      <Icon name="search" size={14} /> Analysieren
-                    </Button>
+                    {history.length > 0 && (
+                      <Button variant="primary" size="sm" onClick={() => navigate(`/review/${gameId}`)}>
+                        <Icon name="search" size={14} /> Analysieren
+                      </Button>
+                    )}
                     <Button size="sm" onClick={() => navigate(gameLink(bot.id, { color: myColor === 'white' ? 'black' : 'white', tc, assist, course: courseId }))}>
                       <Icon name="refresh" size={14} /> Revanche
                     </Button>
@@ -1197,9 +1229,11 @@ export default function Game({ botId }: { botId: string }) {
             </div>
           ) : (
             <div className="board-controls">
-              <Button variant="primary" className="wide" onClick={() => navigate(`/review/${gameId}`)}>
-                <Icon name="search" /> Analysieren
-              </Button>
+              {history.length > 0 && (
+                <Button variant="primary" className="wide" onClick={() => navigate(`/review/${gameId}`)}>
+                  <Icon name="search" /> Analysieren
+                </Button>
+              )}
               <Button onClick={() => navigate(gameLink(bot.id, { color: myColor === 'white' ? 'black' : 'white', tc, assist, course: courseId }))}>
                 <Icon name="refresh" /> Revanche
               </Button>
@@ -1310,15 +1344,17 @@ export default function Game({ botId }: { botId: string }) {
                 <span className="sa-dock-label">Gegner</span>
               </button>
             </div>
-            <button
-              type="button"
-              className="sa-dock-btn is-primary"
-              onClick={() => navigate(`/review/${gameId}`)}
-              aria-label="Partie analysieren"
-            >
-              <Icon name="search" size={18} />
-              <span>Analysieren</span>
-            </button>
+            {history.length > 0 && (
+              <button
+                type="button"
+                className="sa-dock-btn is-primary"
+                onClick={() => navigate(`/review/${gameId}`)}
+                aria-label="Partie analysieren"
+              >
+                <Icon name="search" size={18} />
+                <span>Analysieren</span>
+              </button>
+            )}
           </>
         )}
       </div>

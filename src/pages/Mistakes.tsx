@@ -6,7 +6,7 @@ import Board, { type DrawShape } from '../components/Board';
 import MoveStrip from '../components/MoveStrip';
 import { useStore } from '../lib/store';
 import { isDue } from '../lib/srs';
-import { getEngine, isEngineLocked, lineToCp, winPercent } from '../lib/engine';
+import { getEngine, isEngineLocked, lineToCp, winPercent, type SearchResult } from '../lib/engine';
 import { START_FEN, epd, formatSan, moveToUci, parseUci, playSan, playUci, sanLineToUci, turnColor, type Color, type Notation } from '../lib/chess';
 import { moveSound, playSound } from '../lib/sound';
 import { CLS } from '../lib/review';
@@ -26,6 +26,22 @@ import type { GameRecord, MistakeCard } from '../lib/types';
 const MAX_USER_MOVES = 3;
 /** Verlust an Gewinnchance (Prozentpunkte), bis zu dem ein anderer Zug noch als gleichwertig gilt */
 const ALT_TOLERANCE = 4;
+/** Zeitlimits für Stockfish (ms): kurz genug, dass niemand warten muss, tief genug für saubere Zugfolgen */
+const LINE_MS = 1500;
+const CAND_MS = 1500;
+const CHECK_MS = 1000;
+
+/** Zugfolge einer Karte mit Stockfish verlängern (ohne Warten des Nutzers, Ergebnis wird an der Karte gespeichert) */
+async function extendLine(d: Drill, priority: boolean): Promise<string[] | null> {
+  const afterBest = fenAfterUci(d.fen, d.line[0]);
+  if (!afterBest || isEngineLocked()) return null;
+  const r = await getEngine('analysis').search(afterBest, { depth: 16, movetime: LINE_MS, priority });
+  const pv = r.lines[0]?.pv ?? [];
+  if (!pv.length) return null;
+  const line = trimLine(d.fen, [d.line[0], ...pv]);
+  useStore.getState().setMistakeLine(d.id, line);
+  return line;
+}
 
 interface Drill {
   id: string;
@@ -216,6 +232,16 @@ export default function Mistakes() {
   const reported = useRef(false);
   const timers = useRef<number[]>([]);
   const token = useRef(0);
+  /** Vorab-Analyse (MultiPV 3) der Stellungen, in denen du am Zug bist – je FEN */
+  const cands = useRef(new Map<string, Promise<SearchResult>>());
+  const candidates = useCallback((fen: string, priority = false) => {
+    let p = cands.current.get(fen);
+    if (!p) {
+      p = getEngine('analysis').search(fen, { multipv: 3, depth: 14, movetime: CAND_MS, priority });
+      cands.current.set(fen, p);
+    }
+    return p;
+  }, []);
 
   const setLine = (l: string[]) => {
     lineRef.current = l;
@@ -276,23 +302,35 @@ export default function Mistakes() {
     setHist([{ fen: startFen, lastMove: null, san: '' }]);
     setStatus('intro');
 
+    cands.current.clear();
+    // Nächste Aufgabe schon im Hintergrund vorbereiten, damit sie sofort startet
+    const prefetchNext = () => {
+      const n = queue[i + 1];
+      if (!n || isEngineLocked()) return;
+      const fresh = useStore.getState().mistakes.find((m) => m.id === n.id) ?? n;
+      const nd = buildDrill(fresh, games);
+      if (nd.needsEngine) void extendLine(nd, false);
+    };
+
     if (drill.needsEngine && !isEngineLocked()) {
       setPreparing(true);
-      lineReady.current = (async () => {
-        const afterBest = fenAfterUci(drill.fen, drill.line[0]);
-        if (!afterBest) return;
-        const r = await getEngine('analysis').search(afterBest, { depth: 16, multipv: 1 });
-        if (token.current !== my) return;
-        const pv = r.lines[0]?.pv ?? [];
-        if (pv.length) setLine(trimLine(drill.fen, [drill.line[0], ...pv]));
-      })()
+      lineReady.current = extendLine(drill, true)
+        .then((l) => {
+          if (token.current !== my || !l) return;
+          // Nur übernehmen, wenn die schon gespielten Züge dazu passen
+          const cur = lineRef.current;
+          const k = idxRef.current;
+          if (cur.slice(0, k).every((u, j) => l[j] === u)) setLine(l);
+        })
         .catch(() => {})
         .finally(() => {
           if (token.current === my) setPreparing(false);
+          prefetchNext();
         });
     } else {
       setPreparing(false);
       lineReady.current = Promise.resolve();
+      prefetchNext();
     }
 
     later(() => {
@@ -321,7 +359,8 @@ export default function Mistakes() {
         finishSolved();
         return;
       }
-      await lineReady.current;
+      // Nur warten, wenn die Folge für die Antwort des Gegners noch berechnet wird
+      if (lineRef.current.length <= idxRef.current) await lineReady.current;
       if (token.current !== my) return;
       const line = lineRef.current;
       if (idxRef.current >= line.length) {
@@ -362,19 +401,35 @@ export default function Mistakes() {
         await acceptMove(uci, my);
         return;
       }
-      // Anderer Zug: Stockfish prüft, ob er gleichwertig ist
+      // Anderer Zug: Stockfish prüft, ob er gleichwertig ist.
+      // Meist liegt die Vorab-Analyse (3 Kandidatenzüge) schon bereit – dann ist das Urteil sofort da.
       setStatus('checking');
       setNote('Stockfish prüft deinen Zug …');
       let ok = false;
       let newPv: string[] = [];
       if (!isEngineLocked()) {
-        const eng = getEngine('analysis');
-        const [b, a] = await Promise.all([eng.search(fenNow, { depth: 13 }), eng.search(test.fen(), { depth: 13 })]);
-        if (token.current !== my) return;
         const pov = (cp: number) => (color === 'white' ? winPercent(cp) : 100 - winPercent(cp));
-        const after = a.lines[0] ? lineToCp(a.lines[0]) : 0;
-        ok = !!b.lines[0] && pov(lineToCp(b.lines[0])) - pov(after) < ALT_TOLERANCE;
-        newPv = a.lines[0]?.pv ?? [];
+        const res = await candidates(fenNow, true);
+        if (token.current !== my) return;
+        const lines = res.lines.filter((l) => l.pv.length);
+        const best = lines[0];
+        if (best) {
+          const bestWin = pov(lineToCp(best));
+          const hit = lines.find((l) => l.pv[0] === uci);
+          const worst = lines[lines.length - 1];
+          if (hit) {
+            ok = bestWin - pov(lineToCp(hit)) < ALT_TOLERANCE;
+            newPv = hit.pv.slice(1);
+          } else if (lines.length < 3 || bestWin - pov(lineToCp(worst)) < ALT_TOLERANCE) {
+            // Nicht unter den Kandidaten, aber die liegen alle eng beieinander: Zug gezielt nachrechnen
+            const a = await getEngine('analysis').search(test.fen(), { depth: 13, movetime: CHECK_MS, priority: true });
+            if (token.current !== my) return;
+            const after = a.lines[0] ? lineToCp(a.lines[0]) : test.isGameOver() ? 0 : null;
+            ok = after !== null && bestWin - pov(after) < ALT_TOLERANCE;
+            newPv = a.lines[0]?.pv ?? [];
+          }
+          // sonst: schlechter als der drittbeste Kandidat, der schon klar abfällt → nicht gleichwertig
+        }
       }
       if (ok) {
         playSound('success');
@@ -394,8 +449,16 @@ export default function Mistakes() {
         setStatus('wrong');
       }
     },
-    [drill, status, view, color, notation, acceptMove, report],
+    [drill, status, view, color, notation, acceptMove, report, candidates],
   );
+
+  // Während du überlegst: Kandidatenzüge der aktuellen Stellung vorab berechnen
+  useEffect(() => {
+    if (!drill || status !== 'playing' || isEngineLocked()) return;
+    const f = chess.current.fen();
+    if (turnColor(f) !== color || chess.current.isGameOver()) return;
+    void candidates(f);
+  }, [drill, status, hist, color, candidates]);
 
   const showSolution = useCallback(async () => {
     if (!drill || (status !== 'playing' && status !== 'wrong')) return;
@@ -429,7 +492,9 @@ export default function Mistakes() {
     token.current++;
     const n = i + 1;
     setI(n);
-    setDrill(queue[n] ? buildDrill(queue[n], games) : null);
+    // Frischen Stand aus dem Speicher nehmen: die Zugfolge wurde evtl. schon vorab berechnet
+    const card = queue[n] ? (useStore.getState().mistakes.find((m) => m.id === queue[n].id) ?? queue[n]) : null;
+    setDrill(card ? buildDrill(card, games) : null);
   };
 
   const showRefutation = async () => {
@@ -439,7 +504,7 @@ export default function Mistakes() {
     let refute = drill.refute;
     if (!refute && !isEngineLocked()) {
       setRefuteBusy(true);
-      const r = await getEngine('analysis').search(afterPlayed, { depth: 14 });
+      const r = await getEngine('analysis').search(afterPlayed, { depth: 14, movetime: CHECK_MS, priority: true });
       setRefuteBusy(false);
       refute = r.lines[0]?.pv.slice(0, 6) ?? null;
       if (refute?.length) setDrill((d) => (d && d.id === drill.id ? { ...d, refute } : d));
